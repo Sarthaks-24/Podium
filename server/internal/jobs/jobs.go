@@ -77,8 +77,11 @@ type Result struct {
 
 // Job is one row of the queue with its results.
 type Job struct {
-	ID            int64
-	Kind          string
+	ID   int64
+	Kind string
+	// Handler is the name of the Kind that handles the job instead of its
+	// wire kind; empty for an ordinary job. Use Resolved to pick the Kind.
+	Handler       string
 	Priority      int
 	State         string
 	Payload       json.RawMessage
@@ -92,6 +95,25 @@ type Job struct {
 	FinishedAt    time.Time
 	contestID     int64
 }
+
+// PracticePriority is the queue priority of work that must never delay a
+// contest submission: practice Submits and battle jobs. A Run is 10, a
+// contest Submit 20 to 30, a rejudge 50.
+const PracticePriority = 60
+
+// resolve gives the name of the Kind that handles a stored job: its handler
+// when set, else its wire kind. Every use of a stored job's kind goes
+// through it. The claim's filter on the worker's kind list is the one place
+// that stays on the wire kind.
+func resolve(kind, handler string) string {
+	if handler != "" {
+		return handler
+	}
+	return kind
+}
+
+// Resolved is the name of the Kind that handles the job.
+func (j Job) Resolved() string { return resolve(j.Kind, j.Handler) }
 
 // Kind gives a job kind its meaning.
 type Kind interface {
@@ -200,20 +222,36 @@ func (s *Service) now() time.Time {
 // Enqueue adds a job inside tx and returns its id. It does not signal held
 // claims: the caller calls Wake after tx commits.
 func (s *Service) Enqueue(ctx context.Context, tx *sql.Tx, kind string, priority int, payload any, createdBy int64) (int64, error) {
+	return s.EnqueueAs(ctx, tx, kind, "", priority, payload, createdBy)
+}
+
+// EnqueueAs adds a job that workers claim under its wire kind but that the
+// registered Kind named handler handles: its report checks, Finish, change
+// hooks and metrics all use the handler. An empty handler is Enqueue. It
+// refuses a handler that is not registered.
+func (s *Service) EnqueueAs(ctx context.Context, tx *sql.Tx, kind, handler string, priority int, payload any, createdBy int64) (int64, error) {
 	if _, ok := s.Kinds[kind]; !ok {
 		return 0, fmt.Errorf("enqueue: unknown job kind %q", kind)
+	}
+	if handler != "" {
+		if _, ok := s.Kinds[handler]; !ok {
+			return 0, fmt.Errorf("enqueue: unknown job handler %q", handler)
+		}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return 0, err
 	}
-	var by any
+	var by, h any
 	if createdBy > 0 {
 		by = createdBy
 	}
+	if handler != "" {
+		h = handler
+	}
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO jobs (kind, priority, payload, created_by, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
-		kind, priority, string(body), by, s.now().UnixMilli()).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO jobs (kind, handler, priority, payload, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+		kind, h, priority, string(body), by, s.now().UnixMilli()).Scan(&id)
 	return id, err
 }
 
@@ -256,6 +294,7 @@ func (s *Service) Claim(ctx context.Context, req judgeapi.ClaimRequest) (*judgea
 	var payload string
 	var deadline sql.NullInt64
 	var contestID sql.NullInt64
+	var handler sql.NullString
 	mode := pickOnTime
 	if s.EndOrderOff {
 		mode = pickAll
@@ -265,7 +304,7 @@ func (s *Service) Claim(ctx context.Context, req judgeapi.ClaimRequest) (*judgea
 		if mode != pickAll {
 			args = append(kinds[:len(kinds):len(kinds)], now.UnixMilli())
 		}
-		return tx.QueryRowContext(ctx, claimSQL(len(kinds), mode), args...).Scan(&c.JobID, &c.Kind, &payload, &deadline, &contestID)
+		return tx.QueryRowContext(ctx, claimSQL(len(kinds), mode), args...).Scan(&c.JobID, &c.Kind, &payload, &deadline, &contestID, &handler)
 	}
 	// Runs outrank submissions, so students pressing Run could starve
 	// judging. After a run, the next claim takes other work first when any
@@ -293,7 +332,8 @@ func (s *Service) Claim(ctx context.Context, req judgeapi.ClaimRequest) (*judgea
 	if err != nil {
 		return nil, err
 	}
-	kind := s.Kinds[c.Kind]
+	resolved := resolve(c.Kind, handler.String)
+	kind := s.Kinds[resolved]
 	lease := newLease()
 	if !deadline.Valid {
 		deadline.Int64 = now.Add(kind.MaxDuration(json.RawMessage(payload))).UnixMilli()
@@ -309,9 +349,9 @@ func (s *Service) Claim(ctx context.Context, req judgeapi.ClaimRequest) (*judgea
 		return nil, err
 	}
 	s.mu.Lock()
-	s.lastRun = c.Kind == judgeapi.KindRun && !late
+	s.lastRun = c.Kind == judgeapi.KindRun && handler.String == "" && !late
 	s.mu.Unlock()
-	s.changed(c.JobID, c.Kind, contestID.Int64, false)
+	s.changed(c.JobID, resolved, contestID.Int64, false)
 	c.Lease = lease
 	c.LeaseSeconds = judgeapi.LeaseSeconds
 	c.Payload = json.RawMessage(payload)
@@ -345,7 +385,7 @@ const lateRun = `(kind = 'run' AND contest_id IS NOT NULL AND coalesce(? >= (SEL
 // filters, so it never sorts. Jobs of a paused contest wait in the queue
 // (judging paused, nothing lost); everything behind them still runs.
 func claimSQL(n int, mode pickMode) string {
-	q := `SELECT id, kind, payload, deadline_at, contest_id FROM jobs WHERE state = 'queued' AND kind IN (?` + strings.Repeat(", ?", n-1) + `)
+	q := `SELECT id, kind, payload, deadline_at, contest_id, handler FROM jobs WHERE state = 'queued' AND kind IN (?` + strings.Repeat(", ?", n-1) + `)
 		AND (contest_id IS NULL OR NOT EXISTS (SELECT 1 FROM contests c WHERE c.id = jobs.contest_id AND c.paused = 1))`
 	switch mode {
 	case pickOnTime:
@@ -406,13 +446,14 @@ func (s *Service) contestGate(ctx context.Context, tx *sql.Tx, kinds []any, now 
 	return out, nil
 }
 
-// leased checks a lease inside tx and returns the job's kind and payload.
+// leased checks a lease inside tx and returns the name of the job's Kind
+// (its handler when set) and its payload.
 func (s *Service) leased(ctx context.Context, tx *sql.Tx, jobID int64, lease string) (string, json.RawMessage, int64, error) {
 	var kind, state, payload string
-	var leaseHash sql.NullString
+	var leaseHash, handler sql.NullString
 	var contestID sql.NullInt64
-	err := tx.QueryRowContext(ctx, "SELECT kind, state, payload, lease_hash, contest_id FROM jobs WHERE id = ?", jobID).
-		Scan(&kind, &state, &payload, &leaseHash, &contestID)
+	err := tx.QueryRowContext(ctx, "SELECT kind, state, payload, lease_hash, contest_id, handler FROM jobs WHERE id = ?", jobID).
+		Scan(&kind, &state, &payload, &leaseHash, &contestID, &handler)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil, 0, ErrLease
 	}
@@ -422,7 +463,7 @@ func (s *Service) leased(ctx context.Context, tx *sql.Tx, jobID int64, lease str
 	if state != Leased || subtle.ConstantTimeCompare([]byte(leaseHash.String), []byte(hashLease(lease))) != 1 {
 		return "", nil, 0, ErrLease
 	}
-	return kind, json.RawMessage(payload), contestID.Int64, nil
+	return resolve(kind, handler.String), json.RawMessage(payload), contestID.Int64, nil
 }
 
 // MayFetch reports whether the worker holding jobID's lease may download
@@ -710,7 +751,7 @@ func (s *Service) insertResults(ctx context.Context, tx *sql.Tx, r judgeapi.Repo
 
 // close finishes a job in state Done or Failed and lets its kind react.
 func (s *Service) close(ctx context.Context, tx *sql.Tx, job *Job, now time.Time) error {
-	if err := s.Kinds[job.Kind].Finish(ctx, tx, job); err != nil {
+	if err := s.Kinds[job.Resolved()].Finish(ctx, tx, job); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = ?, error = ?, summary = ?, lease_hash = NULL,
@@ -773,23 +814,24 @@ func (s *Service) Sweep(ctx context.Context) (requeued, failed int64, err error)
 		}
 		failed++
 		closed = append(closed, job)
-		touched = append(touched, [4]any{job.ID, job.Kind, job.contestID, true})
+		touched = append(touched, [4]any{job.ID, job.Resolved(), job.contestID, true})
 	}
 	// Results from an abandoned attempt are dropped: the next worker
 	// starts the job again from the beginning.
-	expired, err := tx.QueryContext(ctx, "SELECT id, kind, contest_id FROM jobs WHERE state = 'leased' AND lease_expires_at < ?", now.UnixMilli())
+	expired, err := tx.QueryContext(ctx, "SELECT id, kind, handler, contest_id FROM jobs WHERE state = 'leased' AND lease_expires_at < ?", now.UnixMilli())
 	if err != nil {
 		return 0, 0, err
 	}
 	for expired.Next() {
 		var id int64
 		var kind string
+		var handler sql.NullString
 		var contestID sql.NullInt64
-		if err := expired.Scan(&id, &kind, &contestID); err != nil {
+		if err := expired.Scan(&id, &kind, &handler, &contestID); err != nil {
 			expired.Close()
 			return 0, 0, err
 		}
-		touched = append(touched, [4]any{id, kind, contestID.Int64, false})
+		touched = append(touched, [4]any{id, resolve(kind, handler.String), contestID.Int64, false})
 	}
 	expired.Close()
 	if err := expired.Err(); err != nil {
@@ -859,13 +901,14 @@ type queryer interface {
 func (s *Service) load(ctx context.Context, q queryer, id int64) (Job, error) {
 	var j Job
 	var payload, summary string
+	var handler sql.NullString
 	var started, finished sql.NullInt64
 	var contestID sql.NullInt64
 	var created int64
 	err := q.QueryRowContext(ctx, `SELECT id, kind, priority, state, payload, summary, error, attempts, worker, worker_version,
-		created_at, started_at, finished_at, contest_id FROM jobs WHERE id = ?`, id).
+		created_at, started_at, finished_at, contest_id, handler FROM jobs WHERE id = ?`, id).
 		Scan(&j.ID, &j.Kind, &j.Priority, &j.State, &payload, &summary, &j.Error, &j.Attempts, &j.Worker, &j.WorkerVersion,
-			&created, &started, &finished, &contestID)
+			&created, &started, &finished, &contestID, &handler)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Job{}, ErrNotFound
 	}
@@ -873,6 +916,7 @@ func (s *Service) load(ctx context.Context, q queryer, id int64) (Job, error) {
 		return Job{}, err
 	}
 	j.Payload = json.RawMessage(payload)
+	j.Handler = handler.String
 	j.contestID = contestID.Int64
 	if summary != "" {
 		j.Result.Summary = json.RawMessage(summary)
@@ -922,4 +966,35 @@ func limit(s string, n int) string {
 		return s
 	}
 	return strings.ToValidUTF8(s[:n], "")
+}
+
+// ClearPayloads empties the payload and the output and stderr excerpts of
+// finished jobs of one handler that closed before the given time, at most
+// limit jobs per call, and returns how many it emptied. The rows and their
+// verdicts stay. It never touches a job without that handler.
+func (s *Service) ClearPayloads(ctx context.Context, handler string, before time.Time, limit int) (int64, error) {
+	if handler == "" {
+		return 0, errors.New("clear payloads: handler required")
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	const pick = `SELECT id FROM jobs WHERE handler = ? AND payload <> '{}' AND state IN ('done', 'failed')
+		AND finished_at < ? ORDER BY finished_at LIMIT ?`
+	cut := before.UnixMilli()
+	if _, err := tx.ExecContext(ctx, `UPDATE job_results SET output = '', stderr = '' WHERE (output <> '' OR stderr <> '') AND job_id IN (`+pick+`)`,
+		handler, cut, limit); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE jobs SET payload = '{}' WHERE id IN (`+pick+`)`, handler, cut, limit)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
 }

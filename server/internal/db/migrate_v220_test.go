@@ -12,7 +12,7 @@ import (
 // claimPlanSQL is the text of jobs.claimSQL for three kinds in the on-time
 // mode, copied here because the jobs package imports db. If the claim query
 // changes, update this copy: the point is that 0018 leaves its plan alone.
-const claimPlanSQL = `SELECT id, kind, payload, deadline_at, contest_id FROM jobs WHERE state = 'queued' AND kind IN (?, ?, ?)
+const claimPlanSQL = `SELECT id, kind, payload, deadline_at, contest_id, handler FROM jobs WHERE state = 'queued' AND kind IN (?, ?, ?)
 		AND (contest_id IS NULL OR NOT EXISTS (SELECT 1 FROM contests c WHERE c.id = jobs.contest_id AND c.paused = 1))
 		AND NOT (kind = 'run' AND contest_id IS NOT NULL AND coalesce(? >= (SELECT c.ends_at + 60000 * (c.extended_minutes +
 	coalesce((SELECT e.minutes FROM contest_extensions e WHERE e.contest_id = c.id AND e.user_id = jobs.created_by), 0))
@@ -20,7 +20,17 @@ const claimPlanSQL = `SELECT id, kind, payload, deadline_at, contest_id FROM job
 
 func claimPlan(ctx context.Context, t *testing.T, d *sql.DB) string {
 	t.Helper()
-	rows, err := d.QueryContext(ctx, "EXPLAIN QUERY PLAN "+claimPlanSQL, "submit", "run", "validate", 0)
+	q := claimPlanSQL
+	var has int
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('jobs') WHERE name = 'handler'`).Scan(&has); err != nil {
+		t.Fatal(err)
+	}
+	if has == 0 {
+		// Before 0018 the column does not exist; the select list does not
+		// change the plan.
+		q = strings.Replace(q, ", handler FROM", " FROM", 1)
+	}
+	rows, err := d.QueryContext(ctx, "EXPLAIN QUERY PLAN "+q, "submit", "run", "validate", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
