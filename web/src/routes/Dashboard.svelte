@@ -15,15 +15,17 @@
     edits the rules of both AI prompts there.
   - Organisation (OrganisationTab, owners only): the details the public
     pages show.
+  - Ratings (RatingsTab, loaded with import() when first opened): battles
+    and contest points for students; the owner-only controls show for owners.
   The tab is in the address (?tab=live, ?tab=sign-in, ?tab=audit,
-  ?tab=staying-signed-in (owners only), ?tab=organisation; People when
+  ?tab=staying-signed-in (owners only), ?tab=organisation, ?tab=ratings; People when
   none), so a link can open a tab and a reload keeps it. One request (GET
   /api/admin/people) loads them all, and again after each change to the
   list. The shell lets only admins and owners in; a 403 later (the role
   taken away meanwhile) shows the same sentence. Takes no props.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Component } from 'svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PageState from '../components/PageState.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -43,7 +45,7 @@
   import { forbiddenText, routeTitle } from '../lib/routing';
   import { session } from '../lib/session.svelte';
 
-  type Tab = 'people' | 'live' | 'sign-in' | 'staying-signed-in' | 'audit' | 'prompts' | 'organisation';
+  type Tab = 'people' | 'live' | 'sign-in' | 'staying-signed-in' | 'audit' | 'prompts' | 'ratings' | 'organisation';
   const isOwner = $derived(session.user?.role === 'owner');
   const tabs = $derived<{ id: Tab; label: string }[]>([
     { id: 'people', label: 'People' },
@@ -52,6 +54,7 @@
     ...(isOwner ? [{ id: 'staying-signed-in' as Tab, label: 'Staying signed in' }] : []),
     { id: 'audit', label: 'Audit' },
     { id: 'prompts', label: 'AI prompts' },
+    { id: 'ratings', label: 'Ratings' },
     ...(isOwner ? [{ id: 'organisation' as Tab, label: 'Organisation' }] : []),
   ]);
 
@@ -61,6 +64,24 @@
     // The address the page was opened at, the old /admin/people too, so a tab never remounts the page.
     navigate(id === 'people' ? router.path : `${router.path}?tab=${id}`, { replace: true });
   }
+
+  // The Ratings tab is the one tab loaded on demand, so it is not in the first load.
+  type RatingsProps = { owner: boolean; onforbidden: () => void };
+  let RatingsTab = $state<Component<RatingsProps> | null>(null);
+  let ratingsFailed = $state(false);
+
+  async function loadRatings() {
+    ratingsFailed = false;
+    try {
+      RatingsTab = (await import('../components/settings/RatingsTab.svelte')).default as unknown as Component<RatingsProps>;
+    } catch {
+      ratingsFailed = true;
+    }
+  }
+
+  $effect(() => {
+    if (tab === 'ratings' && RatingsTab === null && !ratingsFailed) void loadRatings();
+  });
 
   let people = $state<Person[]>([]);
   let list = $state<ListedPerson[]>([]);
@@ -139,6 +160,18 @@
     </div>
     <div id="settings-panel-prompts" role="tabpanel" aria-labelledby="settings-tab-prompts" hidden={tab !== 'prompts'}>
       <PromptsTab active={tab === 'prompts'} />
+    </div>
+    <div id="settings-panel-ratings" role="tabpanel" aria-labelledby="settings-tab-ratings" hidden={tab !== 'ratings'}>
+      {#if RatingsTab}
+        <RatingsTab owner={isOwner} onforbidden={forbid} />
+      {:else if ratingsFailed}
+        <div class="section">
+          <p class="field-error" role="alert">The Ratings tab did not load. Check your connection, then try again.</p>
+          <button type="button" class="btn btn-secondary" onclick={() => void loadRatings()}>Try again</button>
+        </div>
+      {:else if tab === 'ratings'}
+        <p class="muted" role="status">Loading ratings.</p>
+      {/if}
     </div>
     {#if isOwner}
       <div id="settings-panel-organisation" role="tabpanel" aria-labelledby="settings-tab-organisation" hidden={tab !== 'organisation'}>
