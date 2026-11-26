@@ -130,6 +130,7 @@ const CONTEST: Keys<Contest> = {
   organiser: 'required',
   organised_by: 'required',
   contact_email: 'optional',
+  graded: 'optional',
 };
 const SAMPLE: Keys<Sample> = { idx: 'required', input: 'required', output: 'required', truncated: 'required' };
 const WORKSPACE: Keys<Workspace> = {
@@ -229,6 +230,7 @@ const ADMIN_CONTEST: Keys<AdminContest> = {
   audience: 'optional',
   contact_email: 'optional',
   locked_code: 'optional',
+  graded: 'optional',
   full_screen: 'optional',
   count_focus: 'optional',
   block_paste: 'optional',

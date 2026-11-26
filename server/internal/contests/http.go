@@ -77,6 +77,9 @@ type contestJSON struct {
 	OrganisedBy []string `json:"organised_by"`
 	// ContactEmail is the contest's own contact address; "" when none is set.
 	ContactEmail string `json:"contact_email"`
+	// Graded says whether the results earn contest points; students see it
+	// before they start.
+	Graded bool `json:"graded"`
 	// ID lets Student view link back to the live view, and keys the browser's
 	// draft mirror by contest so a reused slug never shows old code (v2.2.0).
 	ID                   int64                `json:"id"`
@@ -302,6 +305,7 @@ func (d *Handlers) contestDetail(ctx context.Context, c *Contest, u auth.User, a
 		}
 	}
 	out.ContactEmail = c.ContactEmail
+	out.Graded = c.Graded
 	if out.OrganisedBy, err = d.Contests.OrganiserNames(ctx, c.ID, organiser); err != nil {
 		return nil, err
 	}

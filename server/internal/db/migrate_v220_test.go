@@ -94,7 +94,7 @@ func TestBattlesMigrationKeepsEveryRow(t *testing.T) {
 	}
 	before, planBefore := dump(), claimPlan(ctx, t, d)
 
-	applied, err := Migrate(ctx, d)
+	applied, err := MigrateTo(ctx, d, "0018_v220_battles")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestBattlesMigrationKeepsEveryRow(t *testing.T) {
 	if _, err := d.ExecContext(ctx, `UPDATE problems SET battle_topics = '["arrays"]', battle_allowed = 1 WHERE id = 1`); err != nil {
 		t.Errorf("valid topics refused: %v", err)
 	}
-	again, err := Migrate(ctx, d)
+	again, err := MigrateTo(ctx, d, "0018_v220_battles")
 	if err != nil || len(again) != 0 {
 		t.Errorf("second Migrate applied %v (%v)", again, err)
 	}

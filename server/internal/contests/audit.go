@@ -180,6 +180,7 @@ func settingChanges(c *Contest, e Edit) map[string]change {
 	add("audience", c.Audience, e.Audience)
 	add("contact_email", c.ContactEmail, e.ContactEmail)
 	add("locked_code", c.LockedCode, e.LockedCode)
+	add("graded", c.Graded, e.Graded)
 	add("min_gap_s", int(c.MinGap/time.Second), e.MinGapS)
 	add("max_per_problem", c.MaxPerProblem, e.MaxPerProblem)
 	add("languages", nonNilStrings(c.Languages), nonNilStrings(e.Languages))

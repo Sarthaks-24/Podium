@@ -138,6 +138,9 @@ export const SITE_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'battle_blocked', label: 'Blocked from battles' },
   { id: 'battle_unblocked', label: 'Unblocked from battles' },
   { id: 'battle_name_reset', label: 'Battle name reset' },
+  { id: 'points_adjusted', label: 'Contest points adjusted' },
+  { id: 'points_switched', label: 'Contest points switched' },
+  { id: 'points_leaderboard', label: 'Points leaderboard shown or hidden' },
 ];
 
 const PROMPT_KINDS: Record<string, string> = { wizard_rules: 'wizard rules', pack_rules: 'outside-AI rules', preferences: 'preferences' };

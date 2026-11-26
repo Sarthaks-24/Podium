@@ -943,6 +943,16 @@ Configuration files are never overwritten: add a new variable with `sudoedit` be
 
 - **Rollback.** The previous server refuses a database that records 0018, so rolling back means restoring the backup taken just before the upgrade. Anything written after the upgrade is lost.
 
+### Migration 0019 (v2.2.0): graded contests and contest points
+
+`0019_v220_points.sql` adds `contests.graded` (default 0) and the tables `contest_points_finals`, `contest_points_awards` and `contest_points_adjustments`. It is additive: no table is rebuilt and no existing row changes. Every existing contest reads `graded = 0`, so none earns points. Backups include it.
+
+- **Rollback.** The previous server refuses a database that records 0019, so rolling back means restoring the backup taken just before the upgrade. Anything written after the upgrade is lost.
+- **`points_on`.** One row of the `settings` table; points are on when there is none. The owner switches it with `PUT /api/admin/points/settings` (`{"points_on":false}`), and `GET /api/admin/points/settings` reads it. While it is off every points route answers 404 and the sweep does nothing; stored awards, finals rows and adjustments stay as they are. A change is written to the site audit as `points_switched`. `points_leaderboard_shown` (default off) shows the leaderboard to students.
+- **The sweep.** The log task `points sweep` runs every 5 minutes, first a minute after start. It writes nothing for an ungraded contest and nothing before a contest is over for everyone (and revealed, when results are held). While a contest is in progress it computes at most one contest per run; otherwise it stops after 20 seconds and the next run goes on. A contest it fails to compute is retried at the next run and logged as `points: contest not computed`. After a restart it reads every graded contest once.
+- **Stopping it.** Switch `points_on` off (above); the next run does nothing. To stop the task itself, stop the server. Nothing the sweep wrote needs undoing, because awards only go up.
+- **A contest's points look wrong.** The awards are in `contest_points_awards` (one row per student and contest, with `place`, `field` and `points`); a row is never lowered by the sweep. An integrity exclusion marks the row removed; reversing the decision clears it at the next run.
+
 ### Judge protocol 4 (v2.1.0): held claims
 
 The judge now asks the server to hold an empty claim for up to 20 seconds, so a job starts the moment it is queued instead of up to 3 seconds later. This raises the judge protocol from 3 to 4.

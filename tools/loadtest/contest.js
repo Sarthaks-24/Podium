@@ -50,6 +50,9 @@ const RESULTS = __ENV.RESULTS || 'results';
 // pays the invite check, and setup times the picker's candidates fetch and
 // one bulk invite of every seeded student.
 const INVITE_ONLY = num(__ENV.INVITE_ONLY, 1) === 1;
+// v2.2.0: GRADED=1 makes the load contest a graded one, so the contest points
+// sweep has a final contest of VUS students to compute after the run.
+const GRADED = num(__ENV.GRADED, 0) === 1;
 // Staff open a student's code (and write a code_viewed audit row) this
 // often across the contest: a few a minute, as during a real one.
 const CODE_VIEWS_PER_MIN = num(__ENV.CODE_VIEWS_PER_MIN, 3);
@@ -228,6 +231,7 @@ export function setup() {
     freeze_minutes: Math.floor(MINUTES / 5),
     min_gap_s: MIN_GAP_S, max_per_problem: 15,
     audience: INVITE_ONLY ? 'invited' : 'everyone',
+    graded: GRADED,
   };
   const json = { headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, responseType: 'text', tags: { kind: 'setup' } };
   const created = http.post(`${BASE}/api/admin/contests`, JSON.stringify(edit), json);
