@@ -295,6 +295,7 @@ test('organiser: create a contest, add a problem, publish', async ({ page }) => 
   await page.getByLabel('Title', { exact: true }).fill('Week 9');
   await page.getByLabel('Starts', { exact: true }).fill('2026-11-01T18:00');
   await page.getByLabel('Length in minutes', { exact: true }).fill('120');
+  await page.getByLabel('Ungraded: practice, no points.').check();
   await page.getByRole('button', { name: 'Create contest' }).click();
   await expect(page).toHaveURL(/\/admin\/contests\/9/);
 

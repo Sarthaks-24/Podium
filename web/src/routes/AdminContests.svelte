@@ -58,6 +58,8 @@
   // One key for this visit (v4 U13): a double click or a retried create makes one contest; success leaves the page.
   const createKey = newKey();
   let createError = $state('');
+  /** Graded or ungraded; null until the organiser chooses, and the form will not save without it. */
+  let newGraded = $state<boolean | null>(null);
   let fields = $state<Record<string, string>>({});
   let titleInput: HTMLInputElement | undefined = $state();
   let newButton: HTMLButtonElement | undefined = $state();
@@ -162,6 +164,7 @@
 
   async function openCreate() {
     creating = true;
+    newGraded = null;
     createError = '';
     fields = {};
     await tick();
@@ -186,6 +189,7 @@
     if (title === '') fields.title = 'Enter a title.';
     if (starts === null) fields.starts_at = 'Enter the start date and time.';
     if (text === '' || !Number.isInteger(minutes) || minutes < 1) fields.ends_at = 'Enter the length in whole minutes.';
+    if (newGraded === null) fields.graded = 'Choose graded or ungraded.';
     if (Object.keys(fields).length > 0) {
       await focusFirstInvalid('.create');
       return;
@@ -196,6 +200,7 @@
         client_key: createKey,
         ...defaults,
         title,
+        graded: newGraded,
         starts_at: starts,
         ends_at: (starts as number) + minutes * 60_000,
       });
@@ -204,7 +209,7 @@
     } catch (e) {
       if (e instanceof ApiError && Object.keys(e.fields).length > 0) {
         fields = { ...e.fields };
-        if (Object.keys(e.fields).some((k) => !['title', 'starts_at', 'ends_at'].includes(k))) createError = e.message;
+        if (Object.keys(e.fields).some((k) => !['title', 'starts_at', 'ends_at', 'graded'].includes(k))) createError = e.message;
         await focusFirstInvalid('.create');
       } else {
         createError = errorText(e);
@@ -329,6 +334,13 @@
           {#if fields.ends_at}<p id="new-length-error" class="field-error">{fields.ends_at}</p>{/if}
         </div>
       </div>
+      <fieldset class="points" role="radiogroup" data-invalid={fields.graded ? "true" : undefined} aria-required="true" aria-describedby={fields.graded ? 'new-graded-error' : undefined}>
+        <legend>Contest points</legend>
+        <label class="choice"><input type="radio" name="new-graded" id="new-graded-yes" checked={newGraded === true} onchange={() => (newGraded = true)} /> Graded: results earn contest points.</label>
+        <label class="choice"><input type="radio" name="new-graded" checked={newGraded === false} onchange={() => (newGraded = false)} /> Ungraded: practice, no points.</label>
+        <p class="field-help">You can change this until the contest starts.</p>
+        {#if fields.graded}<p id="new-graded-error" class="field-error">{fields.graded}</p>{/if}
+      </fieldset>
       <p class="field-help">The contest starts unpublished. Add problems in its Setup before you publish it.</p>
       <div class="actions">
         <button type="submit" class="btn btn-primary" disabled={createBusy}>Create contest</button>
@@ -540,6 +552,38 @@
     padding: var(--space-4);
     border: var(--rule) solid var(--line);
     background: var(--surface);
+  }
+
+  .points {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    margin-top: var(--space-4);
+    padding: 0;
+    border: 0;
+  }
+
+  .points legend {
+    margin-bottom: var(--space-1);
+    padding: 0;
+    font-size: var(--fs-0);
+    font-weight: 500;
+  }
+
+  .choice {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-h);
+    cursor: pointer;
+  }
+
+  .choice input {
+    flex: none;
+    width: var(--space-4);
+    height: var(--space-4);
+    margin: 0;
+    accent-color: var(--act);
   }
 
   .create-heading {

@@ -31,6 +31,7 @@
   import TestsSection from '../components/problem/TestsSection.svelte';
   import CheckingSection from '../components/problem/CheckingSection.svelte';
   import AddToContestDialog from '../components/problem/AddToContestDialog.svelte';
+  import BattlePanel from '../components/problem/BattlePanel.svelte';
   import AiEditPanel from '../components/problem/AiEditPanel.svelte';
   import HistoryPanel from '../components/problem/HistoryPanel.svelte';
   import RewriteBanner from '../components/problem/RewriteBanner.svelte';
@@ -796,6 +797,15 @@
             {/if}
           </section>
         </div>
+        <BattlePanel
+          id={problem.id}
+          allowed={problem.battle_allowed ?? false}
+          topics={problem.battle_topics ?? []}
+          validated={problem.validated}
+          onsaved={(a, t) => {
+            if (problem) problem = { ...problem, battle_allowed: a, battle_topics: t };
+          }}
+        />
       </div>
     </form>
   {/if}
@@ -807,9 +817,10 @@
     problemId={problem.id}
     title={problem.title}
     onclose={() => (addOpen = false)}
-    ondone={(contest, label) => {
+    ondone={(contest, label, note) => {
       addOpen = false;
       showToast(`Added to ${contest} as problem ${label}`);
+      if (note !== '') showToast(note);
     }}
   />
 {/if}
