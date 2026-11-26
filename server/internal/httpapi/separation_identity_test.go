@@ -17,18 +17,18 @@ import (
 )
 
 // identityScenario builds a contest with two students and submissions, adds
-// the battle rows from the separation package's seed file when seed is set,
+// the rows of the named seed files from the separation package,
 // and returns what the contest side shows: both boards, the CSV export,
 // the integrity counts and latest check, and what the retention job does.
-// The test never names a battle table: the SQL lives in a .sql file.
-func identityScenario(t *testing.T, seed bool) string {
+// The test never names a battle or points table: the SQL lives in .sql files.
+func identityScenario(t *testing.T, seeds ...string) string {
 	t.Helper()
 	ctx := context.Background()
 	s := newSite(t)
 	owner := s.signedIn("owner@college.edu", "Owner")
 	pa := s.importProblem(owner, "plus-a")
 	start := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
-	id := s.createContest(owner, "ident", start, map[string]int64{"A": pa}, map[string]any{"freeze_minutes": 30})
+	id := s.createContest(owner, "ident", start, map[string]int64{"A": pa}, map[string]any{"freeze_minutes": 30, "graded": true})
 	asha := s.signedIn("asha@college.edu", "Asha")
 	ben := s.signedIn("ben@college.edu", "Ben")
 	s.at(start, 1)
@@ -51,13 +51,13 @@ func identityScenario(t *testing.T, seed bool) string {
 			t.Fatal(err)
 		}
 	}
-	if seed {
-		sql, err := os.ReadFile(filepath.Join("..", "separation", "testdata", "battle_seed.sql"))
+	for _, name := range seeds {
+		sql, err := os.ReadFile(filepath.Join("..", "separation", "testdata", name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.db.Exec(string(sql)); err != nil {
-			t.Fatalf("seed: %v", err)
+			t.Fatalf("seed %s: %v", name, err)
 		}
 	}
 
@@ -133,12 +133,26 @@ func identityScenario(t *testing.T, seed bool) string {
 // shows or does: boards, CSV export, integrity views and retention are
 // byte-identical with and without them (separation gate, plan 3.2).
 func TestBattleRowsDoNotChangeContestOutput(t *testing.T) {
-	without := identityScenario(t, false)
-	with := identityScenario(t, true)
+	without := identityScenario(t)
+	with := identityScenario(t, "battle_seed.sql")
 	if !strings.Contains(without, "board frozen") || !strings.Contains(without, "asha@college.edu") {
 		t.Fatalf("scenario produced nothing to compare:\n%s", without)
 	}
 	if without != with {
 		t.Errorf("contest output changed when battle rows exist:\n--- without\n%s\n--- with\n%s", without, with)
+	}
+}
+
+// Points rows (finals, awards, adjustments) change nothing a contest shows or
+// does either, and neither do both kinds of rows together.
+func TestPointsRowsDoNotChangeContestOutput(t *testing.T) {
+	without := identityScenario(t)
+	if !strings.Contains(without, "board frozen") {
+		t.Fatalf("scenario produced nothing to compare:\n\n%s", without)
+	}
+	for _, seeds := range [][]string{{"points_seed.sql"}, {"battle_seed.sql", "points_seed.sql"}} {
+		if with := identityScenario(t, seeds...); with != without {
+			t.Errorf("contest output changed with %v:\n--- without\n%s\n--- with\n%s", seeds, without, with)
+		}
 	}
 }

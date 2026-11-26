@@ -24,8 +24,9 @@ type rule struct {
 	allowed []string // slash paths relative to server/; a trailing slash means a directory
 }
 
-// migrate_v220_test.go is exempt by exact name: it seeds and checks the
-// 0018 schema, so it must name the battle tables.
+// migrate_v220_test.go and migrate_v220_points_test.go are exempt by exact
+// name: they seed and check the 0018 and 0019 schemas, so they must name the
+// tables.
 var rules = []rule{
 	{
 		name:    "battles",
@@ -44,6 +45,7 @@ var rules = []rule{
 		allowed: []string{
 			"internal/points/", "internal/db/migrations/", "internal/separation/",
 			"cmd/podium-server/wire.go", "internal/httpapi/routes_points.go",
+			"internal/db/migrate_v220_points_test.go", "internal/db/db_test.go",
 		},
 	},
 }

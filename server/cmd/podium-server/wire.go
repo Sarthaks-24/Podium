@@ -17,6 +17,7 @@ import (
 	"github.com/Sarthaks-24/podium/internal/integrity"
 	"github.com/Sarthaks-24/podium/internal/jobs"
 	"github.com/Sarthaks-24/podium/internal/judgeapi"
+	"github.com/Sarthaks-24/podium/internal/points"
 	"github.com/Sarthaks-24/podium/internal/problems"
 	"github.com/Sarthaks-24/podium/internal/retention"
 	"github.com/Sarthaks-24/podium/internal/schedule"
@@ -38,6 +39,7 @@ type services struct {
 	integrity   *integrity.Service
 	aiKeys      *ai.Keys
 	retention   *retention.Job
+	points      *points.Service
 }
 
 // newServices builds the services and applies the start-up rules that
@@ -93,6 +95,7 @@ func newServices(ctx context.Context, cfg config.Server, database *sql.DB, log *
 	// Integrity checks run in one background goroutine on this server,
 	// not on the judge: nothing is executed, so the sandbox adds nothing.
 	s.integrity = &integrity.Service{DB: database, Problems: s.problems, Contests: s.contests, Log: log}
+	s.points = &points.Service{DB: database, Contests: s.contests, Log: log}
 	if n, err := s.integrity.Recover(ctx); err != nil {
 		return nil, fmt.Errorf("integrity: mark interrupted checks: %w", err)
 	} else if n > 0 {
@@ -125,6 +128,10 @@ func (s *services) tasks() []schedule.Task {
 		// A minute after start-up, so a restart during a contest does not
 		// add its writes to the start.
 		{Name: "retention", Every: 12 * time.Hour, Delay: time.Minute, Run: s.retain},
+		// Contest points: finality of graded contests and their awards. It
+		// does nothing while points_on is off; its memory is empty at start,
+		// so every graded contest is visited once after a restart.
+		{Name: "points sweep", Every: points.SweepEvery, Delay: time.Minute, Run: s.points.Run},
 	}
 }
 
