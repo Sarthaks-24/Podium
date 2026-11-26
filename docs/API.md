@@ -356,7 +356,8 @@ When the pack's slug is already a problem's and no `on_conflict` is given, the i
 
 ```json
 { "id": 3, "slug": "a-plus-b", "title": "A plus B", "difficulty": "easy", "tags": ["math"],
-  "origin": "import", "archived": false, "archived_slug": "", "test_count": 6, "points": 100,
+  "origin": "import", "archived": false, "battle_allowed": false, "battle_topics": [],
+  "archived_slug": "", "test_count": 6, "points": 100,
   "validated": true, "validated_at": 1792183192359, "updated_at": 1792183100000,
   "shown_in_practice": false }
 ```
@@ -364,6 +365,7 @@ When the pack's slug is already a problem's and no `on_conflict` is given, the i
 - `archived_slug` is the slug an archived problem had before archiving freed it; `""` for a problem that is not archived, and for one archived before v2.0.1 whose freed slug was already taken (its slug never moved).
 - `difficulty` is `easy`, `medium`, `hard` or `""`. `origin` is `manual`, `import` or `ai` (the AI wizard). A wizard draft carries the tag `ai draft` until a person changes its statement, reference or brute force.
 - `validated` is true when the last passing validation covers the problem as it is now (its content hash equals the problem's); `validated_at` is `null` otherwise.
+- `battle_allowed` and `battle_topics` (v2.2.0) are the "Allowed in battles" flag and the topic ids tagged on the problem, `[]` when none (see "Battles: problem flag and pool"). Both are outside `content_hash` and every revision. They are on `ProblemSummary`, so the bank list and `Problem` carry them.
 - `shown_in_practice` is true when a published contest that pins the problem has shown students its first failing hidden test in practice after its end. Such a contest keeps the problem (`PUT .../problems` refuses to drop it), so the mark stays.
 
 `Problem` is `ProblemSummary` plus:
@@ -484,6 +486,30 @@ When the pack's slug is already a problem's and no `on_conflict` is given, the i
 - Inputs replace any test with the same number and clear its expected output until output generation fills it. The job records the content hash and a plan hash (generator plus plan) when queued; if either changed before it finished, nothing is applied.
 - Generator limits: 5 s per test before the language factor, 256 MB, 16 MB of output per test.
 - Each change of the job also reaches the organiser who queued it as an `input_generation` event.
+
+## Battles: problem flag and pool (v2.2.0, stage C)
+
+These routes decide which bank problems a battle may draw. A problem is eligible when it is allowed in battles with at least one topic, is validated, is not deleted or archived, and is not pinned in a contest that is still open for someone (drafts, upcoming and running contests, and closed contests where a personal extension is still running; an archived contest does not count). Topics come from a fixed list of 14: `arrays`, `strings`, `math`, `greedy`, `sorting`, `binary-search`, `two-pointers`, `hashing`, `stacks-queues`, `recursion`, `graphs`, `trees`, `dynamic-programming`, `bit-manipulation`.
+
+| Route | Who | Request | Success |
+|---|---|---|---|
+| `PUT /api/problems/{id}/battle` | organiser | `{"allowed":true,"topics":["arrays","math"]}` | 200 `{"id":3,"battle_allowed":true,"battle_topics":["arrays","math"]}`. Repeated topics are kept once. It writes those two columns only: `content_hash`, revisions, validation and `updated_at` do not change. Turning it off may keep the topics |
+| `GET /api/problems/battle-pool` | organiser | | 200 `Pool` |
+| `GET /api/battles/topics` | signed in | | 200 `{"topics":[{"id":"arrays","name":"Arrays"}]}`, in display order |
+| `GET /api/battles/pool` | signed in | | 200 `Pool` |
+
+`Pool` counts eligible problems and names none, so a student learns no title and no id:
+
+```json
+{ "eligible": 5,
+  "topics": [ { "id": "arrays", "name": "Arrays", "easy": 2, "medium": 1, "hard": 0, "unset": 0, "total": 3 } ] }
+```
+
+- `eligible` is the number of distinct problems. Every topic of the list appears, with zero counts when it has no problem. A problem with several topics counts under each one, so the topic totals can add up to more than `eligible`.
+- `unset` counts eligible problems whose difficulty is empty. Only a room with difficulty `mixed` can draw them.
+- Refusals of `PUT .../battle`: 400 `bad_request` with `fields.topics` when `allowed` is true and no topic is sent ("Choose at least one topic before allowing the problem in battles.") or a topic id is not on the list ("Choose topics from the list."); 404 `not_found` for a problem that does not exist; 409 `deleted` for a deleted problem.
+- The two student routes answer `404 not_found` for every role while the `battles_on` setting is off (the default). The two organiser routes do not depend on the switch, so a bank can be prepared first. Signed out is 401 and a student on an organiser route is 403, as everywhere.
+- The Add problems route (`POST /api/admin/contests/{id}/problems/add`) answers with one more field, `battle_note`: `"running"` when an added problem is in a running battle, `"recent"` when one was used in a battle that started in the last 30 days, `""` otherwise. When the check fails the problems are still added, the error is logged and the note is `""`.
 
 ## AI wizard (organiser)
 

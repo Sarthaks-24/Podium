@@ -236,8 +236,11 @@ func New(d Deps) http.Handler {
 	}
 	mux.HandleFunc("GET /api/events", d.requireRole(auth.Student, d.eventStream))
 
+	battleSvc := d.battleService()
+	d.battleRoutes(mux, battleSvc, organiser)
 	if d.Contests != nil {
-		console := &contests.Handlers{Contests: d.Contests, Auth: d.Auth, Submissions: d.Submissions, Problems: d.Problems, Log: d.Log}
+		console := &contests.Handlers{Contests: d.Contests, Auth: d.Auth, Submissions: d.Submissions, Problems: d.Problems, Log: d.Log,
+			Battles: battleSvc}
 		d.contestRoutes(mux, console)
 		mux.HandleFunc("GET /api/admin/contests/{id}/audit", organiser(console.ContestAudit))
 		if d.Integrity != nil {

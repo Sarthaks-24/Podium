@@ -222,6 +222,7 @@ var revisionFreeWrites = map[string]string{
 	"Restore":            "archived and slug",
 	"Finish":             "validated_hash after a validation",
 	"Delete":             "the tombstone: it clears the working copy and no revision is wanted (v2.0.2)",
+	"SetBattle":          "battle_allowed and battle_topics, which are outside content_hash and every revision (v2.2.0)",
 }
 
 // No code writes problems, subtasks or testcases except through save and

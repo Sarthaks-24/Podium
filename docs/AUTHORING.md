@@ -430,6 +430,19 @@ Generate inputs in the editor runs the generator for every planned test, in one 
 - If the problem, the generator or the plan changed while the job ran, nothing is applied. Generate again.
 - Only one input or output generation per problem runs at a time.
 
+## Allowed in battles (v2.2.0)
+
+Battles are rooms where students race on problems drawn from the bank. A problem is drawn only when an organiser has switched "Allowed in battles" on for it and chosen at least one topic. Both settings are saved on their own, apart from the problem's content: changing them does not make a new revision and does not un-validate the problem.
+
+A problem is eligible for a battle when all of these hold:
+
+- "Allowed in battles" is on and at least one topic is chosen (the topics are a fixed list: arrays, strings, math, greedy, sorting, binary search, two pointers, hashing, stacks and queues, recursion, graphs, trees, dynamic programming, bit manipulation).
+- It is validated.
+- It is not archived or deleted.
+- It is not pinned in a contest that is still open for someone: a draft, an upcoming or running contest, or a closed one where a personal extension is still running. Once the contest is over for everyone, or archived, the problem is free again.
+
+A room matches a problem when it has any of the room's topics and the room's difficulty. The difficulty is the problem's own `easy`, `medium` or `hard`; a problem with none is drawn only by rooms set to mixed, so set one when you allow a problem. Battle players see the whole statement and the open tests, and judging runs the problem's hidden tests as in a contest, so apply the "Before a contest" checklist to an allowed problem too. Adding a problem to a contest shows a note when it is in a running battle or was used in one in the last 30 days: a contest problem's hidden tests are meant to be new to students.
+
 ## Practice sets
 
 A practice set is a contest that exists only so students can practise its problems. There is no separate feature: use a contest.

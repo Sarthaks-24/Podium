@@ -57,6 +57,10 @@ type BankEntry struct {
 	Tags       []string
 	Origin     string
 	Archived   bool
+	// BattleAllowed and BattleTopics are the "Allowed in battles" flag and
+	// the topic ids the organiser set.
+	BattleAllowed bool
+	BattleTopics  []string
 	// ArchivedSlug is the original slug of an archived problem.
 	ArchivedSlug string
 	TestCount    int
@@ -83,7 +87,7 @@ const shownInPractice = `EXISTS (SELECT 1 FROM contest_problems cp JOIN contests
 // List returns the bank, newest change first.
 func (s *Service) List(ctx context.Context, archived bool) ([]BankEntry, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT p.id, p.slug, p.title, p.difficulty, p.tags, p.origin, p.archived,
-		p.archived_slug, p.content_hash, coalesce(p.validated_hash, ''), coalesce(p.validated_at, 0), p.updated_at,
+		p.battle_allowed, p.battle_topics, p.archived_slug, p.content_hash, coalesce(p.validated_hash, ''), coalesce(p.validated_at, 0), p.updated_at,
 		(SELECT count(*) FROM testcases t WHERE t.problem_id = p.id),
 		(SELECT coalesce(sum(points), 0) FROM subtasks st WHERE st.problem_id = p.id), `+shownInPractice+`
 		FROM problems p WHERE (p.archived = 0 OR ?) AND p.deleted = 0 ORDER BY p.updated_at DESC, p.id DESC`, s.now().UnixMilli(), archived)
@@ -94,14 +98,17 @@ func (s *Service) List(ctx context.Context, archived bool) ([]BankEntry, error) 
 	out := []BankEntry{}
 	for rows.Next() {
 		var sm BankEntry
-		var tags, hash, vhash string
+		var tags, hash, vhash, battleTopics string
 		var vat, upd int64
 		if err := rows.Scan(&sm.ID, &sm.Slug, &sm.Title, &sm.Difficulty, &tags, &sm.Origin, &sm.Archived,
-			&sm.ArchivedSlug, &hash, &vhash, &vat, &upd, &sm.TestCount, &sm.Points, &sm.ShownInPractice); err != nil {
+			&sm.BattleAllowed, &battleTopics, &sm.ArchivedSlug, &hash, &vhash, &vat, &upd, &sm.TestCount, &sm.Points, &sm.ShownInPractice); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(tags), &sm.Tags); err != nil {
 			return nil, fmt.Errorf("problem %d tags: %w", sm.ID, err)
+		}
+		if err := json.Unmarshal([]byte(battleTopics), &sm.BattleTopics); err != nil {
+			return nil, fmt.Errorf("problem %d battle_topics: %w", sm.ID, err)
 		}
 		sm.Validated = vhash != "" && vhash == hash
 		if vat > 0 {
@@ -130,6 +137,7 @@ type queryer interface {
 
 func load(ctx context.Context, q queryer, id int64) (*Problem, error) {
 	p := &Problem{ID: id}
+	var battleTopics string
 	var tags, samples, bruteLang, bruteSrc, valLang, valSrc, genLang, genSrc, plan, starters, top, bottom string
 	var vhash sql.NullString
 	var vat, author sql.NullInt64
@@ -138,12 +146,12 @@ func load(ctx context.Context, q queryer, id int64) (*Problem, error) {
 		checker_source, reference_language, reference_source, brute_language, brute_source, validator_language,
 		validator_source, tags, difficulty, samples, origin, author_id, archived, created_at, updated_at,
 		content_hash, validated_hash, validated_at, generator_language, generator_source, generator_plan, starters,
-		archived_slug, deleted, mode, locked_top, locked_bottom
+		archived_slug, deleted, mode, locked_top, locked_bottom, battle_allowed, battle_topics
 		FROM problems WHERE id = ?`, id).Scan(
 		&p.Slug, &p.Title, &p.Statement, &p.TimeLimitMS, &p.MemoryLimitMB, &p.Checker, &p.Epsilon,
 		&p.CheckerSource, &p.Reference.Language, &p.Reference.Source, &bruteLang, &bruteSrc, &valLang,
 		&valSrc, &tags, &p.Difficulty, &samples, &p.Origin, &author, &p.Archived, &created, &updated,
-		&p.ContentHash, &vhash, &vat, &genLang, &genSrc, &plan, &starters, &p.ArchivedSlug, &p.Deleted, &p.Mode, &top, &bottom)
+		&p.ContentHash, &vhash, &vat, &genLang, &genSrc, &plan, &starters, &p.ArchivedSlug, &p.Deleted, &p.Mode, &top, &bottom, &p.BattleAllowed, &battleTopics)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -177,6 +185,9 @@ func load(ctx context.Context, q queryer, id int64) (*Problem, error) {
 	}
 	if err := json.Unmarshal([]byte(bottom), &p.LockedBottom); err != nil {
 		return nil, fmt.Errorf("problem %d locked_bottom: %w", id, err)
+	}
+	if err := json.Unmarshal([]byte(battleTopics), &p.BattleTopics); err != nil {
+		return nil, fmt.Errorf("problem %d battle_topics: %w", id, err)
 	}
 	if p.Tags == nil {
 		p.Tags = []string{}

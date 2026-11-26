@@ -71,6 +71,10 @@ type problemSummaryJSON struct {
 	Tags       []string `json:"tags"`
 	Origin     string   `json:"origin"`
 	Archived   bool     `json:"archived"`
+	// BattleAllowed and BattleTopics are the "Allowed in battles" flag and
+	// the topic ids; the topics are [] when none are set.
+	BattleAllowed bool     `json:"battle_allowed"`
+	BattleTopics  []string `json:"battle_topics"`
 	// ArchivedSlug is the original slug of an archived problem; "" otherwise.
 	ArchivedSlug string `json:"archived_slug"`
 	TestCount    int    `json:"test_count"`
@@ -207,7 +211,8 @@ type validationJSON struct {
 
 func summaryJSON(e BankEntry) problemSummaryJSON {
 	return problemSummaryJSON{ID: e.ID, Slug: e.Slug, Title: e.Title, Difficulty: e.Difficulty, Tags: httpx.NonNil(e.Tags),
-		Origin: e.Origin, Archived: e.Archived, ArchivedSlug: e.ArchivedSlug, TestCount: e.TestCount, Points: e.Points, Validated: e.Validated,
+		Origin: e.Origin, Archived: e.Archived, BattleAllowed: e.BattleAllowed, BattleTopics: httpx.NonNil(e.BattleTopics),
+		ArchivedSlug: e.ArchivedSlug, TestCount: e.TestCount, Points: e.Points, Validated: e.Validated,
 		ValidatedAt: validatedAt(e.Validated, e.ValidatedAt), UpdatedAt: e.UpdatedAt.UnixMilli(), ShownInPractice: e.ShownInPractice}
 }
 
@@ -254,7 +259,8 @@ func (d *Handlers) problemJSON(ctx context.Context, p *Problem) (problemJSON, er
 	}
 	out := problemJSON{
 		problemSummaryJSON: problemSummaryJSON{ID: p.ID, Slug: p.Slug, Title: p.Title, Difficulty: p.Difficulty,
-			Tags: httpx.NonNil(p.Tags), Origin: p.Origin, Archived: p.Archived, ArchivedSlug: p.ArchivedSlug, TestCount: len(p.Tests), Points: points,
+			Tags: httpx.NonNil(p.Tags), Origin: p.Origin, Archived: p.Archived,
+			BattleAllowed: p.BattleAllowed, BattleTopics: httpx.NonNil(p.BattleTopics), ArchivedSlug: p.ArchivedSlug, TestCount: len(p.Tests), Points: points,
 			Validated: p.Validated(), ValidatedAt: validatedAt(p.Validated(), p.ValidatedAt), UpdatedAt: p.UpdatedAt.UnixMilli()},
 		StatementMD: p.Statement, TimeLimitMS: p.TimeLimitMS, MemoryLimitMB: p.MemoryLimitMB,
 		Checker: p.Checker, Epsilon: p.Epsilon, CheckerSource: p.CheckerSource,

@@ -110,6 +110,11 @@ type Problem struct {
 	Origin     string
 	AuthorID   int64
 	Archived   bool
+	// BattleAllowed and BattleTopics are the organiser's "Allowed in
+	// battles" flag and topic ids. They are outside ContentHash and the
+	// revisions: changing them never invalidates a validation.
+	BattleAllowed bool
+	BattleTopics  []string
 	// Deleted marks a tombstone: the row stays so ended contests and old
 	// submissions still read, but its working data is cleared and nothing
 	// may write to it (Delete in delete.go).

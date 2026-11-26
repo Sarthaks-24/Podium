@@ -370,6 +370,7 @@ func (d *Handlers) AddProblems(w http.ResponseWriter, r *http.Request) {
 		d.contestError(w, r, err)
 		return
 	}
+	res.BattleNote = d.battleNote(r.Context(), res.Added)
 	httpx.WriteJSON(w, http.StatusOK, res)
 }
 

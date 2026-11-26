@@ -95,6 +95,35 @@ type Handlers struct {
 	Submissions *submissions.Service
 	Problems    *problems.Service
 	Log         *slog.Logger
+	// Battles, when set, tells the add-problem route whether a problem is
+	// in a battle. It is optional: without it the note is empty.
+	Battles BattleNoter
+}
+
+// BattleNoter answers "is any of these problems in a running battle, or
+// was one used in a battle that started in the last 30 days?" with
+// "running", "recent" or "". The battles package implements it; wire.go
+// passes it in, so contests never imports battles.
+type BattleNoter interface {
+	BattleNote(ctx context.Context, problemIDs []int64) (string, error)
+}
+
+// battleNote is the note of an add-problem response. A failing call is
+// logged and answers "": the problems are already added.
+func (d *Handlers) battleNote(ctx context.Context, added []AddedProblem) string {
+	if d.Battles == nil || len(added) == 0 {
+		return ""
+	}
+	ids := make([]int64, len(added))
+	for i, a := range added {
+		ids[i] = a.ProblemID
+	}
+	note, err := d.Battles.BattleNote(ctx, ids)
+	if err != nil {
+		d.Log.Error("battle note for added problems failed", "err", err)
+		return ""
+	}
+	return note
 }
 
 func (d *Handlers) internalError(w http.ResponseWriter, r *http.Request, err error) {

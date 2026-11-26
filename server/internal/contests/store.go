@@ -959,6 +959,10 @@ type RefusedProblem struct {
 type AddResult struct {
 	Added   []AddedProblem   `json:"added"`
 	Refused []RefusedProblem `json:"refused"`
+	// BattleNote is set by the HTTP handler, not AddProblems: "running" when
+	// an added problem is in a running battle, "recent" when one was used in
+	// a battle that started in the last 30 days, "" otherwise.
+	BattleNote string `json:"battle_note"`
 }
 
 // AddProblems adds the validated problems among ids to the contest in one
