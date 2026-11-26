@@ -2,7 +2,7 @@
  * The screen for each row of the route table (lib/routing.ts), by route
  * name; the type makes a row without a screen a compile error. A student's
  * screens are imported here, so they are in the first load; every
- * organiser screen is loaded with import() on first visit, so a student's
+ * organiser screen and every battles screen is loaded with import() on first visit, so a student's
  * first load carries none of them. The shell passes the path's parameters
  * as props and remounts a screen when its key changes: by default every
  * parameter, but a contest stays mounted while the student moves between
@@ -54,6 +54,11 @@ export const SCREENS: Record<RouteName, ScreenDef> = {
   'contest-results': lazy(() => import('./routes/ContestResults.svelte')),
   'contest-integrity': lazy(() => import('./routes/ContestIntegrity.svelte')),
   'integrity-pair': lazy(() => import('./routes/IntegrityPair.svelte')),
+  battles: lazy(() => import('./routes/battles/Battles.svelte')),
+  'battle-new': lazy(() => import('./routes/battles/NewBattle.svelte')),
+  'battle-join': lazy(() => import('./routes/battles/JoinBattle.svelte')),
+  'battle-room': lazy(() => import('./routes/battles/WaitingRoom.svelte')),
+  'battle-play': lazy(() => import('./routes/battles/BattlePlay.svelte')),
   privacy: { component: Privacy },
   'not-found': { component: NotFound },
 };

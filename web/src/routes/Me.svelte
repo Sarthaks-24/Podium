@@ -10,7 +10,9 @@
   link, and a link to the editorial when it is published. Below: the theme and colours
   (ThemePicker, the same control as the account menu's dialog) and the
   code editor's preferences (EditorSettingsFields, the same fields as the
-  workspace's Settings), which are kept on this device. Takes no props.
+  workspace's Settings), which are kept on this device. A student also
+  sees Leaderboards (v2.2.0): one tick that hides them from the battles and
+  contest points boards (PUT /api/me/leaderboards). Takes no props.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -18,7 +20,7 @@
   import PageHeader from '../components/PageHeader.svelte';
   import PageState from '../components/PageState.svelte';
   import ThemePicker from '../components/ThemePicker.svelte';
-  import { getJSON } from '../lib/api';
+  import { errorText, getJSON, sendJSON } from '../lib/api';
   import { FONT_SIZES, draftStorage, readEditorPrefs, writeEditorPrefs, type EditorPrefs } from '../lib/drafts';
   import MonoDigits from '../components/MonoDigits.svelte';
   import { studentStateWord, type ContestState } from '../lib/contests';
@@ -28,6 +30,7 @@
   import { loader } from '../lib/loader.svelte';
   import { routeTitle } from '../lib/routing';
   import { displayName, session } from '../lib/session.svelte';
+  import { showToast } from '../lib/toast.svelte';
 
   interface Profile {
     member_since: number;
@@ -86,6 +89,22 @@
     () => getJSON<{ contests: MyContest[] }>('/api/me/contests'),
     (d) => (entered = d.contests ?? []),
   );
+
+  // Leaderboards (v2.2.0): staying off them covers the battles and the contest points boards.
+  let hideBusy = $state(false);
+  async function setHidden(hidden: boolean) {
+    if (hideBusy) return;
+    hideBusy = true;
+    try {
+      const saved = await sendJSON<{ hidden: boolean }>('PUT', '/api/me/leaderboards', { hidden });
+      if (session.user) session.user = { ...session.user, leaderboards_hidden: saved.hidden };
+      showToast(saved.hidden ? 'You are hidden from leaderboards' : 'You show on leaderboards');
+    } catch (e) {
+      showToast(errorText(e), 'error');
+    } finally {
+      hideBusy = false;
+    }
+  }
 
   onMount(() => {
     setTitle(routeTitle('me'));
@@ -185,6 +204,23 @@
     </ul>
   {/if}
 </section>
+
+{#if user.role === 'student'}
+  <section class="prefs" aria-labelledby="boards-heading">
+    <h2 id="boards-heading">Leaderboards</h2>
+    <label class="choice">
+      <input
+        type="checkbox"
+        checked={user.leaderboards_hidden}
+        aria-disabled={hideBusy ? 'true' : undefined}
+        aria-describedby="boards-help"
+        onchange={(e) => void setHidden(e.currentTarget.checked)}
+      />
+      Hide me from leaderboards
+    </label>
+    <p id="boards-help" class="muted small">Applies to the battles leaderboard and the contest points leaderboard. You still see your own rating and points.</p>
+  </section>
+{/if}
 
 <section class="prefs" aria-labelledby="theme-heading">
   <h2 id="theme-heading">Theme and colours</h2>
@@ -343,6 +379,13 @@
     gap: var(--space-1) var(--space-4);
     padding-block: 0;
     border-bottom: 0;
+  }
+
+  .choice {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
   }
 
   /* Short choices: a select as wide as the column reads as a text field. */

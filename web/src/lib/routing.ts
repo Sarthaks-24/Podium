@@ -33,10 +33,15 @@ export type RouteName =
   | 'integrity-pair'
   | 'privacy'
   | 'me'
+  | 'battles'
+  | 'battle-new'
+  | 'battle-join'
+  | 'battle-room'
+  | 'battle-play'
   | 'not-found';
 
 /** The parts of the main navigation; the link of a screen's own part is marked current. */
-export type Section = 'student' | 'contests' | 'problems' | 'dashboard';
+export type Section = 'student' | 'contests' | 'problems' | 'dashboard' | 'battles';
 
 /** Who may open a screen: anyone who organises, admins and owners, or owners only. */
 export type Access = 'organiser' | 'admin' | 'owner';
@@ -87,6 +92,12 @@ export const ROUTES: readonly RouteDef[] = [
     role: 'organiser',
     section: 'contests',
   },
+  // Battles (v2.2.0, stage J2): for students; the server answers 404 to anyone else.
+  { pattern: '/battles', name: 'battles', auth: true, title: 'Battles', section: 'battles' },
+  { pattern: '/battles/new', name: 'battle-new', auth: true, title: 'New battle', section: 'battles' },
+  { pattern: '/battles/join/:code', name: 'battle-join', auth: true, title: 'Join a battle', section: 'battles' },
+  { pattern: '/battles/room/:code', name: 'battle-room', auth: true, title: 'Waiting room', section: 'battles' },
+  { pattern: '/battles/play/:code', name: 'battle-play', auth: true, title: 'Battle', section: 'battles' },
   { pattern: '/me', name: 'me', auth: true, title: 'Your profile' },
   { pattern: '/privacy', name: 'privacy', auth: false, title: 'Privacy' },
 ];
@@ -126,9 +137,16 @@ export interface NavItem {
   label: string;
 }
 
-/** The main navigation by role: a student's contests; an organiser's contests and problems, and the Dashboard for admins and owners. */
-export function mainNav(role: Role): NavItem[] {
-  if (role === 'student') return [{ section: 'student', href: '/', label: 'Contests' }];
+/**
+ * The main navigation by role: a student's contests, and Battles when the
+ * server has them on (`battles`); an organiser's contests and problems, and the Dashboard for admins and owners.
+ */
+export function mainNav(role: Role, battles = false): NavItem[] {
+  if (role === 'student') {
+    const items: NavItem[] = [{ section: 'student', href: '/', label: 'Contests' }];
+    if (battles) items.push({ section: 'battles', href: '/battles', label: 'Battles' });
+    return items;
+  }
   const items: NavItem[] = [
     { section: 'contests', href: '/admin/contests', label: 'Contests' },
     { section: 'problems', href: '/admin/problems', label: 'Problems' },
