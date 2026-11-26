@@ -55,8 +55,11 @@ func TestBlockedMatcher(t *testing.T) {
 			t.Errorf("containsBlocked(%q) = %v, want %v", c.name, got, c.want)
 		}
 	}
-	if containsBlocked(blockedWords, "anything") {
-		t.Error("the shipped list must be empty until the owner reviews one")
+	// The shipped list: whole words only, with the digit mapping.
+	for name, want := range map[string]bool{"Sh1t happens": true, "big-b1tch": true, "Hancock": false, "Asha": false, "Fast Fox": false} {
+		if got := containsBlocked(blockedWords, name); got != want {
+			t.Errorf("shipped list on %q = %v, want %v", name, got, want)
+		}
 	}
 }
 
