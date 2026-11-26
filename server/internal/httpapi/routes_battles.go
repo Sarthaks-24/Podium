@@ -54,8 +54,8 @@ func (d Deps) battleRoutes(mux *http.ServeMux, svc *battles.Service, organiser f
 	}
 	mux.HandleFunc("GET /api/battles/topics", student(d.battleTopics))
 	mux.HandleFunc("GET /api/battles/pool", student(d.limitReads(d.battlePool(svc))))
-	mux.HandleFunc("GET /api/problems/battle-pool", organiser(d.limitReads(d.battlePool(svc))))
-	mux.HandleFunc("PUT /api/problems/{id}/battle", organiser(d.setProblemBattle))
+	mux.HandleFunc("GET /api/admin/problems/battle-pool", organiser(d.limitReads(d.battlePool(svc))))
+	mux.HandleFunc("PUT /api/admin/problems/{id}/battle", organiser(d.setProblemBattle))
 }
 
 // battleTopics lists the fixed topic list.

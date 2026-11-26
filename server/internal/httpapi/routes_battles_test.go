@@ -53,8 +53,8 @@ func TestBattleRouteRoles(t *testing.T) {
 	}{
 		{"GET", "/api/battles/topics", nil, 1, true},
 		{"GET", "/api/battles/pool", nil, 1, true},
-		{"GET", "/api/problems/battle-pool", nil, 2, false},
-		{"PUT", fmt.Sprintf("/api/problems/%d/battle", pid), map[string]any{"allowed": true, "topics": []string{"arrays"}}, 2, false},
+		{"GET", "/api/admin/problems/battle-pool", nil, 2, false},
+		{"PUT", fmt.Sprintf("/api/admin/problems/%d/battle", pid), map[string]any{"allowed": true, "topics": []string{"arrays"}}, 2, false},
 	}
 	for _, on := range []bool{false, true} {
 		s.battlesOn(on)
@@ -82,7 +82,7 @@ func TestSetProblemBattleFlag(t *testing.T) {
 	s := newSite(t)
 	r := newBattleRoles(s)
 	pid := s.importProblem(r.owner, "flagged")
-	path := fmt.Sprintf("/api/problems/%d/battle", pid)
+	path := fmt.Sprintf("/api/admin/problems/%d/battle", pid)
 	get := func() map[string]any {
 		code, out := r.organiser.do("GET", fmt.Sprintf("/api/admin/problems/%d", pid), nil, "")
 		if code != 200 {
@@ -145,7 +145,7 @@ func TestSetProblemBattleFlag(t *testing.T) {
 		t.Errorf("bank list row: %v", row)
 	}
 
-	if code, _ := r.organiser.do("PUT", "/api/problems/999999/battle", map[string]any{"allowed": false, "topics": []string{}}, s.srv.URL); code != 404 {
+	if code, _ := r.organiser.do("PUT", "/api/admin/problems/999999/battle", map[string]any{"allowed": false, "topics": []string{}}, s.srv.URL); code != 404 {
 		t.Errorf("missing problem: %d, want 404", code)
 	}
 	if code, _ := r.organiser.do("PUT", path, map[string]any{"allowed": false, "topics": []string{}}, s.srv.URL); code != 200 {
@@ -175,14 +175,14 @@ func TestBattlePoolCounts(t *testing.T) {
 		if _, err := s.db.Exec("UPDATE problems SET difficulty = ? WHERE id = ?", diff, id); err != nil {
 			t.Fatal(err)
 		}
-		if code, out := r.organiser.do("PUT", fmt.Sprintf("/api/problems/%d/battle", id), map[string]any{"allowed": true, "topics": []string{"arrays"}}, s.srv.URL); code != 200 {
+		if code, out := r.organiser.do("PUT", fmt.Sprintf("/api/admin/problems/%d/battle", id), map[string]any{"allowed": true, "topics": []string{"arrays"}}, s.srv.URL); code != 200 {
 			t.Fatalf("allow %d: %d %v", id, code, out)
 		}
 	}
 	// A pinned problem leaves the pool while its contest is open for anyone.
 	s.createContest(r.owner, "pool-contest", time.Now().Add(time.Hour).Truncate(time.Minute), map[string]int64{"A": pinned}, nil)
 
-	for _, path := range []string{"/api/problems/battle-pool", "/api/battles/pool"} {
+	for _, path := range []string{"/api/admin/problems/battle-pool", "/api/battles/pool"} {
 		b := r.organiser
 		if path == "/api/battles/pool" {
 			b = r.student
