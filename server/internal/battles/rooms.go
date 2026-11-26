@@ -42,6 +42,7 @@ type RoomInput struct {
 
 // PlayerView is one player as a viewer sees them. Me marks the viewer.
 type PlayerView struct {
+	userID int64
 	Shown
 	Host     bool `json:"host"`
 	Me       bool `json:"me"`
@@ -181,7 +182,7 @@ func (s *Service) view(ctx context.Context, q querier, r roomRow, v Viewer) (*Ro
 		if bname == "" {
 			bname = fallbackNam
 		}
-		pv := PlayerView{Shown: Present(v.Role, real, bname), Host: uid == r.hostID, Me: uid == v.ID,
+		pv := PlayerView{userID: uid, Shown: Present(v.Role, real, bname), Host: uid == r.hostID, Me: uid == v.ID,
 			Left: left.Valid, GaveUp: gave.Valid, Solved: solved}
 		pv.Finished = finished(left.Valid, gave.Valid, solved, total)
 		if pv.Me {
@@ -371,7 +372,11 @@ func (s *Service) finish(ctx context.Context, tx *sql.Tx, id int64, v Viewer, no
 		return nil, err
 	}
 	out.Note = note
-	return out, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.Touch(id)
+	return out, nil
 }
 
 // Create makes a waiting room with the student as host and first player.

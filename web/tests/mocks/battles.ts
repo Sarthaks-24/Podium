@@ -86,6 +86,8 @@ export class BattlesServer {
   rooms: Room[] = [];
   /** Every write a page made, in order, for assertions. */
   log: { user: number; method: string; path: string; body: unknown }[] = [];
+  /** Server-sent events waiting for a page, by student; the page's next stream read takes them. */
+  pushed = new Map<number, string[]>();
   private nextId = 1;
   private codes = 0;
 
@@ -135,6 +137,19 @@ export class BattlesServer {
     };
   }
 
+  /** A state change reaches every player still in the room, as the real server's does. */
+  private notify(room: Room): void {
+    for (const m of room.members) if (!m.left) this.push(m.user, room.code);
+  }
+
+  /** Sends the student a `battle_room` event: the room as they see it, like the real server's. */
+  push(user: number, code: string): void {
+    const room = this.room(code);
+    if (!room) return;
+    const data = JSON.stringify({ room: this.view(room, user), table: [] });
+    this.pushed.set(user, [...(this.pushed.get(user) ?? []), `event: battle_room\ndata: ${data}\n\n`]);
+  }
+
   /** The error a route would answer, or null when the request may go on. */
   private refuse(user: number, kind: 'make' | 'read'): { status: number; code: string; message: string } | null {
     if (!this.on) return { status: 404, code: 'not_found', message: 'This API route does not exist.' };
@@ -174,6 +189,7 @@ export class BattlesServer {
     if (!this.member(room, user)?.host) return fail(403, 'not_host', 'Only the host can change the room.');
     if (room.state !== 'waiting') return fail(409, 'not_waiting', 'The battle has started.');
     Object.assign(room, { topics: body.topics, difficulty: body.difficulty, problems: body.problems, minutes: body.minutes, rated: body.rated });
+    this.notify(room);
     return { status: 200, body: this.view(room, user) };
   }
 
@@ -188,6 +204,7 @@ export class BattlesServer {
     if (room.members.filter((m) => !m.left).length >= this.playersMax) return fail(409, 'room_full', `This room is full. It holds ${this.playersMax} players.`);
     if (there) there.left = false;
     else room.members.push({ user, host: false, left: false });
+    this.notify(room);
     return { status: 200, body: this.view(room, user) };
   }
 
@@ -196,6 +213,7 @@ export class BattlesServer {
     const me = room && this.member(room, user);
     if (!this.on || !room || !me) return fail(404, 'not_found', 'No room has that code.');
     me.left = true;
+    this.notify(room);
     return { status: 200, body: this.view(room, user) };
   }
 
@@ -206,6 +224,7 @@ export class BattlesServer {
     if (room.state !== 'waiting') return fail(409, 'not_waiting', 'The battle has already started.');
     room.state = 'running';
     room.startedAt = Date.now();
+    this.notify(room);
     return { status: 200, body: this.view(room, user) };
   }
 
@@ -245,7 +264,7 @@ export async function install(page: Page, server: BattlesServer, userId: number)
         return json(route, 200, { id: u.id, email: u.email, name: u.name, avatar_url: '', role: 'student', theme: '', verdicts: 'standard', editor_colours: 'night', theme_custom: null, leaderboards_hidden: server.hidden.has(userId), keep_mode: 'nobody', remembered: false });
       }
       if (path === '/api/auth/config') return json(route, 200, { mode: 'production', contact_email: 'priya@college.edu' });
-      if (path === '/api/events') return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream' }, body: `event: clock\ndata: ${JSON.stringify({ server_now: Date.now() })}\n\n` });
+      if (path === '/api/events') return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream' }, body: (server.pushed.get(userId)?.splice(0).join('') ?? '') + `event: clock\ndata: ${JSON.stringify({ server_now: Date.now() })}\n\n` });
       if (path === '/api/me/profile') return json(route, 200, { member_since: Date.now() - 86_400_000, last_sign_in: Date.now() - 3_600_000 });
       if (path === '/api/me/contests') return json(route, 200, { contests: [] });
       if (path === '/api/me/leaderboards' && method === 'PUT') {

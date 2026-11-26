@@ -358,6 +358,7 @@ func (s *Service) Submit(ctx context.Context, code string, position int, userID 
 		return nil, err
 	}
 	s.Jobs.Wake()
+	s.Touch(pn.roomID)
 	return s.Submission(ctx, id, userID)
 }
 
