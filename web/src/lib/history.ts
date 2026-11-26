@@ -134,6 +134,10 @@ export const SITE_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'prompt_saved', label: 'AI prompt saved' },
   { id: 'prompt_restored', label: 'AI prompt restored' },
   { id: 'prompt_reset', label: 'AI prompt reset' },
+  { id: 'battles_settings_changed', label: 'Battle settings changed' },
+  { id: 'battle_blocked', label: 'Blocked from battles' },
+  { id: 'battle_unblocked', label: 'Unblocked from battles' },
+  { id: 'battle_name_reset', label: 'Battle name reset' },
 ];
 
 const PROMPT_KINDS: Record<string, string> = { wizard_rules: 'wizard rules', pack_rules: 'outside-AI rules', preferences: 'preferences' };

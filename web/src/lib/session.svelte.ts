@@ -41,6 +41,8 @@ export interface User {
   editor_colours: string;
   /** The custom theme's inputs, or null when none is saved. */
   theme_custom: { background: string; accent: string; contrast: string } | null;
+  /** True when the person chose to stay off public leaderboards (v2.2.0). */
+  leaderboards_hidden: boolean;
   /** What the setting says about staying signed in for this role (v2.1.0). */
   keep_mode: KeepMode;
   /** True when this session is a kept one. */

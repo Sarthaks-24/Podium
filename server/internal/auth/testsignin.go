@@ -67,8 +67,8 @@ func (s *Service) TestSignInKeep(ctx context.Context, email, name string, role R
 	err = tx.QueryRowContext(ctx, `INSERT INTO users (email, name, role, created_at, last_login_at) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT (email) DO UPDATE SET name = excluded.name, last_login_at = excluded.last_login_at,
 			role = CASE WHEN users.google_sub IS NULL THEN excluded.role ELSE users.role END
-		RETURNING id, role, theme, verdicts, editor_colours, theme_custom`, email, u.Name, string(role), now.UnixMilli(), now.UnixMilli()).
-		Scan(&u.ID, &u.Role, &u.Theme, &u.Verdicts, &u.EditorColours, &custom)
+		RETURNING id, role, theme, verdicts, editor_colours, theme_custom, leaderboards_hidden`, email, u.Name, string(role), now.UnixMilli(), now.UnixMilli()).
+		Scan(&u.ID, &u.Role, &u.Theme, &u.Verdicts, &u.EditorColours, &custom, &u.LeaderboardsHidden)
 	u.ThemeCustom = customJSON(custom)
 	if err != nil {
 		return User{}, "", Started{}, fmt.Errorf("record test user: %w", err)
