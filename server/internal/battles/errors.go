@@ -43,3 +43,14 @@ func (e *RoomError) Is(target error) bool {
 }
 
 func invalid(msg string) *RoomError { return refuse(http.StatusBadRequest, "bad_request", msg) }
+
+// Judging refusals.
+var (
+	ErrTimeUp        = refuse(http.StatusConflict, "time_up", "Time is up. This battle has ended.")
+	ErrNoProblem     = refuse(http.StatusNotFound, "not_found", "There is no such problem in this battle.")
+	ErrNoSubmission  = refuse(http.StatusNotFound, "not_found", "There is no such submission.")
+	ErrSubmitPending = refuse(http.StatusConflict, "submit_pending", "Your last submission is still being judged. Wait for its result.")
+	ErrRunPending    = refuse(http.StatusConflict, "run_pending", "Your last run is still going. Wait for it to finish.")
+	ErrRunGap        = refuse(http.StatusTooManyRequests, "rate_limited", "Runs are limited to one every 2 seconds.")
+	ErrNotReady      = refuse(http.StatusConflict, "not_ready", "This problem cannot be judged right now. Tell an organiser.")
+)

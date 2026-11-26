@@ -12,7 +12,9 @@ import (
 	"github.com/Sarthaks-24/podium/internal/battles"
 	"github.com/Sarthaks-24/podium/internal/contests"
 	"github.com/Sarthaks-24/podium/internal/httpx"
+	"github.com/Sarthaks-24/podium/internal/jobs"
 	"github.com/Sarthaks-24/podium/internal/problems"
+	"github.com/Sarthaks-24/podium/internal/submissions"
 )
 
 // This file is the only place in the package that names the battles
@@ -51,17 +53,28 @@ func (g contestGate) ContestInProgress(ctx context.Context) (bool, error) {
 // NewBattleService builds the battles service from the database and the
 // contests service. wire.go uses it for the battle sweep, so the sweep and
 // the routes see the same seams.
-func NewBattleService(db *sql.DB, c *contests.Service) *battles.Service {
+func NewBattleService(db *sql.DB, c *contests.Service, j *jobs.Service, p *problems.Service) *battles.Service {
 	now := time.Now
 	if c != nil {
 		now = c.Clock
 	}
-	return &battles.Service{DB: db, Pins: contestPins{c}, Contests: contestGate{db, now}, Now: now}
+	return &battles.Service{DB: db, Pins: contestPins{c}, Contests: contestGate{db, now}, Now: now, Jobs: j, Problems: p}
+}
+
+// BattleKinds are the job Kinds of battle Submits and Runs, to register in
+// the queue under their handler names. Their report checks are the ones
+// ordinary submissions use. wire.go and the test site build the queue with
+// them.
+func BattleKinds(now func() time.Time) map[string]jobs.Kind {
+	return map[string]jobs.Kind{
+		battles.HandlerSubmit: battles.SubmitKind{Base: submissions.SubmitKind{Now: now}, Now: now},
+		battles.HandlerRun:    battles.RunKind{Base: submissions.RunKind{Now: now}, Now: now},
+	}
 }
 
 // battleService builds the battles service.
 func (d Deps) battleService() *battles.Service {
-	return NewBattleService(d.DB, d.Contests)
+	return NewBattleService(d.DB, d.Contests, d.queue(), d.Problems)
 }
 
 // battleRoutes mounts the battle routes of stage C. The student routes
@@ -339,6 +352,68 @@ func (d Deps) roomRoutes(mux *http.ServeMux, svc *battles.Service, student func(
 	mux.HandleFunc("POST /api/battles/rooms/{code}/start", student(d.roomAction(svc.Start)))
 	mux.HandleFunc("POST /api/battles/rooms/{code}/end", student(d.roomAction(svc.HostEnd)))
 	mux.HandleFunc("POST /api/battles/rooms/{code}/give-up", student(d.roomAction(svc.GiveUp)))
+	// Stage F: judging.
+	mux.HandleFunc("POST /api/battles/rooms/{code}/problems/{position}/submit", student(d.playCode(svc, "submit")))
+	mux.HandleFunc("POST /api/battles/rooms/{code}/problems/{position}/run", student(d.playCode(svc, "run")))
+	mux.HandleFunc("PUT /api/battles/rooms/{code}/problems/{position}/draft", student(d.playCode(svc, "draft")))
+	mux.HandleFunc("GET /api/battles/submissions/{id}", student(d.limitReads(d.battleSubmission(svc))))
+}
+
+// playCode is Submit, Run and the draft save of one battle problem. The
+// body is the code: language and source, and for a Run an optional input.
+func (d Deps) playCode(svc *battles.Service, what string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		position, err := strconv.Atoi(r.PathValue("position"))
+		if err != nil || position < 1 {
+			httpx.WriteError(w, http.StatusNotFound, "not_found", "There is no such problem in this battle.")
+			return
+		}
+		var req struct {
+			Language string  `json:"language"`
+			Source   string  `json:"source"`
+			Input    *string `json:"input"`
+		}
+		if !httpx.DecodeJSON(w, r, &req) {
+			return
+		}
+		u := auth.UserFrom(r.Context())
+		code := r.PathValue("code")
+		in := battles.CodeInput{Language: req.Language, Source: req.Source, Input: req.Input}
+		var view *battles.SubmissionView
+		switch what {
+		case "submit":
+			view, err = svc.Submit(r.Context(), code, position, u.ID, in)
+		case "run":
+			view, err = svc.Run(r.Context(), code, position, u.ID, in)
+		default:
+			if err = svc.SaveDraft(r.Context(), code, position, u.ID, req.Language, req.Source); err == nil {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusCreated, view)
+	}
+}
+
+// battleSubmission is GET /api/battles/submissions/{id}: the author's own
+// submission or run, with no hidden test input or output in it.
+func (d Deps) battleSubmission(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := pathID(w, r)
+		if !ok {
+			return
+		}
+		view, err := svc.Submission(r.Context(), id, auth.UserFrom(r.Context()).ID)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, view)
+	}
 }
 
 // roomAction runs one room call on the code in the path for the signed-in

@@ -564,6 +564,27 @@ A room is one battle from its waiting time to its end. A host makes it, others j
 - Refusals: 400 `bad_request` (the message says which field); 403 `battle_blocked` "You can't play battles right now. Ask an admin."; 403 `not_host`; 404 `not_found`; 409 `contest_running` "Battles can't start while a contest is running. Try again after it ends." (when `battles_during_contest` is off and a contest is in progress); 409 `has_open_room`, `in_other_room`, `room_full`, `not_waiting`, `not_running`, `not_open`, `not_player`, `no_players`, `no_problems`, `gave_up`; 429 `rate_limited`; 503 `code_busy` "Try again." after 10 codes were taken. A contest is in progress when it is published, not archived, started, and not yet over for everyone.
 - Every student room route answers 404 while `battles_on` is off.
 
+### Battle judging (stage F)
+
+A player of a running room sends code for one of its problems by position (1 to the number of problems in the `Room`). All four routes are student routes, answer 404 while `battles_on` is off, and refuse anyone who is not a player of that running room (409 `not_player`), who gave up (409 `gave_up`), who is blocked (403 `battle_blocked`), or when the room's time is up (409 `time_up`).
+
+| Route | Who | Request | Answer |
+|---|---|---|---|
+| `POST /api/battles/rooms/{code}/problems/{position}/submit` | player | `{"language":"cpp17","source":"..."}` | 201 `BattleSubmission`, `state` `queued` |
+| `POST /api/battles/rooms/{code}/problems/{position}/run` | player | `{"language":"cpp17","source":"...","input":"..."}`; `input` is optional, without it the samples run | 201 `BattleSubmission` |
+| `PUT /api/battles/rooms/{code}/problems/{position}/draft` | player | `{"language":"cpp17","source":"..."}` | 204. One draft per player and problem |
+| `GET /api/battles/submissions/{id}` | author only | | 200 `BattleSubmission`; 404 for anyone else |
+
+`BattleSubmission`: `{"id","position","kind","language","source","state","verdict","solved","failing_test","created_at","judged_at","compile_output"?,"results"?,"error"?,"server_now"}`.
+
+- `kind` is `submit` or `run`. `state` is `queued`, `running`, `done` or `error`. `verdict` is empty until judged, then the judge's code (`AC`, `WA`, `TLE`, `MLE`, `RE`, `CE`, `IE`), or `judge_error` when the job failed (state `error`). `solved` is true only for a Submit with every subtask at full points. `failing_test` is the number of the first failing test, or null.
+- A Submit answer never carries a hidden test's input, expected output or the program's output: no `results`, no `expected`, no `output`. A Run lists `results` for the samples (label, verdict, time, the program's output and the expected output, as the practice workspace does) or for the player's own input; stderr is never shown. `compile_output` is shown only for whole-program problems, since compiler output of a function problem quotes the locked code around the player's.
+- Battle jobs judge the revision the room pinned at Start, so editing the problem mid-battle changes nothing for the players.
+- One Submit per player waits for its verdict: a second is 409 `submit_pending`. One Run at a time per player (409 `run_pending`), at least 2 seconds apart (429 `rate_limited`). A Submit is accepted only if the server clock is before `ends_at` in the same transaction that writes it; after that, 409 `time_up`, even before the sweep has marked the room ended.
+- A Submit still unjudged 30 minutes after its room ended becomes `judge_error`. A job that finishes later changes nothing.
+- Other refusals: 400 `bad_request` (language, size over 64 KB, text not UTF-8, a problem that does not take that language), 404 `not_found` (no such position), 409 `not_ready` (the pinned problem cannot be judged).
+- Submitted code, drafts and the payloads of battle jobs are emptied 30 days after the room ended (see `docs/OPERATIONS.md`). Verdicts stay.
+
 ## Contest points (v2.2.0, stage I)
 
 A graded contest earns contest points. The sweep that writes them, and why points only go up, are in `docs/ARCHITECTURE.md`. Every route here answers `404 not_found` ("This API route does not exist.") while the `points_on` setting is off, for every role, with one exception: the owner's switch itself (`GET` and `PUT /api/admin/points/settings`), which must stay reachable so points can be switched on again. A role below the route's gets `403` (and signed out `401`) before the switch is looked at.

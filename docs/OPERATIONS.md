@@ -795,6 +795,12 @@ Battles are off after an upgrade. An owner turns them on with `PUT /api/admin/ba
 | `battles_during_contest` | on | Whether a room can be created while a contest is running |
 | `battles_leaderboard_shown` | off | Whether students can open the battle leaderboard (its admin route comes with the leaderboard) |
 
+### Battle jobs and the code purge
+
+Battle Submits and Runs are jobs in the same queue as contest work, at priority 60, so contest Submits, Runs and rejudges are claimed first. In `GET /api/admin/metrics` and `GET /api/admin/live` they are counted under their handler names, `battle_submit` and `battle_run`, in the per-kind queue figures; they never count as `submit` or `run` work, so the judging latency figures stay contest-only. The queue totals (`queued`, `leased`, oldest waiting) include them. A stuck battle job fails like any other job (deadline or three lost leases) and its player sees `judge_error`.
+
+The battle sweep runs every 10 seconds. Once a day it empties the submitted source and drafts of rooms that ended more than 30 days ago, and the payloads and output excerpts of their battle jobs, 500 rows at a time. Verdicts, rooms and ratings stay. Nothing needs doing by hand; the figures are not part of the retention table above because the battle sweep, not the retention job, does the work.
+
 Each change writes a site audit row. Admins and owners can block a student from battles (`PUT /api/admin/battles/blocks/{user}`), which takes them out of waiting rooms and stops them creating or joining rooms until unblocked, and reset a battle name to its default (`POST /api/admin/battles/names/{user}/reset`). Routes and shapes are in `docs/API.md`. The list of blocked name words is in `server/internal/battles/blocked_words.go` and ships empty; adding words needs a new build.
 
 ## Site settings

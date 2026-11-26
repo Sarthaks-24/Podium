@@ -2,7 +2,9 @@
 """Seed a testing-mode podium server for the load test.
 
 Imports the example packs in problems/, validates them on the real judge,
-and creates the student accounts the k6 script signs in as. The contest
+and creates the student accounts the k6 script signs in as. With
+--battle-students it also makes the accounts and the problem that
+battles.js plays with. The contest
 itself is created by contest.js at the start of each run, so every run
 gets a fresh one.
 
@@ -134,6 +136,40 @@ def student_email(i):
     return f"student{i:04d}@load.test"
 
 
+def battle_email(i):
+    # battles.js derives the same address from the VU number.
+    return f"battle{i:04d}@load.test"
+
+
+# battles.js plays on a copy of a-plus-b under this slug, so the problem is
+# in no contest: a problem pinned in a contest that is still open is not
+# eligible for battles, and contest.js pins the original.
+BATTLE_SLUG = "battle-a-plus-b"
+
+
+def seed_battles(owner, base, origin, problems_dir, n, timeout_s):
+    """Makes the battle students and the one problem their rooms draw."""
+    code, out = owner.call("GET", "/api/admin/problems")
+    if code != 200:
+        sys.exit(f"seed: listing problems failed ({code} {out})")
+    existing = {p["slug"]: p["id"] for p in out["problems"]}
+    pid = existing.get(BATTLE_SLUG)
+    if pid is None:
+        pack = zip_pack(problems_dir / "a-plus-b")
+        code, out = owner.call("POST", f"/api/admin/problems/import?on_conflict=rename&slug={BATTLE_SLUG}", pack, "application/zip")
+        if code != 201:
+            sys.exit(f"seed: importing {BATTLE_SLUG} failed ({code} {out})")
+        pid = out["id"]
+    print(f"problem {BATTLE_SLUG}: id {pid}")
+    validate(owner, {BATTLE_SLUG: pid}, set(), timeout_s)
+    code, out = owner.call("PUT", f"/api/admin/problems/{pid}/battle", {"allowed": True, "topics": ["arrays"]})
+    if code != 200:
+        sys.exit(f"seed: allowing {BATTLE_SLUG} in battles failed ({code} {out})")
+    for i in range(1, n + 1):
+        Client(base, origin).sign_in(battle_email(i), "student", f"Battle student {i}")
+    print(f"battle students: {n}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base", default="http://127.0.0.1:8080", help="server address (testing mode)")
@@ -141,6 +177,8 @@ def main():
     ap.add_argument("--problems", default=str(pathlib.Path(__file__).resolve().parents[2] / "problems"),
                     help="folder of packs to import (default: the repository's problems/)")
     ap.add_argument("--users", type=int, default=700, help="student accounts to create")
+    ap.add_argument("--battle-students", type=int, default=0,
+                    help="battle accounts (battle0001@load.test, ...) and the battle problem for tools/loadtest/battles.js")
     ap.add_argument("--validate-timeout", type=int, default=600, help="seconds to wait for each validation")
     args = ap.parse_args()
 
@@ -152,7 +190,9 @@ def main():
     ids, planned = import_packs(owner, pathlib.Path(args.problems))
     validate(owner, ids, planned, args.validate_timeout)
     create_users(args.base, args.origin, args.users)
-    print(json.dumps({"problems": ids, "users": args.users}))
+    if args.battle_students > 0:
+        seed_battles(owner, args.base, args.origin, pathlib.Path(args.problems), args.battle_students, args.validate_timeout)
+    print(json.dumps({"problems": ids, "users": args.users, "battle_students": args.battle_students}))
 
 
 if __name__ == "__main__":
