@@ -2,6 +2,8 @@ package battles
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -432,5 +434,26 @@ func TestSetRatingRules(t *testing.T) {
 	}
 	if err := r.svc.SetRating(ctx, 9, 1500, "x"); err == nil {
 		t.Error("staff rating accepted")
+	}
+}
+
+// A student sees a staff rating edit in their own history as "Adjusted by
+// staff" with the amount, never the reason or who made it.
+func TestMeShowsRatingAdjustment(t *testing.T) {
+	r := newScoreRig(t)
+	ctx := auth.WithActor(context.Background(), auth.Actor{ID: 9, Email: "owner@college.edu", Role: auth.Owner})
+	if err := r.svc.SetRating(ctx, 2, 1225, "appeal upheld"); err != nil {
+		t.Fatal(err)
+	}
+	me, err := r.svc.Me(context.Background(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(me.Adjustments) != 1 || me.Adjustments[0].Delta != 25 || me.Adjustments[0].Note != "Adjusted by staff" || me.Adjustments[0].At == 0 {
+		t.Fatalf("adjustments %+v", me.Adjustments)
+	}
+	body, _ := json.Marshal(me)
+	if strings.Contains(string(body), "appeal") {
+		t.Errorf("the reason reached the student: %s", body)
 	}
 }

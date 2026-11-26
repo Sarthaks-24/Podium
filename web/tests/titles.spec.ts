@@ -21,6 +21,14 @@ const SWEPT: Swept[] = [
   ...integrity.SCREENS.map((s) => ({ path: s.path, title: s.title, organiser: true })),
   // workspace.spec.ts sweeps the student view of a problem.
   { path: '/admin/problems/1/try', title: 'Try A plus B · podium', organiser: true },
+  // battles-setup.spec.ts, battles.spec.ts and points.spec.ts sweep the v2.2.0 student screens.
+  { path: '/battles', title: 'Battles · podium', organiser: false },
+  { path: '/battles/new', title: 'New battle · podium', organiser: false },
+  { path: '/battles/join/K7Q2', title: 'Join a battle · podium', organiser: false },
+  { path: '/battles/room/K7Q2', title: 'Waiting room · podium', organiser: false },
+  { path: '/battles/play/K7Q2', title: 'Battle · podium', organiser: false },
+  { path: '/battles/1/results', title: 'Battle results · podium', organiser: false },
+  { path: '/points', title: 'Contest points · podium', organiser: false },
 ];
 
 /** The route a swept screen ends on: an organiser's home redirects to their contests (App.svelte). */

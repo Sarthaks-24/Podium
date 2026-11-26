@@ -286,7 +286,7 @@ export async function install(page: Page, server: BattlesServer, userId: number)
         u.battleName = name;
         return json(route, 200, { name });
       }
-      if (path === '/api/battles/me' && server.rating) return json(route, 200, { rating: 1284, last_change: 18, streak: 3, battles: 21 });
+      if (path === '/api/battles/me' && server.rating) return json(route, 200, { rating: 1284, last_change: 18, streak: 3, battles: 21, adjustments: [{ delta: 25, at: Date.now() - 86_400_000, note: 'Adjusted by staff' }] });
       if (path === '/api/battles/leaderboard' && server.rating) {
         return json(route, 200, {
           rows: [

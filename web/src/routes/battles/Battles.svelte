@@ -13,6 +13,7 @@
   import { onMount } from 'svelte';
   import PageHeader from '../../components/PageHeader.svelte';
   import PageState from '../../components/PageState.svelte';
+  import { formatDateTime } from '../../lib/format';
   import { setTitle } from '../../lib/head';
   import { loader } from '../../lib/loader.svelte';
   import { navigate } from '../../lib/router.svelte';
@@ -95,6 +96,9 @@
         {/if}
       </p>
       <p class="muted">Win streak <span class="mono">{me.streak}</span>. <span class="mono">{me.battles}</span> {me.battles === 1 ? 'battle' : 'battles'}.</p>
+      {#each me.adjustments ?? [] as a (a.at)}
+        <p class="muted">{a.note}: <span class="mono">{change(a.delta)}</span>, {formatDateTime(a.at)}.</p>
+      {/each}
     </section>
   {/if}
 

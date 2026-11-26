@@ -158,10 +158,10 @@ export class PlayRoom {
     }));
   }
 
-  /** The `battle_room` event for a page, once per change. */
+  /** The `battle_room` event for a page, once per change; like the server, the end sends one last snapshot. */
   event(user: number): string {
     this.sweep();
-    if (this.ended || this.seen.get(user) === this.version) return '';
+    if (this.seen.get(user) === this.version) return '';
     this.seen.set(user, this.version);
     return `event: battle_room\ndata: ${JSON.stringify({ room: this.view(user), table: this.table() })}\n\n`;
   }

@@ -27,6 +27,14 @@ type HistoryItem struct {
 	Rated    bool  `json:"rated"`
 }
 
+// Adjustment is a staff edit of a student's rating as the student sees it:
+// the amount and a fixed note, never the reason or who made it.
+type Adjustment struct {
+	Delta int    `json:"delta"`
+	At    int64  `json:"at"`
+	Note  string `json:"note"`
+}
+
 // MeView is a student's own rating. LastChange is the change in the most
 // recent rated battle, or nil before the first. History lists the last 50
 // finalised battles, newest first.
@@ -37,13 +45,15 @@ type MeView struct {
 	BestStreak int           `json:"best_streak"`
 	Battles    int           `json:"battles"`
 	History    []HistoryItem `json:"history"`
+	// Adjustments are staff rating edits, newest first, at most 50.
+	Adjustments []Adjustment `json:"adjustments"`
 }
 
 const historyMax = 50
 
 // Me reads one student's rating, streak and history.
 func (s *Service) Me(ctx context.Context, userID int64) (*MeView, error) {
-	out := &MeView{Rating: StartRating, History: []HistoryItem{}}
+	out := &MeView{Rating: StartRating, History: []HistoryItem{}, Adjustments: []Adjustment{}}
 	err := s.DB.QueryRowContext(ctx, "SELECT rating, battles, streak, best_streak FROM battle_ratings WHERE user_id = ?", userID).
 		Scan(&out.Rating, &out.Battles, &out.Streak, &out.BestStreak)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -67,7 +77,23 @@ func (s *Service) Me(ctx context.Context, userID int64) (*MeView, error) {
 		}
 		out.History = append(out.History, h)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	adj, err := s.DB.QueryContext(ctx, `SELECT "after" - "before", at FROM battle_rating_adjustments
+		WHERE user_id = ? ORDER BY at DESC, id DESC LIMIT ?`, userID, historyMax)
+	if err != nil {
+		return nil, err
+	}
+	defer adj.Close()
+	for adj.Next() {
+		a := Adjustment{Note: "Adjusted by staff"}
+		if err := adj.Scan(&a.Delta, &a.At); err != nil {
+			return nil, err
+		}
+		out.Adjustments = append(out.Adjustments, a)
+	}
+	return out, adj.Err()
 }
 
 // LeaderRow is one line of the public leaderboard. Me marks the viewer.

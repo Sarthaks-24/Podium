@@ -153,6 +153,8 @@ export interface BattleMe {
   last_change: number | null;
   streak: number;
   battles: number;
+  /** Staff rating edits, newest first: the amount and "Adjusted by staff". */
+  adjustments?: { delta: number; at: number; note: string }[];
 }
 
 /** One line of GET /api/battles/leaderboard (stage G, shape assumed). */
