@@ -106,6 +106,10 @@ func (s *Service) Sweep(ctx context.Context) error {
 		s.seen[c.id] = key
 		s.mu.Unlock()
 	}
+	if done > 0 {
+		// One line per run that did work: the server log then shows the one-per-run rule holding during an exam.
+		s.logger().Info("points sweep", "computed", done, "contest_in_progress", inProgress, "took_ms", s.now().Sub(start).Milliseconds())
+	}
 	return nil
 }
 

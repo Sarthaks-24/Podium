@@ -1,7 +1,10 @@
 package points
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -369,4 +372,29 @@ func TestSweepStopsWhileOff(t *testing.T) {
 	r.sweepAt(205)
 	// Student 4 ties student 2 on total but got there later: place 2 of 3.
 	wantAward(t, r, c, 4, 2, 3, 55)
+}
+
+// A run that computes logs one line saying how many contests and whether a
+// contest was in progress, so an operator can check the one-per-run rule
+// during an exam from the server log. A run that computes nothing is quiet.
+func TestSweepLogsWhatItComputed(t *testing.T) {
+	r := newRig(t)
+	var buf bytes.Buffer
+	r.pts.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	for i := 0; i < 2; i++ {
+		c := r.contest(true, false)
+		threeStudents(r, c)
+	}
+	r.live()
+	r.sweepAt(200)
+	out := buf.String()
+	if !strings.Contains(out, `msg="points sweep"`) || !strings.Contains(out, "computed=1") || !strings.Contains(out, "contest_in_progress=true") {
+		t.Fatalf("log %q", out)
+	}
+	r.sweepAt(201)
+	buf.Reset()
+	r.sweepAt(202)
+	if strings.Contains(buf.String(), "points sweep") {
+		t.Errorf("a run that computed nothing logged %q", buf.String())
+	}
 }
