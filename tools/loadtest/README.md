@@ -5,6 +5,7 @@ A k6 script that plays a whole contest against a podium server in testing mode: 
 | File | What it does |
 |---|---|
 | `contest.js` | The k6 script. A submission spike at the end of each student's time, per-route latency, 429 counts, event stream reconnects, queue depth every 5 s. |
+| `battles.js` | The k6 script for battles (v2.2.0): rooms of students pressing Run and Submit while `contest.js` runs. See "Battles alongside a contest". |
 | `seed.py` | Imports and validates the example packs in `problems/` and creates the student accounts. Python 3 standard library only. |
 | `summarize.py` | Turns the run's console log into a CSV time series of the queue and prints the peak queue, the judge's throughput and the drain time. |
 
@@ -134,3 +135,34 @@ server/bin/linux/loadcompare -change j5 -aa aa1,aa2 -base off1,off2,off3 -test o
 ```
 
 It prints PASS, FAIL or SKIP per check and `RESULT J5: ships` or `does not ship`; the exit status is 1 when it does not ship. A verdict that moved, or a program that is missing, fails every change. The thresholds are in `server/tools/loadcompare/compare.go`: change one only with a dated record in the decision log.
+
+## Battles alongside a contest (v2.2.0)
+
+A battle Submit or Run is a job in the same queue as contest work, at the lowest priority. `battles.js` measures whether a room of players slows an exam: run it at the same time as `contest.js`, against the same server and judge.
+
+```sh
+# 3b. As step 3, plus 75 battle accounts and the problem their rooms draw
+python3 -I tools/loadtest/seed.py --base http://127.0.0.1:18080 --users 700 --battle-students 75
+
+# 4b. Start both in the same minute (two shells, or one with &)
+cd tools/loadtest && mkdir -p results
+taskset -c 2-15 k6 run -e BASE_URL=http://127.0.0.1:18080 -e VUS=700 -e MINUTES=25 -e SPIKE_MINUTES=10 \
+  --console-output results/console-fixed-700.log contest.js &
+taskset -c 2-15 k6 run -e BASE_URL=http://127.0.0.1:18080 -e BATTLE_STUDENTS=75 -e MINUTES=20 \
+  --console-output results/console-battles.log battles.js
+```
+
+`seed.py --battle-students N` creates `battle0001@load.test` and up, imports a copy of `a-plus-b` as `battle-a-plus-b` (a problem pinned in a contest that is still open is not eligible, and `contest.js` pins the original), validates it on the judge and allows it in battles. Setup switches battles on through the owner API (`PUT /api/admin/battles/settings`) and leaves them on; switch them off afterwards with `{"on":false}` on a server you keep.
+
+| What a player does | How often |
+|---|---|
+| Sign in, join the room (a host creates it in setup and starts it 20 s after the players arrive) | once |
+| Run on the samples, then 3 s later Submit the same code | every `SUBMIT_EVERY_S` seconds (default 20, jittered), until the battle ends |
+| Poll the verdict of the Submit | every 2 s |
+| Save the draft | after each Submit |
+
+Programs are wrong or do not compile until the last `SOLVE_LAST_S` seconds (default 60), when every player sends the correct one. Otherwise the room would end early once everyone had solved its one problem, and the battle jobs would stop arriving. Defaults: 75 players in rooms of 15 (`BATTLE_STUDENTS`, `ROOM_SIZE`), `MINUTES` is the battle length (up to 90), `JOIN_WAIT_S` the wait before the host starts. A 409 (a Submit still waiting, a room not started) or 429 is the rules working and is counted as `battle_refused`; `battle_verdict_s` is the time from Submit to verdict. The same API p95 under 300 ms and 1 % failure thresholds as `contest.js` apply.
+
+What to read from the pair of runs: the contest's own submit wait and total (`summarize.py` on the contest log, or `GET /api/admin/metrics`) with and without the battle run. They must not move beyond the noise between two runs of `contest.js` alone, because battle jobs sit behind every contest job. `battle_verdict_s` shows what the battle players pay for that. Battle jobs appear in the metrics under `battle_submit` and `battle_run`, not under `submit` and `run`.
+
+This driver has not been run: it needs the laptop VM. Its first run belongs in a dated section of the calibration notes.

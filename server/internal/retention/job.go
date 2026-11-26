@@ -86,7 +86,7 @@ func (j *Job) batches(ctx context.Context, step func(ctx context.Context, tx *sq
 func (j *Job) runs(ctx context.Context, now time.Time, r *Result) error {
 	cut := now.Add(-RunPayloads).UnixMilli()
 	n, err := j.batches(ctx, func(ctx context.Context, tx *sql.Tx) (int64, error) {
-		const pick = `SELECT id FROM jobs WHERE kind = 'run' AND payload <> '{}' AND created_at < ? AND state IN ('done', 'failed')
+		const pick = `SELECT id FROM jobs WHERE kind = 'run' AND handler IS NULL AND payload <> '{}' AND created_at < ? AND state IN ('done', 'failed')
 			ORDER BY created_at LIMIT ?`
 		if _, err := tx.ExecContext(ctx, `UPDATE job_results SET output = '', stderr = '' WHERE (output <> '' OR stderr <> '') AND job_id IN (`+pick+`)`,
 			cut, batch); err != nil {

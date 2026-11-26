@@ -432,17 +432,17 @@ Generate inputs in the editor runs the generator for every planned test, in one 
 
 ## Graded contests (v2.2.0)
 
-A graded contest's results earn students contest points. The contest form asks you to choose Graded or Not graded; there is no preselected answer. You can change the choice until the contest starts. From the start it is locked for everyone, owners included, because students decide how seriously to take a contest knowing what it is worth. Every contest from before v2.2.0 is not graded. A copy of a contest keeps its choice until you change it.
+A graded contest's results earn students contest points. The New contest form asks you to choose "Graded: results earn contest points." or "Ungraded: practice, no points."; there is no preselected answer, and Create contest refuses with "Choose graded or ungraded." until you pick one. In the contest editor the choice sits under Contest points, below Languages. You can change it until the contest starts. From the start the editor shows it disabled with "Locked: the contest has started, so this can no longer change." It is locked for everyone, owners included, because students decide how seriously to take a contest knowing what it is worth. Every contest from before v2.2.0 is not graded. A copy of a contest keeps its choice until you change it.
 
 - **What counts.** Taking part means at least one Submit outside practice. Opening the contest, pressing Run, or practising after the end earns nothing.
-- **When points appear.** When the contest is over for everyone, including personal extensions, and, if you hold the results, after you reveal them. Students see "Points appear when the contest is over for everyone and results are shown".
+- **When points appear.** When the contest is over for everyone, including personal extensions, and, if you hold the results, after you reveal them. Before they start, students see on the contest page whether it is graded, that at least one Submit counts as taking part and Run does not, and "Points appear when the contest is over for everyone and results are shown".
 - **How many.** A student with a total of 0 gets 10. Otherwise the best place gets 100 and the last place 10, with the places between spread evenly by place in the field; students tied on the board share a place. A field of one gets 100.
 - **Points never go down.** A rejudge or a late extension can raise a student's points but never lowers them. The one exception is an integrity decision that excludes a student: that award is removed, and a reversal brings it back.
 - **After the contest.** An owner can set a student's total by hand, with a reason; students see "Adjusted by staff".
 
 ## Allowed in battles (v2.2.0)
 
-Battles are rooms where students race on problems drawn from the bank. A problem is drawn only when an organiser has switched "Allowed in battles" on for it and chosen at least one topic. Both settings are saved on their own, apart from the problem's content: changing them does not make a new revision and does not un-validate the problem.
+Battles are rooms where students race on problems drawn from the bank. A problem is drawn only when an organiser has switched "Allowed in battles" on for it and chosen at least one topic. In the problem editor they sit in the Battles block at the bottom of the Checking tab: tick Allowed in battles, tick the topics, then press Save battle settings. If you allow a problem with no topic the editor shows the server's sentence under the topics and saves nothing. The bank lists each problem's setting in its Battles column, with a line above the table counting eligible problems per topic. Both settings are saved on their own, apart from the problem's content: changing them does not make a new revision and does not un-validate the problem.
 
 A problem is eligible for a battle when all of these hold:
 
@@ -451,7 +451,7 @@ A problem is eligible for a battle when all of these hold:
 - It is not archived or deleted.
 - It is not pinned in a contest that is still open for someone: a draft, an upcoming or running contest, or a closed one where a personal extension is still running. Once the contest is over for everyone, or archived, the problem is free again.
 
-A room matches a problem when it has any of the room's topics and the room's difficulty. The difficulty is the problem's own `easy`, `medium` or `hard`; a problem with none is drawn only by rooms set to mixed, so set one when you allow a problem. Battle players see the whole statement and the open tests, and judging runs the problem's hidden tests as in a contest, so apply the "Before a contest" checklist to an allowed problem too. Adding a problem to a contest shows a note when it is in a running battle or was used in one in the last 30 days: a contest problem's hidden tests are meant to be new to students.
+A room matches a problem when it has any of the room's topics and the room's difficulty. The difficulty is the problem's own `easy`, `medium` or `hard`; a problem with none is drawn only by rooms set to mixed, so set one when you allow a problem. Battle players see the whole statement and the open tests, and judging runs the problem's hidden tests as in a contest, so apply the "Before a contest" checklist to an allowed problem too. Adding a problem to a contest, from the bank or the editor, shows "This problem is in a running battle. Students in that battle have seen it." or "This problem was used in a battle in the last 30 days." when either is true: a contest problem's hidden tests are meant to be new to students.
 
 ## Practice sets
 

@@ -71,6 +71,9 @@ export interface ProblemSummary {
   updated_at: number;
   /** A contest pinning it showed students its hidden tests (practice after the end). */
   shown_in_practice?: boolean;
+  /** Allowed in battles, and the topic ids it is tagged with (v2.2.0). */
+  battle_allowed?: boolean;
+  battle_topics?: string[];
 }
 
 /** A program's language and source. */

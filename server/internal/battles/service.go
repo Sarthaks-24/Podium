@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/Sarthaks-24/podium/internal/jobs"
+	"github.com/Sarthaks-24/podium/internal/problems"
 )
 
 // Service is the battles package's entry point. Later stages add rooms,
@@ -21,8 +24,15 @@ type Service struct {
 	Now func() time.Time
 	// Codes makes room codes. Nil uses random ones; tests replace it.
 	Codes func() string
+	// Jobs is the judge queue, for Submit, Run and the purge of job
+	// payloads. Nil is fine for code that never judges.
+	Jobs *jobs.Service
+	// Problems loads a pinned revision and stores code blobs.
+	Problems *problems.Service
 
 	joins joinLimiter
+	// purged is when the purge last ran (the sweep runs it once a day).
+	purged time.Time
 }
 
 // ContestGate is the one question rooms ask the contests package: is a

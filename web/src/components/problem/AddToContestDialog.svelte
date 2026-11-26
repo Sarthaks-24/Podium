@@ -6,12 +6,13 @@
   Adding posts to .../problems/add, where the server gives the problem the
   next free letter and makes the same checks as the problem bank's add.
   A refusal is shown inside the dialog, in the bank's words. Props: `open`, `problemId`, `title` (the
-  problem's), `onclose` and `ondone(contest title, letter)`.
+  problem's), `onclose` and `ondone(contest title, letter, battle note)`.
 -->
 <script lang="ts">
   import Dialog from '../Dialog.svelte';
   import { ApiError, errorText, getJSON } from '../../lib/api';
   import { ADD_REFUSAL_TEXT, addProblemsToContest } from '../../lib/contestAdd';
+  import { battleNoteText } from '../../lib/battles';
 import type { AdminContestSummary } from '../../lib/contests';
   import { formatDayTime } from '../../lib/format';
 
@@ -20,7 +21,7 @@ import type { AdminContestSummary } from '../../lib/contests';
     problemId: number;
     title: string;
     onclose: () => void;
-    ondone: (contest: string, label: string) => void;
+    ondone: (contest: string, label: string, note: string) => void;
   }
 
   let { open, problemId, title, onclose, ondone }: Props = $props();
@@ -76,7 +77,7 @@ import type { AdminContestSummary } from '../../lib/contests';
         return;
       }
       const label = added.label;
-      ondone(target.title, label);
+      ondone(target.title, label, battleNoteText(out.battle_note));
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return;
       error = errorText(e);

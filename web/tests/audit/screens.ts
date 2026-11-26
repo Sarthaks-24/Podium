@@ -268,6 +268,38 @@ export const AUDIT_SCREENS: AuditScreen[] = [
   { name: 'contest-editor-restore-confirm', path: '/admin/contests/4', mock: organiser, ready: editorLoaded, steps: (p) => editorRestore(p, false) },
   { name: 'contest-editor-restore-slug', path: '/admin/contests/4', mock: organiser, ready: editorLoaded, steps: (p) => editorRestore(p, true) },
   {
+    name: 'contest-new-graded-error',
+    path: '/admin/contests',
+    mock: organiser,
+    ready: contestsLoaded,
+    steps: async (p) => {
+      await p.getByRole('button', { name: 'New contest' }).click();
+      await p.getByLabel('Title', { exact: true }).fill('Week 9');
+      await p.getByRole('button', { name: 'Create contest' }).click();
+      await expect(p.locator('#new-graded-error')).toBeVisible();
+    },
+  },
+  {
+    name: 'contest-editor-graded-locked',
+    path: '/admin/contests/4',
+    mock: organiser,
+    ready: editorLoaded,
+    steps: async (p) => {
+      await p.locator('#advanced summary').click();
+      await expect(p.locator('#f-graded-help')).toContainText('Locked');
+    },
+  },
+  {
+    name: 'problem-editor-battles',
+    path: '/admin/problems/1',
+    mock: bank,
+    steps: async (p) => {
+      await p.getByRole('tab', { name: 'Checking' }).click();
+      await p.locator('#battles summary').click();
+      await expect(p.getByRole('checkbox', { name: 'Allowed in battles' })).toBeVisible();
+    },
+  },
+  {
     name: 'contest-editor-contact',
     path: '/admin/contests/4',
     mock: organiser,

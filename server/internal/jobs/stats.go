@@ -69,7 +69,7 @@ type Stats struct {
 // recordFinished remembers a closed job for Stats. Called after the
 // transaction that closed it has committed.
 func (s *Service) recordFinished(j Job, now time.Time) {
-	f := finishedJob{kind: j.Kind, failed: j.State == Failed, created: j.CreatedAt.UnixMilli(), finished: now.UnixMilli()}
+	f := finishedJob{kind: j.Resolved(), failed: j.State == Failed, created: j.CreatedAt.UnixMilli(), finished: now.UnixMilli()}
 	if !j.StartedAt.IsZero() {
 		f.started = j.StartedAt.UnixMilli()
 	}
@@ -104,9 +104,9 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 	for k := range s.Kinds {
 		st.Kinds[k] = KindStats{}
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT kind, state, count(*), min(created_at),
+	rows, err := s.DB.QueryContext(ctx, `SELECT coalesce(handler, kind), state, count(*), min(created_at),
 		sum(CASE WHEN contest_id IS NOT NULL AND EXISTS (SELECT 1 FROM contests c WHERE c.id = jobs.contest_id AND c.paused = 1) THEN 1 ELSE 0 END)
-		FROM jobs WHERE state IN ('queued', 'leased') GROUP BY kind, state`)
+		FROM jobs WHERE state IN ('queued', 'leased') GROUP BY coalesce(handler, kind), state`)
 	if err != nil {
 		return Stats{}, err
 	}
@@ -140,7 +140,7 @@ func (s *Service) Stats(ctx context.Context) (Stats, error) {
 	if oldest > 0 {
 		st.OldestQueuedS = float64(ms-oldest) / 1000
 	}
-	leased, err := s.DB.QueryContext(ctx, `SELECT id, kind, worker, attempts, coalesce(started_at, created_at) FROM jobs
+	leased, err := s.DB.QueryContext(ctx, `SELECT id, coalesce(handler, kind), worker, attempts, coalesce(started_at, created_at) FROM jobs
 		WHERE state = 'leased' ORDER BY id`)
 	if err != nil {
 		return Stats{}, err

@@ -37,6 +37,7 @@
   import { newKey } from '../lib/workspace';
   import { formatDateTime } from '../lib/format';
   import { ADD_REFUSAL_TEXT, addProblemsToContest } from '../lib/contestAdd';
+  import { battleNoteText, topicList, type BattlePool } from '../lib/battles';
 import type { AdminContestSummary } from '../lib/contests';
   import { setTitle } from '../lib/head';
   import { routeTitle } from '../lib/routing';
@@ -120,7 +121,7 @@ import type { AdminContestSummary } from '../lib/contests';
   let addBusy = $state(false);
   let addConfirm = $state(false);
   let addError = $state('');
-  let addResult = $state<{ contest: AdminContestSummary; added: { title: string; label: string }[]; refused: { id: number; title: string; reason: string }[] } | null>(null);
+  let addResult = $state<{ contest: AdminContestSummary; note: string; added: { title: string; label: string }[]; refused: { id: number; title: string; reason: string }[] } | null>(null);
 
   const pickedIds = $derived(sorted.filter((p) => picked.has(p.id) && addable(p)).map((p) => p.id));
   const anyAddable = $derived(problems.some(addable));
@@ -165,6 +166,7 @@ import type { AdminContestSummary } from '../lib/contests';
       addConfirm = false;
       addResult = {
         contest: target,
+        note: battleNoteText(out.battle_note),
         added: out.added.map((a) => ({ title: titleOf(a.problem_id), label: a.label })),
         refused: out.refused.map((r) => ({ id: r.problem_id, title: titleOf(r.problem_id), reason: r.reason })),
       };
@@ -215,8 +217,21 @@ import type { AdminContestSummary } from '../lib/contests';
     }
   }
 
+  /** Eligible problems per topic; null until loaded, and stays null when the request fails (the column still shows). */
+  let pool = $state<BattlePool | null>(null);
+  const poolTopics = $derived((pool?.topics ?? []).filter((t) => t.total > 0));
+
+  async function loadPool() {
+    try {
+      pool = await getJSON<BattlePool>('/api/admin/problems/battle-pool');
+    } catch {
+      pool = null;
+    }
+  }
+
   onMount(() => {
     setTitle(routeTitle('problems'));
+    if (isOrganiser) void loadPool();
     return () => {
       page.stop();
       clearTimeout(pollTimer);
@@ -600,6 +615,7 @@ import type { AdminContestSummary } from '../lib/contests';
           {#if addResult.added.length > 0}
             <p>Added to {addResult.contest.title}: {addResult.added.map((a) => `${a.title} as ${a.label}`).join(', ')}.</p>
           {/if}
+          {#if addResult.note !== ''}<p>{addResult.note}</p>{/if}
           {#if addResult.refused.length > 0}
             <p>Not added:</p>
             <ul>
@@ -612,6 +628,11 @@ import type { AdminContestSummary } from '../lib/contests';
           {/if}
         </div>
       {/if}
+      {#if pool}
+        <p class="pool" id="battle-pool">
+          Eligible for battles: {pool.eligible} {pool.eligible === 1 ? 'problem' : 'problems'}{#if poolTopics.length > 0}. By topic: {poolTopics.map((t) => `${t.name} ${t.total}`).join(', ')}{/if}.
+        </p>
+      {/if}
       <div class="table-wrap list">
         <table class="table table-stack">
           <thead>
@@ -619,6 +640,7 @@ import type { AdminContestSummary } from '../lib/contests';
               <th scope="col">Title</th>
               <th scope="col">Difficulty</th>
               <th scope="col">Tags</th>
+              <th scope="col">Battles</th>
               <th scope="col" class="right">Tests</th>
               <th scope="col" class="right">Points</th>
               <th scope="col">Status</th>
@@ -636,6 +658,7 @@ import type { AdminContestSummary } from '../lib/contests';
                 </th>
                 <td class="difficulty">{difficultyLabel(p.difficulty)}</td>
                 <td class="tags">{withoutAIDraft(p.tags).join(', ')}</td>
+                <td class="battles">{#if p.battle_allowed}Allowed{topicList(p.battle_topics) !== '' ? `: ${topicList(p.battle_topics)}` : ''}{:else}Not allowed{/if}</td>
                 <td class="num right tests"><span class="cell-label">Tests</span>{p.test_count}</td>
                 <td class="num right points">{p.points}</td>
                 <td class="state"><Badge tone={word === 'Validating' ? 'wait' : problemTone(word)} text={word} /></td>
@@ -881,8 +904,20 @@ import type { AdminContestSummary } from '../lib/contests';
   }
 
   .difficulty,
-  .tags {
+  .tags,
+  .battles {
     color: var(--ink-muted);
+  }
+
+  .battles {
+    min-width: 8rem;
+  }
+
+  .pool {
+    max-width: var(--measure-prose);
+    margin-top: var(--space-3);
+    color: var(--ink-muted);
+    font-size: var(--fs-0);
   }
 
   .tags {
@@ -942,6 +977,7 @@ import type { AdminContestSummary } from '../lib/contests';
 
     .difficulty,
     .tags,
+    .battles,
     .points {
       display: none;
     }

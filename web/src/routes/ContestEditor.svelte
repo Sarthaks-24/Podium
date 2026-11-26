@@ -69,6 +69,7 @@
     | 'audience'
     | 'contact_email'
     | 'locked_code'
+    | 'graded'
     | ExamKey
     | 'description_md'
     | 'honour_text';
@@ -87,6 +88,7 @@
     audience: Audience;
     contact_email: string;
     locked_code: LockedCodeMode;
+    graded: boolean;
     full_screen: boolean;
     count_focus: boolean;
     block_paste: boolean;
@@ -117,6 +119,7 @@
   const PAUSE_MS = 800;
   /** The settings under Advanced, so an error there opens it. */
   const ADVANCED: readonly Key[] = [
+    'graded',
     'audience',
     'contact_email',
     'locked_code',
@@ -322,6 +325,7 @@
       audience: c.audience ?? 'everyone',
       contact_email: c.contact_email ?? '',
       locked_code: c.locked_code ?? 'shown',
+      graded: c.graded ?? false,
       full_screen: c.full_screen ?? false,
       count_focus: c.count_focus ?? false,
       block_paste: c.block_paste ?? false,
@@ -852,6 +856,7 @@
   const advancedSummary = $derived.by(() => {
     if (!form) return '';
     const line = [
+      form.graded ? 'graded' : 'ungraded',
       ...(form.audience === 'invited' ? ['invited students only'] : []),
       `wait ${whole(form.min_gap_s) || 0} s between submissions`,
       countOf(whole(form.max_per_problem) || 0, 'submission') + ' per problem',
@@ -1181,6 +1186,29 @@
             <span class="muted small summary-line">{advancedSummary}</span>
           </summary>
           <div class="advanced-body">
+            <fieldset class="group" aria-describedby="f-graded-help{fields.graded ? ' f-graded-error' : ''}">
+              <legend>Contest points</legend>
+              {#each [{ value: true, label: 'Graded: results earn contest points.' }, { value: false, label: 'Ungraded: practice, no points.' }] as opt (opt.label)}
+                <label class="choice" class:off={startedOrOver}>
+                  <input
+                    type="radio"
+                    name="graded"
+                    checked={form.graded === opt.value}
+                    disabled={startedOrOver}
+                    onchange={() => {
+                      if (form) form.graded = opt.value;
+                      change(['graded'], true);
+                    }}
+                  />
+                  {opt.label}
+                </label>
+              {/each}
+              <p id="f-graded-help" class="field-help">
+                {startedOrOver ? 'Locked: the contest has started, so this can no longer change.' : 'You can change this until the contest starts.'}
+              </p>
+              {@render err('graded')}
+            </fieldset>
+
             <fieldset class="group" aria-describedby={fields.audience ? 'f-audience-error' : undefined}>
               <legend>Who can take part</legend>
               {#each [{ value: 'everyone', label: 'Everyone who can sign in' }, { value: 'invited', label: 'Only invited students' }] as opt (opt.value)}

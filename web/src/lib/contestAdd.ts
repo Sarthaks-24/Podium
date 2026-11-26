@@ -8,6 +8,8 @@ import { sendJSON } from './api';
 export interface AddProblemsResult {
   added: { problem_id: number; label: string }[];
   refused: { problem_id: number; reason: string }[];
+  /** "running" or "recent" when an added problem was in a battle; "" or left out otherwise (v2.2.0). */
+  battle_note?: string;
 }
 
 /** The page's sentence for each refusal code of an add; `needs_ai_reason` also links to the contest's editor. */

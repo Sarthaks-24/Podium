@@ -101,6 +101,18 @@ func identityScenario(t *testing.T, seeds ...string) string {
 		t.Fatal(err)
 	}
 	fmt.Fprintf(&out, "retention: %+v\n", res)
+	// The admin queue view and job metrics: the contest kinds and the
+	// judging latency. Jobs that carry a handler are counted under it, so
+	// none of them shows here (the queue totals do include them, and are
+	// left out).
+	st, err := s.subs.Jobs.Stats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"validate", "generate", "generate_inputs", "submit", "run"} {
+		fmt.Fprintf(&out, "queue %s: %+v\n", k, st.Kinds[k])
+	}
+	fmt.Fprintf(&out, "latency: %d %d %d %d %d\n", st.SubmitsJudged, st.SubmitWaitP50MS, st.SubmitWaitP95MS, st.SubmitTotalP50MS, st.SubmitTotalP95MS)
 	// What the job leaves of the contest side: every job without a handler,
 	// their results, and the submissions.
 	for _, q := range []string{
@@ -154,5 +166,29 @@ func TestPointsRowsDoNotChangeContestOutput(t *testing.T) {
 		if with := identityScenario(t, seeds...); with != without {
 			t.Errorf("contest output changed with %v:\n--- without\n%s\n--- with\n%s", seeds, without, with)
 		}
+	}
+}
+
+// Jobs that carry a handler are counted under it in the queue view and the
+// metrics, never as submit or run work.
+func TestHandlerJobsCountedUnderTheirHandler(t *testing.T) {
+	s := newSite(t)
+	for _, q := range []string{
+		`INSERT INTO jobs (kind, handler, priority, state, payload, created_at) VALUES ('submit', 'battle_submit', 60, 'queued', '{}', 1)`,
+		`INSERT INTO jobs (kind, handler, priority, state, payload, created_at, started_at) VALUES ('run', 'battle_run', 60, 'leased', '{}', 1, 2)`,
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := s.subs.Jobs.Stats(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Kinds["battle_submit"].Queued != 1 || st.Kinds["battle_run"].Leased != 1 || st.Kinds["submit"].Queued != 0 || st.Kinds["run"].Leased != 0 {
+		t.Fatalf("kinds: %+v", st.Kinds)
+	}
+	if len(st.LeasedJobs) != 1 || st.LeasedJobs[0].Kind != "battle_run" {
+		t.Fatalf("leased: %+v", st.LeasedJobs)
 	}
 }

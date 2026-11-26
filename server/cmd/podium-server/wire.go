@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"time"
 
@@ -76,13 +77,17 @@ func newServices(ctx context.Context, cfg config.Server, database *sql.DB, log *
 		s.blobs.DiscardUnrecorded(ctx, database, shas)
 	}
 	s.jobs = jobs.New(database, discard, func(j *jobs.Service) map[string]jobs.Kind {
-		return map[string]jobs.Kind{
+		kinds := map[string]jobs.Kind{
 			judgeapi.KindValidate:       problems.ValidateKind{Store: s.blobs, Jobs: j},
 			judgeapi.KindGenerate:       problems.GenerateKind{Store: s.blobs, Jobs: j},
 			judgeapi.KindGenerateInputs: problems.GenerateInputsKind{Store: s.blobs, Jobs: j},
 			judgeapi.KindSubmit:         submissions.SubmitKind{},
 			judgeapi.KindRun:            submissions.RunKind{},
 		}
+		// Battle jobs are claimed under the wire kinds above and handled by
+		// these (the jobs.handler column).
+		maps.Copy(kinds, httpapi.BattleKinds(nil))
+		return kinds
 	})
 	s.jobs.EndOrderOff = !cfg.QueueEndOrder
 	if s.jobs.EndOrderOff {
@@ -90,7 +95,7 @@ func newServices(ctx context.Context, cfg config.Server, database *sql.DB, log *
 	}
 	s.problems = &problems.Service{DB: database, Blobs: s.blobs, Jobs: s.jobs}
 	s.contests = &contests.Service{DB: database, Problems: s.problems, Hub: s.hub, Wake: s.jobs.Wake, StandingsEncodeOnce: cfg.StandingsEncodeOnce}
-	s.battles = httpapi.NewBattleService(database, s.contests)
+	s.battles = httpapi.NewBattleService(database, s.contests, s.jobs, s.problems)
 	s.submissions = submissions.New(database, s.jobs, s.problems, s.hub, cfg.SessionSecret, s.contests.ViewFor)
 	inputEvents := &problems.InputGenerationEvents{Problems: s.problems, Hub: s.hub}
 	s.jobs.Notify(s.submissions.OnJobChange, s.contests.OnJobChange, inputEvents.OnJobChange)

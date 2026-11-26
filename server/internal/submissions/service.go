@@ -36,7 +36,7 @@ const (
 	RunPriority      = 10
 	SubmitPriority   = 20 // plus up to 10 for each earlier judged submission
 	RejudgePriority  = 50
-	PracticePriority = 60
+	PracticePriority = jobs.PracticePriority
 	// runGap is the shortest time between two runs by one user.
 	runGap = 2 * time.Second
 	// maxEventsPerScope bounds integrity events per user, problem and
@@ -730,28 +730,7 @@ func (s *Service) problemForJudging(ctx context.Context, id int64) (*problems.Pr
 // submitPayload lists tests samples first, then each subtask's tests in
 // subtask order. Open tests are Run's, never Submit's.
 func submitPayload(p *problems.Problem, submissionID int64, prog judgeapi.Program) judgeapi.SubmitPayload {
-	pl := judgeapi.SubmitPayload{SubmissionID: submissionID, Program: prog, TimeLimitMS: p.TimeLimitMS,
-		MemoryLimitMB: p.MemoryLimitMB, Checker: judgeapi.Checker{Type: p.Checker, Epsilon: p.Epsilon},
-		StopOnSampleFail: true}
-	byIdx := map[int]problems.Test{}
-	for _, t := range p.Tests {
-		byIdx[t.Idx] = t
-	}
-	for _, t := range p.Tests {
-		if p.IsSample(t.Idx) {
-			pl.Tests = append(pl.Tests, judgeapi.SubmitTest{Idx: t.Idx, Sample: true, InputSHA: t.InputSHA, OutputSHA: t.OutputSHA})
-		}
-	}
-	for _, st := range p.Subtasks {
-		pl.Subtasks = append(pl.Subtasks, judgeapi.Subtask{Idx: st.Idx, Points: st.Points})
-		nums, _ := problems.ParseRanges(st.Tests)
-		for _, n := range nums {
-			if t, ok := byIdx[n]; ok {
-				pl.Tests = append(pl.Tests, judgeapi.SubmitTest{Idx: n, Subtask: st.Idx, InputSHA: t.InputSHA, OutputSHA: t.OutputSHA})
-			}
-		}
-	}
-	return pl
+	return p.SubmitPayload(submissionID, prog, false)
 }
 
 // RunRequest is one press of Run: on the samples, or on a custom input.
@@ -826,8 +805,7 @@ func (s *Service) Run(ctx context.Context, r RunRequest) (*RunView, error) {
 	if err != nil {
 		return nil, err
 	}
-	pl := judgeapi.RunPayload{Program: judgeapi.Program{Language: r.Language, SourceSHA: progSHA},
-		TimeLimitMS: p.TimeLimitMS, MemoryLimitMB: p.MemoryLimitMB, Checker: judgeapi.Checker{Type: p.Checker, Epsilon: p.Epsilon}}
+	pl := p.RunPayload(judgeapi.Program{Language: r.Language, SourceSHA: progSHA})
 	input := ""
 	if r.Input != nil {
 		input = *r.Input
@@ -837,11 +815,7 @@ func (s *Service) Run(ctx context.Context, r RunRequest) (*RunView, error) {
 		}
 		pl.Inputs = []judgeapi.RunInput{{Idx: 0, InputSHA: sha}}
 	} else {
-		for _, t := range p.Tests {
-			if p.IsSample(t.Idx) {
-				pl.Inputs = append(pl.Inputs, judgeapi.RunInput{Idx: t.Idx, InputSHA: t.InputSHA, ExpectedSHA: t.OutputSHA})
-			}
-		}
+		pl.Inputs = p.SampleInputs()
 		if len(pl.Inputs) == 0 {
 			return nil, &InputError{"This problem has no samples. Run it on your own input instead."}
 		}

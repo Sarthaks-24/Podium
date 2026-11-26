@@ -140,6 +140,9 @@ func newSiteMode(t *testing.T, mode string) *site {
 		judgeapi.KindSubmit:         submissions.SubmitKind{Now: clock.now},
 		judgeapi.KindRun:            submissions.RunKind{Now: clock.now},
 	}
+	for name, k := range BattleKinds(clock.now) {
+		jobSvc.Kinds[name] = k
+	}
 	s := &site{t: t, idp: idp, bank: &problems.Service{DB: d, Blobs: blobs, Jobs: jobSvc, Now: clock.now}, hub: &events.Hub{}, db: d, clock: clock,
 		dbPath: dbPath, logs: logs, logLevel: level, ai: &ai.Wizard{Keys: &ai.Keys{}, Slots: &ai.Slots{}}}
 	s.subs = &submissions.Service{DB: d, Jobs: jobSvc, Problems: s.bank, Hub: s.hub, Now: clock.now, HashKey: []byte("test-hash-key")}

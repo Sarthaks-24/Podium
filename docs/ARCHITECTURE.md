@@ -891,6 +891,23 @@ A room moves through four states, and each step has one writer.
 - "Finished" is one rule (gave up, or solved every problem and has not left), written in Go for the room view and in SQL for the sweep. Finalising and rating are a separate step the sweep calls after the end; it does nothing until stage G.
 - `battles` never imports `contests`. It asks "is a contest in progress?" through a one-method interface that `httpapi` adapts with the same test the judge claim code uses.
 
+### Battle judging (stage F)
+
+A battle Submit or Run is an ordinary job in the ordinary queue, so the judge, the leases, the sweep and the metrics all work unchanged. Only three things differ, all in how the server reads a stored job.
+
+| Choice | Why |
+|---|---|
+| The job has wire kind `submit` or `run` and a `handler`, `battle_submit` or `battle_run` | A v2.1.1 judge worker claims by kind and knows nothing about battles; the claim query and its kind list are unchanged (a test copies the SQL and checks its query plan). The `jobs.kind` CHECK is not touched, so no table is rebuilt. |
+| Every use of a stored job's kind resolves through one helper: the handler when set, else the kind | Report checks, `Finish`, the change hooks, the sweep and the metrics all read it. Without this an expired battle Run would be finished by the contest `RunKind`, which writes the `submissions` row named in its payload (the sweep test makes a battle payload name a real submission id to prove it does not). Only the claim's filter on the worker's kind list stays on the wire kind. |
+| Priority 60, the same as practice work | A contest Submit (20 to 30), a Run (10) and a rejudge (50) are claimed first, so a room of players can never delay an exam. The cost is that battle work waits behind contest work during a contest; the load test runs the two together to measure it. |
+| A battle Run claim does not count as a Run for the every-other-claim rule | Otherwise a room pressing Run would change the order in which contest work is claimed. |
+| The payload names submission id 0 | The worker only logs the id (`worker/timing.go`), and a payload that names no row cannot reach one. |
+| `Finish` writes one `battle_submissions` row, found by job id, only while its verdict is null | A job that finishes after the sweep gave up on it (30 minutes after the room ended) changes nothing, so a place never changes after scoring. `Finish` never ends a room and never rates. A failed job writes `judge_error`. |
+| Payloads are built by `problems.Problem.SubmitPayload` and `RunPayload`, which the contest code calls too; the report checks are the same `submissions` Kinds, passed in at wiring | Contest, practice and battle judging cannot drift apart. `battles` never imports `submissions`. Battle payloads never ask to reveal a failing hidden test. |
+| The problem is loaded at the pinned revision (`problems.Service.AtRevision`) | An organiser editing a problem mid-battle must not change the battle's tests or limits. |
+| A Submit is accepted only inside the transaction that checks `ends_at` against the server clock | A player cannot submit after the end because the sweep has not run yet. |
+| Player code, drafts and battle job payloads are purged 30 days after the room ended, in batches of 500, once a day | They are student code and test references with no use after scoring. `jobs.ClearPayloads` empties the payloads of one handler; the retention job skips jobs that have a handler. |
+
 ## Contest points (v2.2.0)
 
 Graded contests earn contest points. The code is `server/internal/points`; `contests` knows only the `graded` flag and `GradedResult`, and never imports `points`. The rules below are the ones the tests pin.
