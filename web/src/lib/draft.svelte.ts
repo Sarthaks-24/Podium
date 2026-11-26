@@ -80,12 +80,22 @@ export class Draft {
   private mirrorTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly storage = draftStorage();
 
-  /** `base` is the workspace's API base; the mirror belongs to `owner` (lib/drafts.ts). */
+  /** Where the device mirror is kept: `mirrorId` when given, else the API base. */
+  private readonly mirrorBase: string;
+
+  /**
+   * `base` is the workspace's API base; the mirror belongs to `owner`
+   * (lib/drafts.ts). `mirrorId` names the mirror instead of the base, so a
+   * contest's mirror follows its id, not its slug, and a new contest on a
+   * reused slug starts empty (v2.2.0).
+   */
   constructor(
     private readonly base: string,
     private readonly owner: number,
     narrow: boolean,
+    mirrorId?: string,
   ) {
+    this.mirrorBase = mirrorId ?? base;
     const prefs = readEditorPrefs(this.storage, owner, narrow);
     this.language = prefs.language ?? 'cpp17';
     this.fontSize = prefs.fontSize;
@@ -122,7 +132,7 @@ export class Draft {
     this.starters = data.starters ?? {};
     const allowed = (data.languages ?? []).map((l) => l.id);
     if (allowed.length > 0 && !allowed.includes(this.language)) this.language = allowed[0];
-    const picked = pickDraft(data.draft, readMirror(this.storage, mirrorKey(this.owner, this.base), this.owner));
+    const picked = pickDraft(data.draft, readMirror(this.storage, mirrorKey(this.owner, this.mirrorBase), this.owner));
     if (picked.draft && (allowed.length === 0 || allowed.includes(picked.draft.language))) {
       this.language = picked.draft.language;
       this.source = picked.draft.source;
@@ -206,7 +216,7 @@ export class Draft {
   choose(next: Language): void {
     if (next === this.language) return;
     this.keep(this.language, this.source);
-    const kept = readMirror(this.storage, languageMirrorKey(this.owner, this.base, next), this.owner);
+    const kept = readMirror(this.storage, languageMirrorKey(this.owner, this.mirrorBase, next), this.owner);
     if (kept && !isStarterOrEmpty(kept.source, this.starters)) this.switchTo(next, kept.source);
     else if (isStarterOrEmpty(this.source, this.starters)) this.switchTo(next, starter(next, this.starters));
     else this.pendingLanguage = next;
@@ -280,7 +290,7 @@ export class Draft {
   }
 
   private keep(language: Language, source: string): void {
-    if (mayMirror(this.owner)) writeMirror(this.storage, languageMirrorKey(this.owner, this.base, language), { language, source, updated_at: serverClock.serverNow() }, this.owner);
+    if (mayMirror(this.owner)) writeMirror(this.storage, languageMirrorKey(this.owner, this.mirrorBase, language), { language, source, updated_at: serverClock.serverNow() }, this.owner);
   }
 
   /**
@@ -290,7 +300,7 @@ export class Draft {
    */
   private mirror(draft: { language: Language; source: string; updated_at: number }): void {
     if (!mayMirror(this.owner)) return;
-    writeMirror(this.storage, mirrorKey(this.owner, this.base), draft, this.owner);
-    writeMirror(this.storage, languageMirrorKey(this.owner, this.base, draft.language), draft, this.owner);
+    writeMirror(this.storage, mirrorKey(this.owner, this.mirrorBase), draft, this.owner);
+    writeMirror(this.storage, languageMirrorKey(this.owner, this.mirrorBase, draft.language), draft, this.owner);
   }
 }

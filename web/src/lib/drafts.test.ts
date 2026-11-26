@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_FONT_SIZE,
   forgetDrafts,
@@ -18,7 +18,7 @@ import {
   writeMirror,
   type DraftStorage,
 } from './drafts';
-import type { Draft } from './workspace';
+import type { Draft, Workspace } from './workspace';
 
 function memory(): DraftStorage & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -182,5 +182,36 @@ describe('the result panel size', () => {
     s.data.set('podium-workspace-result', '{"collapsed":true}');
     expect(readResultPanel(s, 30)).toEqual({ share: 30, collapsed: false });
     expect(readResultPanel(null)).toEqual({ share: 35, collapsed: false });
+  });
+});
+
+describe('mirror id (v2.2.0 draft guard)', () => {
+  const ws = (draft: Draft | null) => ({ draft, languages: [], starters: {} }) as unknown as Workspace;
+
+  it('reads the mirror under the mirror id, not the slug-based base', async () => {
+    const s = memory();
+    vi.stubGlobal('localStorage', s);
+    try {
+      const { Draft: DraftModel } = await import('./draft.svelte');
+      noteSignedInUser(7, s);
+      const base = '/api/contests/weekly/problems/A';
+      // Contest X on slug "weekly" left code in the slug-keyed mirror.
+      writeMirror(s, mirrorKey(7, base), { language: 'cpp17', source: 'old contest code', updated_at: 5000 }, 7);
+      // A new contest on the same slug opens without it.
+      const fresh = new DraftModel(base, 7, false, 'contest:42:A');
+      fresh.restore(ws(null));
+      expect(fresh.source).not.toContain('old contest code');
+      // Its own mirror comes back.
+      writeMirror(s, mirrorKey(7, 'contest:42:A'), { language: 'cpp17', source: 'mine', updated_at: 6000 }, 7);
+      const again = new DraftModel(base, 7, false, 'contest:42:A');
+      again.restore(ws(null));
+      expect(again.source).toBe('mine');
+      // Without a mirror id the base still keys it, as before.
+      const practice = new DraftModel(base, 7, false);
+      practice.restore(ws(null));
+      expect(practice.source).toBe('old contest code');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

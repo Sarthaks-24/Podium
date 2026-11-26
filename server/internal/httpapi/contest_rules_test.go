@@ -186,7 +186,7 @@ func TestContestViewerAccessAndCloneOrganisers(t *testing.T) {
 	if _, err := s.db.Exec("INSERT INTO contest_organisers (contest_id, user_id, added_by, added_at) VALUES (?, ?, ?, ?)", id, listed.userID(), owner.userID(), s.clock.now().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
-	if code, page := viewer.do("GET", "/api/contests/viewer-contest", nil, ""); code != 200 || page["organiser"] != false || page["id"] != nil || len(page["problems"].([]any)) != 1 {
+	if code, page := viewer.do("GET", "/api/contests/viewer-contest", nil, ""); code != 200 || page["organiser"] != false || len(page["problems"].([]any)) != 1 {
 		t.Errorf("viewer page: %d %v", code, page)
 	}
 	if _, list := listed.do("GET", "/api/admin/contests", nil, ""); len(list["contests"].([]any)) != 1 {

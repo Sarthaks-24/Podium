@@ -52,6 +52,7 @@ function summary(over: Partial<ContestSummary> = {}): ContestSummary {
 function contest(over: Partial<Contest> = {}): Contest {
   return {
     ...summary(),
+    id: 4,
     description_md: '',
     rules: {
       min_gap_s: 30,

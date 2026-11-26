@@ -152,7 +152,8 @@ export function askerName(c: Pick<Clarification, 'asked_by'>): string {
 
 /** GET /api/contests/{slug}. */
 export interface Contest extends ContestSummary {
-  id?: number;
+  /** Keys the draft mirror by contest, not slug (v2.2.0). */
+  id: number;
   description_md: string;
   rules: ContestRules;
   honour_text: string;

@@ -4,6 +4,12 @@ Dated entries per release. Unreleased work is listed at the top.
 
 Releases are numbered from `v2.0.0`. The builds before it were never released; these entries call them v1.0 (first called v1), v1.1 (v2), v1.2 (v3), v1.3 (v4) and v1.4 (v4.01). Decision ids (`V3-n`, `V4-n`) and migration file names keep the old names.
 
+## v2.2.0 (unreleased)
+
+v2.2.0 adds battles and contest points. It is being built; this entry grows with each stage.
+
+- Fixed: a student's browser kept contest code under the contest's slug, so a new contest that reused an old slug could open problem A with the code typed in the old contest. The browser copy is now kept under the contest's id. Copies kept under the old key are no longer read and go at the next sign-out.
+
 ## v2.1.1 Billota (unreleased)
 
 v2.1.1 fixes what the v2.1.0 runs on the laptop test server and production showed. It is not yet released. It adds migration `0017_v211_locked_code` and keeps judge protocol 4: see "Upgrading to v2.1.1" in `docs/OPERATIONS.md`. The previous release refuses a database that records 0017, so a rollback restores the backup taken before the upgrade and loses everything written since.

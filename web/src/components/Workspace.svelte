@@ -59,6 +59,8 @@
 
   interface Props {
     base: string;
+    /** Names the draft mirror on this device instead of `base` (the contest page passes `contest:<id>:<label>`). */
+    mirrorId?: string;
     backHref: string;
     backLabel: string;
     contestHref?: string;
@@ -82,6 +84,7 @@
 
   let {
     base,
+    mirrorId,
     backHref,
     backLabel,
     contestHref = '',
@@ -110,7 +113,8 @@
   // svelte-ignore state_referenced_locally
   const api = base;
   // The mirror is per account (lib/drafts.ts); the shell mounts this only when signed in.
-  const draft = new Draft(api, session.user?.id ?? 0, typeof window !== 'undefined' && !media('tablet').matches);
+  // svelte-ignore state_referenced_locally
+  const draft = new Draft(api, session.user?.id ?? 0, typeof window !== 'undefined' && !media('tablet').matches, mirrorId);
 
   // The result panels need the pair of list types to explain a wrong override.
   setContext(LIST_PAIR, () => draft.pair);

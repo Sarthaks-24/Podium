@@ -778,7 +778,7 @@ Every route needs a signed-in user. A published, unarchived contest is open to s
 `Contest` adds:
 
 ```json
-{ "description_md": "...", "honour_text": "This contest counts. ...", "accepted": true, "organiser": false,
+{ "id": 4, "description_md": "...", "honour_text": "This contest counts. ...", "accepted": true, "organiser": false,
   "organised_by": ["Priya Sharma", "Ravi Kumar"], "contact_email": "week6@college.edu",
   "rules": { "min_gap_s": 30, "max_per_problem": 15, "languages": ["cpp17", "python3"], "freeze_minutes": 30,
              "practice_after_end": true, "full_screen": false, "count_focus": false, "block_paste": false, "block_copy": false },
@@ -787,6 +787,7 @@ Every route needs a signed-in user. A published, unarchived contest is open to s
   "my_clarifications": [], "public_clarifications": [], "editorial_md": null, "server_now": 1792311000000 }
 ```
 
+- `id` is the contest id, sent to every viewer (v2.2.0; before, organisers only). The browser keys its copy of each draft by it (`contest:<id>:<label>`), so a new contest on a reused slug never opens with an old contest's code.
 - `problems` is empty until the student has accepted the rules and the contest has started; after their time is over it lists the problems again. `revision_id` is the pinned revision students are served.
 - `rules` carries the four exam options, so the workspace knows which measures are on and says so before Start and in Help.
 - `honour_text` is the contest's own honour code, or the default.

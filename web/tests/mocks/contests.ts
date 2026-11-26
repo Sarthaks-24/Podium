@@ -54,6 +54,8 @@ export type Phase = 'upcoming' | 'ready' | 'during' | 'after' | 'practice';
 
 export interface Options {
   who?: 'student' | 'organiser';
+  /** The contest's id (default 4); another id on the same slug stands for a new contest on a reused slug. */
+  contestId?: number;
   unlistedOrganiser?: boolean;
   /** Interval covering came from the AI wizard: the contest asks for a reason. */
   aiGate?: boolean;
@@ -301,7 +303,7 @@ export async function mockApi(page: Page, options: Options = {}) {
 
   const contest = () => ({
     ...summary(),
-    id: 4,
+    id: options.contestId ?? 4,
     description_md: 'Three problems on sums and intervals. Good luck.',
     rules: {
       min_gap_s: 30,

@@ -499,6 +499,7 @@
   {#key `${current}:${phase}`}
     <Workspace
       base="{api}/problems/{encodeURIComponent(current)}"
+      mirrorId="contest:{contest.id}:{current}"
       backHref={phase === 'during' ? '/' : `/contests/${encodeURIComponent(slug)}`}
       backLabel={phase === 'during' ? 'Your contests' : contest.title}
       contestHref="/contests/{encodeURIComponent(slug)}"

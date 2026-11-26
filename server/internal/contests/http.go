@@ -77,8 +77,9 @@ type contestJSON struct {
 	OrganisedBy []string `json:"organised_by"`
 	// ContactEmail is the contest's own contact address; "" when none is set.
 	ContactEmail string `json:"contact_email"`
-	// ID is sent to organisers only, so Student view can link back to the live view.
-	ID                   int64                `json:"id,omitempty"`
+	// ID lets Student view link back to the live view, and keys the browser's
+	// draft mirror by contest so a reused slug never shows old code (v2.2.0).
+	ID                   int64                `json:"id"`
 	Problems             []contestProblemJSON `json:"problems"`
 	Announcements        []Announcement       `json:"announcements"`
 	MyClarifications     []Clarification      `json:"my_clarifications"`
@@ -239,10 +240,7 @@ func (d *Handlers) contestDetail(ctx context.Context, c *Contest, u auth.User, a
 		Rules: rulesJSON{MinGapS: int(c.MinGap / time.Second),
 			MaxPerProblem: c.MaxPerProblem, Languages: c.Languages, FreezeMinutes: int(c.Schedule.Freeze / time.Minute),
 			Practice: c.PracticeAfterEnd, ExamOptions: c.Exam},
-		ServerNow: now.UnixMilli()}
-	if organiser {
-		out.ID = c.ID
-	}
+		ServerNow: now.UnixMilli(), ID: c.ID}
 	if organiser || access == AccessView || c.ProblemsVisible(st, now) {
 		var cells map[string]Cell
 		hide := organiser || access == AccessView || c.ViewOptions(st).Hide

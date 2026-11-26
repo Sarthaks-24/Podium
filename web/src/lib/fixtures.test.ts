@@ -115,7 +115,7 @@ const CLARIFICATION: Keys<Clarification> = {
 };
 const CONTEST: Keys<Contest> = {
   ...SUMMARY,
-  id: 'optional',
+  id: 'required',
   description_md: 'required',
   rules: 'required',
   honour_text: 'required',
