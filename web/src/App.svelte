@@ -26,6 +26,7 @@
   import { regions } from './lib/announce.svelte';
   import { setTitle } from './lib/head';
   import { battlesNav, forgetBattles, probeBattles } from './lib/battlesNav.svelte';
+  import { forgetPoints, pointsNav, probePoints } from './lib/pointsNav.svelte';
   import { loadMode, runMode, telHref } from './lib/mode.svelte';
   import { forbiddenText, installLinkInterception, mainNav, matchRoute, mayOpen, navigate, router, type RouteName } from './lib/router.svelte';
   import { KEEP_IGNORED_NOTICE, takeKeepNotice } from './lib/keep';
@@ -64,12 +65,17 @@
   const organiserHome = $derived(route.name === 'home' && isOrganiser);
   /** False when the row names a role the person signed in does not have. */
   const allowed = $derived(mayOpen(route, session.user?.role));
-  const nav = $derived(session.user ? mainNav(session.user.role, battlesNav.on) : []);
-  // Battles are one switch on the server; a student's link shows only while it is on (lib/battlesNav).
+  const nav = $derived(session.user ? mainNav(session.user.role, battlesNav.on, pointsNav.on) : []);
+  // Battles are one switch on the server; a student's link shows only while it is on (lib/battlesNav); the Points link the same way (lib/pointsNav).
   const userRole = $derived(session.user?.role);
   $effect(() => {
-    if (userRole === 'student') void probeBattles();
-    else forgetBattles();
+    if (userRole === 'student') {
+      void probeBattles();
+      void probePoints();
+    } else {
+      forgetBattles();
+      forgetPoints();
+    }
   });
 
   // A screen sets its own title; the forbidden state stands in for it.

@@ -53,9 +53,11 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         entryFileNames: 'assets/[name]-[hash].js',
-        // A chunk that holds a routes/battles/ module is named battles-*, so
-        // scripts/size-budget.mjs can tell when one reaches the first load.
-        chunkFileNames: (chunk: { moduleIds?: string[] }) => (chunk.moduleIds?.some((id) => id.includes('/routes/battles/')) ? 'assets/battles-[hash].js' : 'assets/[name]-[hash].js'),
+        // A chunk that holds a routes/battles/ module is named battles-* and one that
+        // holds a routes/points/ module points-*, so scripts/size-budget.mjs can
+        // tell when one reaches the first load.
+        chunkFileNames: (chunk: { moduleIds?: string[] }) =>
+          chunk.moduleIds?.some((id) => id.includes('/routes/battles/')) ? 'assets/battles-[hash].js' : chunk.moduleIds?.some((id) => id.includes('/routes/points/')) ? 'assets/points-[hash].js' : 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash][extname]',
       },
     },

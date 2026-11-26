@@ -66,8 +66,22 @@ for (const p of files.js.filter((f) => f?.startsWith('/assets/'))) {
   }
 }
 if (!failed) console.log('battles: no battles chunk or battles code in the first load');
+// The same for contest points (v2.2.0 J3): routes/points/ is lazy, and
+// lib/pointsNav.svelte.ts only asks GET /api/points/me. The leaderboard route
+// string and the page's sentences only exist in routes/points/.
+const POINTS_MARKS = ['/api/points/leaderboard', 'Contest points are off right now', 'Your points'];
+for (const p of files.js.filter((f) => f?.startsWith('/assets/'))) {
+  const named = /\/points-[\w-]+\.js$/.test(p);
+  const text = readFileSync(new URL(p.slice(1), dist), 'utf8');
+  const marked = POINTS_MARKS.find((m) => text.includes(m));
+  if (named || marked) {
+    console.error(`size budget: ${p} is in the first load and holds points code (${named ? 'named points-' : `has "${marked}"`}). Load routes/points/ screens with import() only.`);
+    failed = true;
+  }
+}
+if (!failed) console.log('points: no points chunk or points code in the first load');
 if (failed) {
-  console.error('size budget: a student\'s first load is over budget, or holds battles code. Load the new code with import(), or record a measurement and a reason in calibration.md before raising the budget.');
+  console.error('size budget: a student\'s first load is over budget, or holds battles or points code. Load the new code with import(), or record a measurement and a reason in calibration.md before raising the budget.');
   process.exit(1);
 }
 
