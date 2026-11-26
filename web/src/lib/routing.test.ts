@@ -61,6 +61,14 @@ describe('main navigation', () => {
     expect(mainNav('owner').map((l) => l.label)).toEqual(['Contests', 'Problems', 'Dashboard']);
   });
 
+  it('adds Battles for a student only when the server has them on', () => {
+    expect(mainNav('student', true).map((l) => l.label)).toEqual(['Contests', 'Battles']);
+    expect(mainNav('student', false).map((l) => l.label)).toEqual(['Contests']);
+    expect(mainNav('organiser', true).map((l) => l.label)).toEqual(['Contests', 'Problems']);
+    for (const l of mainNav('student', true)) expect(matchRoute(l.href).route.section, l.href).toBe(l.section);
+    expect(matchRoute('/battles/join/K7Q2').params).toEqual({ code: 'K7Q2' });
+  });
+
   it('links each section to a screen of that section', () => {
     for (const l of mainNav('owner')) expect(matchRoute(l.href).route.section, l.href).toBe(l.section);
     for (const l of mainNav('student')) expect(matchRoute(l.href).route.section, l.href).toBe(l.section);

@@ -9,6 +9,7 @@
 // A state that leaves a <dialog> open also gets the focus-after-Escape check.
 import { expect, type Page, type Route } from '@playwright/test';
 import * as ai from '../mocks/ai';
+import { BattlesServer, install as installBattles } from '../mocks/battles';
 import * as contests from '../mocks/contests';
 import * as problems from '../mocks/problems';
 import * as screens from '../mocks/screens';
@@ -150,9 +151,27 @@ async function customPromptNote(page: Page) {
 
 const PROMPT = 'You are helping an organiser write a problem.\nproblem.yaml\n=== PROBLEM DESCRIPTION ===\n';
 
+/** Battles setup screens (v2.2.0, stage J2): student 2 as a player, student 1 as the host of room K7Q2. */
+const battlesAs = (user: number, options: ConstructorParameters<typeof BattlesServer>[0], room: boolean) => async (page: Page) => {
+  const server = new BattlesServer(options);
+  if (room) {
+    server.create(1, { topics: ['arrays', 'math'], difficulty: 'medium', problems: 2, minutes: 30, rated: true });
+    server.join(2, 'K7Q2');
+    server.join(3, 'K7Q2');
+  }
+  await installBattles(page, server, user);
+};
+
 const TABBED = new Set(['contest-during', 'contest-console']);
 
 export const AUDIT_SCREENS: AuditScreen[] = [
+  // Battles setup (stage J2).
+  { name: 'battles', path: '/battles', mock: battlesAs(2, { rating: true }, false), ready: (p) => expect(p.getByText('Your rating')).toBeVisible() },
+  { name: 'battles-off', path: '/battles', mock: battlesAs(2, { on: false }, false), ready: (p) => expect(p.getByText('Battles are off right now')).toBeVisible() },
+  { name: 'battles-new', path: '/battles/new', mock: battlesAs(2, {}, false), ready: (p) => expect(p.getByRole('button', { name: 'Create room' })).toBeVisible() },
+  { name: 'battles-waiting-host', path: '/battles/room/K7Q2', mock: battlesAs(1, {}, true), ready: (p) => expect(p.getByRole('button', { name: 'Start battle' })).toBeVisible() },
+  { name: 'battles-waiting-player', path: '/battles/room/K7Q2', mock: battlesAs(2, {}, true), ready: (p) => expect(p.getByRole('button', { name: 'Leave room' })).toBeVisible() },
+
   // Problem bank, archive and restore.
   { name: 'bank', path: '/admin/problems', mock: bank, ready: bankLoaded },
   { name: 'bank-archived', path: '/admin/problems?archived=1', mock: bank, ready: (p) => expect(p.getByRole('button', { name: 'Restore Old sorting' })).toBeVisible() },

@@ -48,8 +48,26 @@ for (const kind of ['js', 'css', 'font']) {
   const unit = kind === 'font' ? 'kB woff2' : 'kB gzip';
   console.log(`${kind}: ${paths.length} files, ${(raw / 1000).toFixed(2)} kB, ${(gz / 1000).toFixed(2)} ${unit}, budget ${BUDGET_KB[kind]} ${unit}${over ? ': over budget' : ''}`);
 }
+// No battles code in the first load (v2.2.0 J2). Every screen under
+// routes/battles/ is loaded with import(); lib/battlesNav.svelte.ts, which is
+// in the first load, only asks GET /api/battles/topics. Two checks: a chunk
+// named battles-* (vite.config.ts names the chunks that hold routes/battles/
+// modules) in the first load, and the battles room route string, which only
+// routes/battles/api.ts contains, or the off page's sentence, in any
+// first-load script. Only the first-load probe's /api/battles/topics is allowed.
+const BATTLES_MARKS = ['/api/battles/rooms', '/api/battles/pool', '/api/battles/me', '/api/battles/leaderboard', 'Battles are off right now', 'Race other students'];
+for (const p of files.js.filter((f) => f?.startsWith('/assets/'))) {
+  const named = /\/battles-[\w-]+\.js$/.test(p);
+  const text = readFileSync(new URL(p.slice(1), dist), 'utf8');
+  const marked = BATTLES_MARKS.find((m) => text.includes(m));
+  if (named || marked) {
+    console.error(`size budget: ${p} is in the first load and holds battles code (${named ? 'named battles-' : `has "${marked}"`}). Load routes/battles/ screens with import() only.`);
+    failed = true;
+  }
+}
+if (!failed) console.log('battles: no battles chunk or battles code in the first load');
 if (failed) {
-  console.error('size budget: a student\'s first load is over budget. Load the new code with import(), or record a measurement and a reason in calibration.md before raising the budget.');
+  console.error('size budget: a student\'s first load is over budget, or holds battles code. Load the new code with import(), or record a measurement and a reason in calibration.md before raising the budget.');
   process.exit(1);
 }
 
