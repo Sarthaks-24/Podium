@@ -511,6 +511,34 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 - The two student routes answer `404 not_found` for every role while the `battles_on` setting is off (the default). The two organiser routes do not depend on the switch, so a bank can be prepared first. Signed out is 401 and a student on an organiser route is 403, as everywhere.
 - The Add problems route (`POST /api/admin/contests/{id}/problems/add`) answers with one more field, `battle_note`: `"running"` when an added problem is in a running battle, `"recent"` when one was used in a battle that started in the last 30 days, `""` otherwise. When the check fails the problems are still added, the error is logged and the note is `""`.
 
+## Contest points (v2.2.0, stage I)
+
+A graded contest earns contest points. The sweep that writes them, and why points only go up, are in `docs/ARCHITECTURE.md`. Every route here answers `404 not_found` ("This API route does not exist.") while the `points_on` setting is off, for every role, with one exception: the owner's switch itself (`GET` and `PUT /api/admin/points/settings`), which must stay reachable so points can be switched on again. A role below the route's gets `403` (and signed out `401`) before the switch is looked at.
+
+| Route | Who | Request | Success |
+|---|---|---|---|
+| `GET /api/points/me` | signed in | | 200 `Me` |
+| `GET /api/points/leaderboard` | signed in | | 200 `{"shown":true,"rows":[{"place":1,"name":"Asha Rao","points":212,"contests":3}],"me":{"place":4,"points":150,"contests":2}}`. 404 for a student while the leaderboard is hidden (the default); admins and the owner always read it, with `shown` telling which. `me` is the signed-in person's own line; `place` is 0 when they are hidden from the public list. At most 200 rows |
+| `PUT /api/admin/points/leaderboard` | admin, owner | `{"shown":true}` | 200 `{"shown":true}`. `shown` is required (400 otherwise) |
+| `GET /api/admin/points/players` | admin, owner | | 200 `{"players":[{"user_id":7,"name":"Asha Rao","email":"asha@college.edu","total":212,"contests":3,"hidden":false,"last_activity":1792311000000}]}`, every student, highest total first; `last_activity` is the latest award or adjustment (0 when none) |
+| `PUT /api/admin/points/{user}` | owner | `{"total":120,"reason":"Appeal upheld"}` | 200 `{"user_id":7,"before":150,"total":120}`. Sets the total; it is stored as an adjustment of the difference, with the reason, who made it and a site audit row `points_adjusted` that carries the old and new totals but not the reason |
+| `GET /api/admin/points/settings` | admin, owner | | 200 `{"points_on":true,"leaderboard_shown":false}`. Answers while points are off |
+| `PUT /api/admin/points/settings` | owner | `{"points_on":false}` | 200 as the `GET`. Answers while points are off. Switching off stops the sweep and keeps every stored award; a change writes a `points_switched` site audit row |
+
+`Me`:
+
+```json
+{ "total": 150, "contests": 2,
+  "awards": [ { "contest_id": 4, "title": "Week 6", "place": 3, "field": 20, "points": 91, "at": 1792311000000, "removed": false },
+              { "contest_id": 2, "title": "Week 4", "place": 1, "field": 18, "points": 100, "at": 1791000000000, "removed": true,
+                "note": "Removed after integrity review" } ],
+  "adjustments": [ { "delta": 25, "at": 1792400000000, "note": "Adjusted by staff" } ] }
+```
+
+- `total` is the awards that are not removed plus the adjustments, never below 0. `contests` counts the awards that are not removed. `awards` is newest first and the screen reads each as "Best result: place `place` of `field`". A removed award is listed with its note and does not count. An adjustment shows its amount and a fixed note; the reason and the person are for staff and stay out of this route.
+- `PUT /api/admin/points/{user}` refusals: 400 `bad_request` for a total below 0 ("A total can't be below 0."), no `total`, or no reason ("Write the reason for the change.") or one over 500 characters; 404 `not_found` for a person who is not a student or an id that is not a number.
+- A student who hides themselves from leaderboards (the `leaderboards_hidden` setting of the person) is left out of `rows` but still reads their own line in `me`.
+
 ## AI wizard (organiser)
 
 The wizard drafts a problem from a brief or from pasted text, with Anthropic, OpenAI, Google Gemini, OpenRouter or Groq. The routes are mounted when the server has the wizard's state (always in a normal build). Every answer carries `server_now`. A provider key is pasted per session and held in the server's memory only, for 2 hours, tied to the session and the provider: never stored, logged, sent to the judge or shown back. A session may hold one key per provider. Signing out, signing in again in the same browser, or a restart forgets them. Bodies of the key route are never logged.
@@ -818,6 +846,7 @@ Every route needs a signed-in user. A published, unarchived contest is open to s
 - `rules` carries the four exam options, so the workspace knows which measures are on and says so before Start and in Help.
 - `honour_text` is the contest's own honour code, or the default.
 - `organised_by` names the contest's listed organisers who are still enabled staff, in the order they were added (the creator first), each by name. Staff (who see the page as Student view) get the account email for an organiser with no name; students never do, and an organiser with no name is left out of their list, so it can be empty. The page shows it below the start button.
+- `graded` (v2.2.0) is true when the contest's results earn contest points. Students see it before they start, so the page can say so ("Points appear when the contest is over for everyone and results are shown"). Taking part means at least one Submit outside practice; Run and practice do not count.
 - `contact_email` is the contest's own contact address, typed by its organisers, or `""`. The page shows "Questions about this contest? Email ..." under the Organisers line, and nothing when it is empty. The student contest header, the ended page and the closed-problem screen show it too. It is never an account email unless an organiser typed it. A student who cannot see the contest gets the same 404 as for a missing one, with no contact.
 - `my_submission_count` counts the student's submissions as they are made, practice and judge failures excluded.
 - `editorial_md` is set only when the editorial is published and every student's time is over.
@@ -926,6 +955,7 @@ The measures apply only during a student's own contest time. Blocking happens in
 
 - The address (`slug`) is made from the title when the contest is created, numbered when taken (`week-6-2`), and never changes, so links keep working. `slug` is accepted in the body and ignored.
 - `locked_code` (v2.1.1) is `shown`, `folded` or `hidden`, and applies to function problems only. A missing or empty value is `shown` on create and keeps the stored value on update; anything else is `400 bad_request` with a `locked_code` field message ("Choose shown, folded or hidden."). It is in `AdminContest`, is audited with the other settings, and is copied by clone. It is not in the student contest JSON.
+- `graded` (v2.2.0) says whether the contest's results earn contest points (see "Contest points"). It is chosen at creation: a create that leaves it out makes an ungraded contest, so existing callers keep working, and a save that leaves it out keeps the stored value. It may change until the contest starts and is locked from then on: a change after the start is `400 bad_request` with a `graded` field message ("Graded can't change after the contest starts."); sending the stored value again is fine. Every contest that started before v2.2.0 is ungraded and stays so. It is in `AdminContest` and in the student `Contest`, is audited with the other settings, and is copied by clone.
 - Defaults on create: practice after the end, a 30 s gap, 15 submissions per problem, all four languages, no freeze, no exam options.
 - Field rules: a title of 1 to 120 characters; an end after the start and at most 14 days later; a freeze shorter than the contest; at least one language from the list; a description up to 32 KB and an honour code up to 8 KB. Invalid fields are `400 bad_request` with `fields`.
 - Publishing needs at least one problem, and every problem must still be the validated version that was added ("Problem B changed or lost its validation since it was added. Validate it and add it again.").

@@ -430,6 +430,16 @@ Generate inputs in the editor runs the generator for every planned test, in one 
 - If the problem, the generator or the plan changed while the job ran, nothing is applied. Generate again.
 - Only one input or output generation per problem runs at a time.
 
+## Graded contests (v2.2.0)
+
+A graded contest's results earn students contest points. The contest form asks you to choose Graded or Not graded; there is no preselected answer. You can change the choice until the contest starts. From the start it is locked for everyone, owners included, because students decide how seriously to take a contest knowing what it is worth. Every contest from before v2.2.0 is not graded. A copy of a contest keeps its choice until you change it.
+
+- **What counts.** Taking part means at least one Submit outside practice. Opening the contest, pressing Run, or practising after the end earns nothing.
+- **When points appear.** When the contest is over for everyone, including personal extensions, and, if you hold the results, after you reveal them. Students see "Points appear when the contest is over for everyone and results are shown".
+- **How many.** A student with a total of 0 gets 10. Otherwise the best place gets 100 and the last place 10, with the places between spread evenly by place in the field; students tied on the board share a place. A field of one gets 100.
+- **Points never go down.** A rejudge or a late extension can raise a student's points but never lowers them. The one exception is an integrity decision that excludes a student: that award is removed, and a reversal brings it back.
+- **After the contest.** An owner can set a student's total by hand, with a reason; students see "Adjusted by staff".
+
 ## Allowed in battles (v2.2.0)
 
 Battles are rooms where students race on problems drawn from the bank. A problem is drawn only when an organiser has switched "Allowed in battles" on for it and chosen at least one topic. Both settings are saved on their own, apart from the problem's content: changing them does not make a new revision and does not un-validate the problem.
