@@ -93,10 +93,14 @@ type Contest struct {
 	// LockedCode is how function problems show their locked code to
 	// students: LockedShown, LockedFolded or LockedHidden (stage P).
 	LockedCode string
-	CreatedBy  int64
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	Problems   []ContestProblem
+	// Graded makes the contest's results earn contest points (v2.2.0). It
+	// is chosen at creation, can change until the contest starts, and is
+	// locked from then on. Every contest older than the upgrade is ungraded.
+	Graded    bool
+	CreatedBy int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Problems  []ContestProblem
 }
 
 // ExamOptions are the measures an organiser can turn on for an
@@ -188,6 +192,9 @@ type Edit struct {
 	// a create means shown; "" on an update keeps the stored value, so a page
 	// that does not know the field cannot reset it.
 	LockedCode string
+	// Graded makes the results earn contest points. On an update it may
+	// change only before the contest starts.
+	Graded bool
 }
 
 // The three ways a contest can show a function problem's locked code to
@@ -361,12 +368,12 @@ func (s *Service) Create(ctx context.Context, e Edit, by int64, key string) (*Co
 		var id int64
 		err = tx.QueryRowContext(ctx, `INSERT INTO contests (slug, title, description_md, starts_at, ends_at,
 			freeze_minutes, published, practice_after_end, min_gap_s, max_per_problem, languages, honour_text, hold_reveal,
-			full_screen, count_focus, block_paste, block_copy, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			full_screen, count_focus, block_paste, block_copy, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 			slug, e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 			e.FreezeMinutes, e.PracticeAfterEnd, e.MinGapS, e.MaxPerProblem, string(langs), e.HonourText, e.HoldReveal,
 			e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy,
-			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode)).Scan(&id)
+			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded).Scan(&id)
 		if db.IsUnique(err) {
 			tx.Rollback()
 			// Either the slug is taken or an earlier copy of this request
@@ -446,6 +453,11 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 			return nil, FieldErrors{"audience": "Students have already started this contest, so it can no longer be limited to invited students."}
 		}
 	}
+	// Whether results earn points is part of what students sign up for, so
+	// it is fixed once the contest has started.
+	if e.Graded != c.Graded && !s.now().Before(c.Schedule.StartsAt) {
+		return nil, FieldErrors{"graded": "Graded can't change after the contest starts."}
+	}
 	// The slug was derived at create and stays, so links keep working.
 	e.Slug = c.Slug
 	if e.LockedCode == "" {
@@ -454,11 +466,11 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 	langs, _ := json.Marshal(e.Languages)
 	_, err = tx.ExecContext(ctx, `UPDATE contests SET title = ?, description_md = ?, starts_at = ?, ends_at = ?,
 		freeze_minutes = ?, published = ?, practice_after_end = ?, min_gap_s = ?, max_per_problem = ?, languages = ?, honour_text = ?,
-		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, audience = ?, contact_email = ?, locked_code = ?, updated_at = ? WHERE id = ?`,
+		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, updated_at = ? WHERE id = ?`,
 		e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 		e.FreezeMinutes, e.Published, e.PracticeAfterEnd,
 		e.MinGapS, e.MaxPerProblem, string(langs), e.HonourText, e.HoldReveal,
-		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Audience, e.ContactEmail, e.LockedCode, s.now().UnixMilli(), id)
+		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, s.now().UnixMilli(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -513,7 +525,7 @@ const contestColumns = `id, slug, title, description_md, starts_at, ends_at, fre
 	languages, honour_text, editorial_md, editorial_published, paused, extended_minutes, hold_reveal, coalesce(revealed_at, 0),
 	full_screen, count_focus, block_paste, block_copy, archived,
 	coalesce(created_by, 0), created_at, updated_at,
-	(SELECT coalesce(max(minutes), 0) FROM contest_extensions e WHERE e.contest_id = contests.id), audience, archived_slug, contact_email, locked_code`
+	(SELECT coalesce(max(minutes), 0) FROM contest_extensions e WHERE e.contest_id = contests.id), audience, archived_slug, contact_email, locked_code, graded`
 
 func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	var c Contest
@@ -523,7 +535,7 @@ func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	err := sc.Scan(&c.ID, &c.Slug, &c.Title, &c.Description, &starts, &ends, &freeze,
 		&c.Published, &c.PracticeAfterEnd, &gap,
 		&c.MaxPerProblem, &langs, &c.HonourText, &c.Editorial, &c.EditorialPublished, &c.Paused, &extended, &c.HoldReveal, &revealed,
-		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode)
+		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

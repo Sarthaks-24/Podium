@@ -16,6 +16,7 @@
   "extended_minutes": 0,
   "freeze_minutes": 30,
   "full_screen": false,
+  "graded": false,
   "hold_reveal": false,
   "honour_text": "",
   "id": 1,

@@ -174,6 +174,8 @@ export interface Contest extends ContestSummary {
   organised_by: string[];
   /** The contest's own contact address; "" when none is set. */
   contact_email?: string;
+  /** True when the results earn contest points (v2.2.0). */
+  graded?: boolean;
 }
 
 /** "Priya, Ravi and Asha", or "" when nobody is listed. */
@@ -538,6 +540,8 @@ export interface ContestSettings extends ExamOptions {
   contact_email?: string;
   /** How function problems show their locked code to students; "shown" when left out (v2.1.1). */
   locked_code?: LockedCodeMode;
+  /** Results earn contest points; locked once the contest starts (v2.2.0). */
+  graded?: boolean;
 }
 
 /** A contest's "Locked code" setting: shown as always, folded, or hidden from students. */
@@ -677,6 +681,7 @@ const AUDIT_FIELDS: Record<string, string> = {
   audience: 'who can take part',
   contact_email: 'contact email',
   locked_code: 'locked code',
+  graded: 'graded',
   min_gap_s: 'gap between submissions',
   max_per_problem: 'submissions per problem',
   languages: 'languages',
