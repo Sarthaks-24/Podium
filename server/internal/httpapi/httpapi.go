@@ -117,6 +117,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /api/me", d.requireRole(auth.Student, people.Me))
 	mux.HandleFunc("GET /api/me/profile", d.requireRole(auth.Student, people.MyProfile))
 	mux.HandleFunc("PUT /api/me/preferences", d.requireRole(auth.Student, people.SetPreferences))
+	mux.HandleFunc("PUT /api/me/leaderboards", d.requireRole(auth.Student, people.SetLeaderboards))
 	mux.HandleFunc("PUT /api/me/keep-signed-in", d.requireRole(auth.Student, d.setKeep))
 
 	owner := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Owner, h) }

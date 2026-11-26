@@ -511,6 +511,27 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 - The two student routes answer `404 not_found` for every role while the `battles_on` setting is off (the default). The two organiser routes do not depend on the switch, so a bank can be prepared first. Signed out is 401 and a student on an organiser route is 403, as everywhere.
 - The Add problems route (`POST /api/admin/contests/{id}/problems/add`) answers with one more field, `battle_note`: `"running"` when an added problem is in a running battle, `"recent"` when one was used in a battle that started in the last 30 days, `""` otherwise. When the check fails the problems are still added, the error is logged and the note is `""`.
 
+### Battles: names, settings, blocks (v2.2.0)
+
+| Route | Who | Request | Response |
+|---|---|---|---|
+| `GET /api/battles/me/name` | student | | 200 `{"name":"Asha"}`. The first read makes the default name (see below) |
+| `PUT /api/battles/me/name` | student | `{"name":"Fast Fox"}` | 200 `{"name":"Fast Fox"}` (trimmed, runs of spaces squeezed) |
+| `GET /api/admin/battles/settings` | admin, owner | | 200 `{"on":false,"players_max":15,"during_contest":true,"leaderboard_shown":false}` |
+| `PUT /api/admin/battles/settings` | owner | any of `{"on":true,"players_max":10,"during_contest":false}` | 200 the settings after the change. Keys not sent keep their value. `leaderboard_shown` is not accepted here (its route comes with the leaderboard) |
+| `PUT /api/admin/battles/blocks/{user}` | admin, owner | `{"reason":"spamming rooms"}` | 200 `{"blocked":true}` |
+| `DELETE /api/admin/battles/blocks/{user}` | admin, owner | | 200 `{"blocked":false}` |
+| `POST /api/admin/battles/names/{user}/reset` | admin, owner | | 200 `{"name":"Asha"}`, the default name again |
+| `PUT /api/me/leaderboards` | signed in | `{"hidden":true}` | 200 `{"hidden":true}`. `GET /api/me` carries `leaderboards_hidden` |
+
+- Name rules: 3 to 20 characters of ASCII letters, digits, space, `_` and `-`; unique ignoring case; not another account's full real name (staff accounts included, your own is allowed); no whole word from the blocked list. Refusals: 400 `bad_request` "Use 3 to 20 letters, digits, spaces, _ or -." or "That name is not allowed. Try another."; 409 `name_taken` "That name is taken. Try another." The blocked list is `server/internal/battles/blocked_words.go` and ships empty.
+- Default name: the first word of the account name cut down to allowed characters; "Player" when fewer than 3 are left; on a clash the smallest number from 2 that makes it unique, kept within 20 characters ("Asha", "Asha2").
+- Only students have a battle name, so the name routes answer 404 `not_found` for staff. Both name routes answer 404 for everyone while `battles_on` is off.
+- The settings, blocks and name-reset routes work whatever the switch says. `players_max` is a whole number from 2 to 15, else 400 `bad_request` "Players per room must be a whole number from 2 to 15."
+- Blocks apply to students only; a staff or unknown id is 404 `not_found`. A blocked student is taken out of every waiting room at once and is refused when creating or joining a room ("You can't play battles right now. Ask an admin."); a battle already running continues. Deleting a block that is not there is a 200 that changes nothing.
+- Settings changes, blocks, unblocks and name resets each write a site audit row (`battles_settings_changed`, `battle_blocked`, `battle_unblocked`, `battle_name_reset`). Block reasons are kept with the block, not in the audit.
+- Names in rooms and boards: admins and owners see the real name with the battle name beside it; students and organisers see the battle name only (`battles.Present`).
+
 ## Contest points (v2.2.0, stage I)
 
 A graded contest earns contest points. The sweep that writes them, and why points only go up, are in `docs/ARCHITECTURE.md`. Every route here answers `404 not_found` ("This API route does not exist.") while the `points_on` setting is off, for every role, with one exception: the owner's switch itself (`GET` and `PUT /api/admin/points/settings`), which must stay reachable so points can be switched on again. A role below the route's gets `403` (and signed out `401`) before the switch is looked at.

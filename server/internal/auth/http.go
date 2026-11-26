@@ -426,3 +426,23 @@ func (d *Handlers) SiteAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"entries": list, "page": max(page, 1), "has_more": more, "server_now": time.Now().UnixMilli()})
 }
+
+// SetLeaderboards answers PUT /api/me/leaderboards: the signed-in person
+// chooses whether to stay off public leaderboards.
+func (d *Handlers) SetLeaderboards(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Hidden *bool `json:"hidden"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.Hidden == nil {
+		httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Send hidden as true or false.")
+		return
+	}
+	if err := d.Auth.SetLeaderboardsHidden(r.Context(), UserFrom(r.Context()).ID, *req.Hidden); err != nil {
+		d.changeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"hidden": *req.Hidden})
+}

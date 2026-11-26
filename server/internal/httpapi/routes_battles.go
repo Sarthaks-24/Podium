@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -56,6 +57,17 @@ func (d Deps) battleRoutes(mux *http.ServeMux, svc *battles.Service, organiser f
 	mux.HandleFunc("GET /api/battles/pool", student(d.limitReads(d.battlePool(svc))))
 	mux.HandleFunc("GET /api/admin/problems/battle-pool", organiser(d.limitReads(d.battlePool(svc))))
 	mux.HandleFunc("PUT /api/admin/problems/{id}/battle", organiser(d.setProblemBattle))
+	mux.HandleFunc("GET /api/battles/me/name", student(d.battleName(svc)))
+	mux.HandleFunc("PUT /api/battles/me/name", student(d.setBattleName(svc)))
+	// The admin routes work whatever the switch says, so an owner can turn
+	// battles on and staff can manage people while they are off.
+	admin := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Admin, h) }
+	owner := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Owner, h) }
+	mux.HandleFunc("GET /api/admin/battles/settings", admin(d.battleSettings(svc)))
+	mux.HandleFunc("PUT /api/admin/battles/settings", owner(d.setBattleSettings(svc)))
+	mux.HandleFunc("PUT /api/admin/battles/blocks/{user}", admin(d.blockStudent(svc)))
+	mux.HandleFunc("DELETE /api/admin/battles/blocks/{user}", admin(d.unblockStudent(svc)))
+	mux.HandleFunc("POST /api/admin/battles/names/{user}/reset", admin(d.resetBattleName(svc)))
 }
 
 // battleTopics lists the fixed topic list.
@@ -137,4 +149,146 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// battleError writes a name rule error as its status and message.
+func (d Deps) battleError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, battles.ErrNameTaken):
+		httpx.WriteError(w, http.StatusConflict, "name_taken", err.Error())
+	case errors.Is(err, battles.ErrNameInvalid), errors.Is(err, battles.ErrNameNotAllowed), errors.Is(err, battles.ErrPlayersMax):
+		httpx.WriteError(w, http.StatusBadRequest, "bad_request", err.Error())
+	case errors.Is(err, battles.ErrNoStudent):
+		httpx.WriteError(w, http.StatusNotFound, "not_found", err.Error())
+	default:
+		d.internalError(w, r, err)
+	}
+}
+
+// battleName is GET /api/battles/me/name: the student's battle name, made
+// on first use. Staff have none, so they get 404.
+func (d Deps) battleName(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name, err := svc.Name(r.Context(), auth.UserFrom(r.Context()).ID)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": name})
+	}
+}
+
+// setBattleName is PUT /api/battles/me/name.
+func (d Deps) setBattleName(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name string `json:"name"`
+		}
+		if !httpx.DecodeJSON(w, r, &req) {
+			return
+		}
+		name, err := svc.SetName(r.Context(), auth.UserFrom(r.Context()).ID, req.Name)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": name})
+	}
+}
+
+// battleSettings is GET /api/admin/battles/settings.
+func (d Deps) battleSettings(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s, err := svc.Settings(r.Context())
+		if err != nil {
+			d.internalError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, s)
+	}
+}
+
+// setBattleSettings is PUT /api/admin/battles/settings: a partial update of
+// on, players_max and during_contest. The leaderboard switch has its own
+// route (stage G), so it is refused here.
+func (d Deps) setBattleSettings(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var p battles.SettingsPatch
+		if !httpx.DecodeJSON(w, r, &p) {
+			return
+		}
+		s, err := svc.SetSettings(r.Context(), p)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		d.Log.Info("battle settings changed", "by", auth.UserFrom(r.Context()).ID)
+		httpx.WriteJSON(w, http.StatusOK, s)
+	}
+}
+
+// userPathID reads the {user} id of a route, answering 404 for one that
+// names no student.
+func userPathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("user"), 10, 64)
+	if err != nil || id <= 0 {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", battles.ErrNoStudent.Error())
+		return 0, false
+	}
+	return id, true
+}
+
+// blockStudent is PUT /api/admin/battles/blocks/{user}.
+func (d Deps) blockStudent(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := userPathID(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			Reason string `json:"reason"`
+		}
+		if !httpx.DecodeJSON(w, r, &req) {
+			return
+		}
+		if err := svc.Block(r.Context(), id, req.Reason); err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		d.Log.Info("battle block set", "by", auth.UserFrom(r.Context()).ID, "user_id", id)
+		httpx.WriteJSON(w, http.StatusOK, map[string]bool{"blocked": true})
+	}
+}
+
+// unblockStudent is DELETE /api/admin/battles/blocks/{user}.
+func (d Deps) unblockStudent(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := userPathID(w, r)
+		if !ok {
+			return
+		}
+		if err := svc.Unblock(r.Context(), id); err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		d.Log.Info("battle block removed", "by", auth.UserFrom(r.Context()).ID, "user_id", id)
+		httpx.WriteJSON(w, http.StatusOK, map[string]bool{"blocked": false})
+	}
+}
+
+// resetBattleName is POST /api/admin/battles/names/{user}/reset.
+func (d Deps) resetBattleName(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := userPathID(w, r)
+		if !ok {
+			return
+		}
+		name, err := svc.ResetName(r.Context(), id)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		d.Log.Info("battle name reset", "by", auth.UserFrom(r.Context()).ID, "user_id", id)
+		httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": name})
+	}
 }

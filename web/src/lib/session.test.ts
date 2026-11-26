@@ -12,6 +12,7 @@ const student: User = {
   theme: 'hc-dark',
   editor_colours: 'night',
   theme_custom: null,
+  leaderboards_hidden: false,
   keep_mode: 'nobody',
   remembered: false,
   verdicts: 'signal',

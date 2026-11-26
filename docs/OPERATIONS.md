@@ -784,6 +784,19 @@ FROM files f JOIN blobs b ON b.sha = f.sha WHERE f.sha NOT IN (SELECT sha FROM n
 
 The result counts only test files that the working copies no longer use and that exist today; the program files are a few kilobytes each (at most five per version, 64 KB each). If `extra_mb` is above 200, set `GCKeepRevisions` to 2 and rebuild. Measure it: a number is not a reason, the query is. The same total is `du -sh` of `PODIUM_TESTS_DIR` before and after the first collection that runs on the new build.
 
+## Battles
+
+Battles are off after an upgrade. An owner turns them on with `PUT /api/admin/battles/settings` (`{"on":true}`); no restart is needed. The settings live in the `settings` table:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `battles_on` | off | While off, every student battle route answers 404 and the site looks as if battles do not exist. Admin routes still work |
+| `battles_players_max` | 15 | Most players in a room, 2 to 15 (a stored value outside that is read as 15) |
+| `battles_during_contest` | on | Whether a room can be created while a contest is running |
+| `battles_leaderboard_shown` | off | Whether students can open the battle leaderboard (its admin route comes with the leaderboard) |
+
+Each change writes a site audit row. Admins and owners can block a student from battles (`PUT /api/admin/battles/blocks/{user}`), which takes them out of waiting rooms and stops them creating or joining rooms until unblocked, and reset a battle name to its default (`POST /api/admin/battles/names/{user}/reset`). Routes and shapes are in `docs/API.md`. The list of blocked name words is in `server/internal/battles/blocked_words.go` and ships empty; adding words needs a new build.
+
 ## Site settings
 
 The organisation details the sign-in page, the footer and the privacy page show: name, site contact email, phone and privacy contact. The footer reads "Problems with the site? Email ..." and sign-in "Cannot sign in? Email ..."; each contest can show its own contact on its page (contest setup above). An owner enters them on the Organisation tab of the Dashboard (`PUT /api/admin/site-settings`); they are stored in the database's `settings` table, not in an environment variable, and every change writes a `settings_changed` row to the site audit. Until they are entered the pages show nothing for them: the footer and the sign-in page fall back to `PODIUM_OWNER_EMAIL` as the contact address. Enter a role address (for example `podium@college.edu`) as the contact email so the owner's own address stops appearing on the sign-in page. That address is how people reach whoever runs the site: v1.2 has no contact form (V3-4).
