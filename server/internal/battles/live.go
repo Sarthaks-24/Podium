@@ -135,7 +135,7 @@ func (s *Service) publishRoom(id int64) {
 		}
 	}
 	rows.Close()
-	if len(ids) == 0 {
+	if rows.Err() != nil || len(ids) == 0 {
 		return
 	}
 	table, err := s.table(ctx, r)

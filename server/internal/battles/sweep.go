@@ -123,6 +123,9 @@ func (s *Service) openRooms(ctx context.Context) []int64 {
 			ids = append(ids, id)
 		}
 	}
+	if rows.Err() != nil {
+		return nil
+	}
 	return ids
 }
 
