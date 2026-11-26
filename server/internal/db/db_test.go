@@ -134,7 +134,7 @@ func TestSchemaTables(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"ai_prompt_versions", "announcements", "battle_blocks", "battle_drafts", "battle_names", "battle_players", "battle_problems", "battle_rating_adjustments", "battle_rating_changes", "battle_ratings", "battle_rooms", "battle_submissions", "blobs", "clarifications", "contest_audit", "contest_extensions", "contest_invites", "contest_organisers",
+	want := []string{"ai_prompt_versions", "announcements", "battle_blocks", "battle_drafts", "battle_names", "battle_players", "battle_problems", "battle_rating_adjustments", "battle_rating_changes", "battle_ratings", "battle_rooms", "battle_submissions", "blobs", "clarifications", "contest_audit", "contest_extensions", "contest_invites", "contest_organisers", "contest_points_adjustments", "contest_points_awards", "contest_points_finals",
 		"contest_problems", "contest_starts", "contests", "drafts", "generations", "input_generations",
 		"integrity_cases", "integrity_events", "integrity_runs", "integrity_signals", "job_results", "jobs",
 		"problem_revisions", "problems", "refused_signins", "revision_tests", "schema_migrations", "sessions", "settings", "site_audit",
