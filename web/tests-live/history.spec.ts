@@ -36,8 +36,9 @@ test('a statement edited mid-contest reaches the student with its diff', async (
   await admin.goto('/admin/contests');
   await admin.getByRole('button', { name: 'New contest' }).click();
   await admin.getByLabel('Title').fill(title);
-  await admin.getByLabel('Starts').fill(localInput(Date.now() - 2 * 60_000));
-  await admin.getByLabel('Ends').fill(localInput(Date.now() + 60 * 60_000));
+  await admin.getByLabel('Starts', { exact: true }).fill(localInput(Date.now() - 2 * 60_000));
+  await admin.getByLabel('Length in minutes', { exact: true }).fill('62');
+  await admin.getByLabel('Ungraded: practice, no points.').check();
   await admin.getByRole('button', { name: 'Create contest' }).click();
   await expect(admin.getByRole('heading', { level: 1, name: title })).toBeVisible();
   const contestPath = new URL(admin.url()).pathname;

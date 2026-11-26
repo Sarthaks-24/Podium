@@ -51,8 +51,9 @@ test('an organiser runs a contest that a student takes', async ({ browser }) => 
   await admin.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Contests', exact: true }).click();
   await admin.getByRole('button', { name: 'New contest' }).click();
   await admin.getByLabel('Title').fill(title);
-  await admin.getByLabel('Starts').fill(localInput(Date.now() - 2 * 60_000));
-  await admin.getByLabel('Ends').fill(localInput(Date.now() + 2 * 3_600_000));
+  await admin.getByLabel('Starts', { exact: true }).fill(localInput(Date.now() - 2 * 60_000));
+  await admin.getByLabel('Length in minutes', { exact: true }).fill('122');
+  await admin.getByLabel('Ungraded: practice, no points.').check();
   await admin.getByRole('button', { name: 'Create contest' }).click();
   await expect(admin.getByRole('heading', { level: 1, name: title })).toBeVisible();
   const contestPath = new URL(admin.url()).pathname;

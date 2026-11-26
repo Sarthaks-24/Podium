@@ -37,7 +37,7 @@ test('an organiser tries a problem as a student', async ({ page }) => {
   await page.getByLabel('Role').selectOption('admin');
   await page.getByRole('button', { name: 'Sign in for testing' }).click();
 
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Problem bank', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Problems', exact: true }).click();
   await page.getByRole('row', { name: /A plus B/ }).getByRole('link', { name: 'A plus B', exact: true }).click();
   await page.getByRole('link', { name: 'Try as a student' }).click();
 
