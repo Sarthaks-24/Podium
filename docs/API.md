@@ -532,6 +532,38 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 - Settings changes, blocks, unblocks and name resets each write a site audit row (`battles_settings_changed`, `battle_blocked`, `battle_unblocked`, `battle_name_reset`). Block reasons are kept with the block, not in the audit.
 - Names in rooms and boards: admins and owners see the real name with the battle name beside it; students and organisers see the battle name only (`battles.Present`).
 
+### Battles: rooms (v2.2.0, stage E)
+
+A room is one battle from its waiting time to its end. A host makes it, others join with its 4-character code (letters and digits without I, L, O, 0 and 1), the host starts it, and it ends by the timer, when everyone is finished, or when the host or an admin ends it. The room's `id` is in every answer: once a room has ended its code is free again and only the id names it. Times are Unix milliseconds. Judging, scoring and ratings are not built yet: Submit and Run come in the next stage.
+
+| Route | Who | Request | Answer |
+|---|---|---|---|
+| `POST /api/battles/rooms` | student | `{"topics":["arrays"],"difficulty":"mixed","problems":3,"minutes":30,"rated":true}` | 201 `Room`. `difficulty` is `easy`, `medium`, `hard` or `mixed` (default). `rated` defaults to true |
+| `GET /api/battles/rooms/{code}` | student | | 200 `Room` |
+| `PUT /api/battles/rooms/{code}` | host | same body as Create | 200 `Room`; only while the room waits |
+| `POST /api/battles/rooms/{code}/join` | student | | 200 `Room`. Also puts back a player who left |
+| `POST /api/battles/rooms/{code}/leave` | player | | 200 `Room` |
+| `POST /api/battles/rooms/{code}/start` | host | | 200 `Room`, now running |
+| `POST /api/battles/rooms/{code}/end` | host | | 200 `Room`, `ended` (or `closed` when it never started) |
+| `POST /api/battles/rooms/{code}/give-up` | player of a running room | | 200 `Room` |
+| `POST /api/admin/battles/{id}/end` | admin, owner | | 200 `Room`, ended by `admin`. Works whatever the battles switch says |
+
+`Room`: `{"id","code","state","topics","difficulty","problem_count","minutes","rated","created_at","started_at","ends_at","ended_at","ended_by","players_max","players":[{"name","battle_name"?,"host","me","left","gave_up","finished","solved"}],"problems":[{"position","title"}],"you":{"host","player","left","gave_up"},"server_now","note"?}`.
+
+- `state` is `waiting`, `running`, `ended` or `closed`. `started_at`, `ends_at` and `ended_at` are null until they happen. `ended_by` is `timer`, `all_finished`, `host` or `admin`. `rated` is the host's choice; whether the battle counts for ratings is decided at the end (a later stage).
+- `problems` is empty until the room starts, then lists titles only. Tests, statements and sources are never in a room answer.
+- Players are shown through the same rule as everywhere: a student sees the battle name in `name` and no `battle_name`; an admin or owner sees the real name in `name` with `battle_name` beside it. `me` marks the caller. `finished` is true for a player who gave up, or who solved every problem and has not left; a player who left without giving up is not finished.
+- `note` appears when the room differs from what the host asked for: Create lowers `problems` to the number of matching eligible problems ("Only 2 matching problems are available, so the room asks for 2."), and Start says when fewer problems matched by then.
+- Who can read a room: any student can read a waiting room by its code (to see it before joining); a running room is read only by its players. Staff get 404 on the student routes that change something (they are not students); a staff GET of a running room works. An ended or closed room has no code: `GET .../rooms/{code}` is 404 for it.
+- Create rules: topics must be on the fixed list and each needs at least one eligible problem; `problems` is 1 to 5; `minutes` is 10 to 90; at least one eligible problem must match the topics and difficulty. A student has at most one open room as host, and cannot be in two rooms at once (a host who left still hosts).
+- Start picks problems that match the topics and difficulty, putting ones a player solved in an earlier battle last, and pins each problem's current validated revision. Players who left while the room waited are dropped. A second Start is 409.
+- Give up is final. A player who gave up can still leave and rejoin and still watches.
+- Join is one transaction: the room must be waiting, under `players_max` (the settings route) and the student not blocked. A player who left may rejoin until the end, including a running room.
+- Limits: 10 rooms created per hour per student (counted from stored rows), 30 joins per hour per student (in memory, reset by a restart): 429 `rate_limited`.
+- The battle sweep runs every 10 seconds on the server: it ends running rooms at `ends_at` (`timer`), ends rooms where every player is finished (`all_finished`), and closes rooms that waited 30 minutes.
+- Refusals: 400 `bad_request` (the message says which field); 403 `battle_blocked` "You can't play battles right now. Ask an admin."; 403 `not_host`; 404 `not_found`; 409 `contest_running` "Battles can't start while a contest is running. Try again after it ends." (when `battles_during_contest` is off and a contest is in progress); 409 `has_open_room`, `in_other_room`, `room_full`, `not_waiting`, `not_running`, `not_open`, `not_player`, `no_players`, `no_problems`, `gave_up`; 429 `rate_limited`; 503 `code_busy` "Try again." after 10 codes were taken. A contest is in progress when it is published, not archived, started, and not yet over for everyone.
+- Every student room route answers 404 while `battles_on` is off.
+
 ## AI wizard (organiser)
 
 The wizard drafts a problem from a brief or from pasted text, with Anthropic, OpenAI, Google Gemini, OpenRouter or Groq. The routes are mounted when the server has the wizard's state (always in a normal build). Every answer carries `server_now`. A provider key is pasted per session and held in the server's memory only, for 2 hours, tied to the session and the provider: never stored, logged, sent to the judge or shown back. A session may hold one key per provider. Signing out, signing in again in the same browser, or a restart forgets them. Bodies of the key route are never logged.

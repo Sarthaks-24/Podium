@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/battles"
@@ -29,9 +31,37 @@ func (p contestPins) PinnedInOpenContest(ctx context.Context, problemID int64) (
 	return p.c.PinnedInOpenContest(ctx, problemID, 0)
 }
 
+// contestGate adapts the contests clock and tables to battles.ContestGate.
+// A contest is in progress when it is published, not archived, started, and
+// its contest_final.final_at is still ahead: the test the judge claim code
+// uses.
+type contestGate struct {
+	db  *sql.DB
+	now func() time.Time
+}
+
+func (g contestGate) ContestInProgress(ctx context.Context) (bool, error) {
+	ms := g.now().UnixMilli()
+	var live bool
+	err := g.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM contests c JOIN contest_final f ON f.contest_id = c.id
+		WHERE c.published = 1 AND c.archived = 0 AND c.starts_at <= ? AND f.final_at > ?)`, ms, ms).Scan(&live)
+	return live, err
+}
+
+// NewBattleService builds the battles service from the database and the
+// contests service. wire.go uses it for the battle sweep, so the sweep and
+// the routes see the same seams.
+func NewBattleService(db *sql.DB, c *contests.Service) *battles.Service {
+	now := time.Now
+	if c != nil {
+		now = c.Clock
+	}
+	return &battles.Service{DB: db, Pins: contestPins{c}, Contests: contestGate{db, now}, Now: now}
+}
+
 // battleService builds the battles service.
 func (d Deps) battleService() *battles.Service {
-	return &battles.Service{DB: d.DB, Pins: contestPins{d.Contests}, Now: d.now}
+	return NewBattleService(d.DB, d.Contests)
 }
 
 // battleRoutes mounts the battle routes of stage C. The student routes
@@ -59,6 +89,7 @@ func (d Deps) battleRoutes(mux *http.ServeMux, svc *battles.Service, organiser f
 	mux.HandleFunc("PUT /api/admin/problems/{id}/battle", organiser(d.setProblemBattle))
 	mux.HandleFunc("GET /api/battles/me/name", student(d.battleName(svc)))
 	mux.HandleFunc("PUT /api/battles/me/name", student(d.setBattleName(svc)))
+	d.roomRoutes(mux, svc, student)
 	// The admin routes work whatever the switch says, so an owner can turn
 	// battles on and staff can manage people while they are off.
 	admin := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Admin, h) }
@@ -68,6 +99,7 @@ func (d Deps) battleRoutes(mux *http.ServeMux, svc *battles.Service, organiser f
 	mux.HandleFunc("PUT /api/admin/battles/blocks/{user}", admin(d.blockStudent(svc)))
 	mux.HandleFunc("DELETE /api/admin/battles/blocks/{user}", admin(d.unblockStudent(svc)))
 	mux.HandleFunc("POST /api/admin/battles/names/{user}/reset", admin(d.resetBattleName(svc)))
+	mux.HandleFunc("POST /api/admin/battles/{id}/end", admin(d.adminEndBattle(svc)))
 }
 
 // battleTopics lists the fixed topic list.
@@ -153,7 +185,10 @@ func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 // battleError writes a name rule error as its status and message.
 func (d Deps) battleError(w http.ResponseWriter, r *http.Request, err error) {
+	var refusal *battles.RoomError
 	switch {
+	case errors.As(err, &refusal):
+		httpx.WriteError(w, refusal.Status, refusal.Code, refusal.Message)
 	case errors.Is(err, battles.ErrNameTaken):
 		httpx.WriteError(w, http.StatusConflict, "name_taken", err.Error())
 	case errors.Is(err, battles.ErrNameInvalid), errors.Is(err, battles.ErrNameNotAllowed), errors.Is(err, battles.ErrPlayersMax):
@@ -290,5 +325,94 @@ func (d Deps) resetBattleName(svc *battles.Service) http.HandlerFunc {
 		}
 		d.Log.Info("battle name reset", "by", auth.UserFrom(r.Context()).ID, "user_id", id)
 		httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": name})
+	}
+}
+
+// roomRoutes mounts the room routes (stage E). Every one is a student
+// route, so each answers 404 while battles are off.
+func (d Deps) roomRoutes(mux *http.ServeMux, svc *battles.Service, student func(http.HandlerFunc) http.HandlerFunc) {
+	mux.HandleFunc("POST /api/battles/rooms", student(d.createRoom(svc)))
+	mux.HandleFunc("GET /api/battles/rooms/{code}", student(d.limitReads(d.roomAction(svc.Get))))
+	mux.HandleFunc("PUT /api/battles/rooms/{code}", student(d.updateRoom(svc)))
+	mux.HandleFunc("POST /api/battles/rooms/{code}/join", student(d.roomAction(svc.Join)))
+	mux.HandleFunc("POST /api/battles/rooms/{code}/leave", student(d.roomAction(svc.Leave)))
+	mux.HandleFunc("POST /api/battles/rooms/{code}/start", student(d.roomAction(svc.Start)))
+	mux.HandleFunc("POST /api/battles/rooms/{code}/end", student(d.roomAction(svc.HostEnd)))
+	mux.HandleFunc("POST /api/battles/rooms/{code}/give-up", student(d.roomAction(svc.GiveUp)))
+}
+
+// roomAction runs one room call on the code in the path for the signed-in
+// student. GET shares it: Get takes a viewer where the others take an id.
+func (d Deps) roomAction(call any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := auth.UserFrom(r.Context())
+		code := r.PathValue("code")
+		var room *battles.Room
+		var err error
+		switch f := call.(type) {
+		case func(context.Context, string, battles.Viewer) (*battles.Room, error):
+			room, err = f(r.Context(), code, battles.Viewer{ID: u.ID, Role: u.Role})
+		case func(context.Context, string, int64) (*battles.Room, error):
+			room, err = f(r.Context(), code, u.ID)
+		}
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, room)
+	}
+}
+
+// createRoom is POST /api/battles/rooms.
+func (d Deps) createRoom(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in battles.RoomInput
+		if !httpx.DecodeJSON(w, r, &in) {
+			return
+		}
+		u := auth.UserFrom(r.Context())
+		room, err := svc.Create(r.Context(), u.ID, in)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		d.Log.Info("battle room created", "user_id", u.ID, "room_id", room.ID)
+		httpx.WriteJSON(w, http.StatusCreated, room)
+	}
+}
+
+// updateRoom is PUT /api/battles/rooms/{code}.
+func (d Deps) updateRoom(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in battles.RoomInput
+		if !httpx.DecodeJSON(w, r, &in) {
+			return
+		}
+		room, err := svc.Update(r.Context(), r.PathValue("code"), auth.UserFrom(r.Context()).ID, in)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, room)
+	}
+}
+
+// adminEndBattle is POST /api/admin/battles/{id}/end. It works whatever the
+// battles switch says, so staff can stop a room after it is turned off.
+func (d Deps) adminEndBattle(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			httpx.WriteError(w, http.StatusNotFound, "not_found", battles.ErrNoRoom.Message)
+			return
+		}
+		u := auth.UserFrom(r.Context())
+		room, err := svc.AdminEnd(r.Context(), id, battles.Viewer{ID: u.ID, Role: u.Role})
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		d.Log.Info("battle ended by staff", "by", u.ID, "room_id", id)
+		httpx.WriteJSON(w, http.StatusOK, room)
 	}
 }

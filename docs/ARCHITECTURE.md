@@ -874,6 +874,23 @@ Battles and contest points are separate from contest data, and a test enforces i
 | A second test proves the output does not change | With battle rows and battle jobs in the database, the contest boards (full and frozen), the CSV export, the integrity counts and latest check, and the retention job give byte-identical output. The seed is a `.sql` file so no Go test names a battle table. |
 | Battle jobs are ordinary jobs with a handler | A battle Submit or Run is a `submit` or `run` job so the existing judge runs it unchanged. `jobs.handler` names the battle code that finishes it. The claim query is unchanged; the migration test checks its query plan before and after 0018. |
 
+### Battle rooms (stage E)
+
+A room moves through four states, and each step has one writer.
+
+| From | To | Who writes it | How |
+|---|---|---|---|
+| (none) | `waiting` | host, Create | one transaction: checks blocked, one open room, makes the code, adds the host as a player |
+| `waiting` | `running` | host, Start | conditional `UPDATE ... WHERE state = 'waiting'`; picks problems, pins revisions, sets `started_at` and `ends_at` in the same transaction |
+| `running` | `ended` | host End, admin End, battle sweep | conditional on the state, so the first writer wins; `ended_by` is `host`, `admin`, `timer` or `all_finished` |
+| `waiting` | `closed` | host End, admin End, battle sweep after 30 minutes | frees the code |
+
+- Open rooms (`waiting`, `running`) hold the code and the host's seat through two partial unique indexes, so a code is unique among open rooms and reused after the end.
+- Join, Leave, Give up and the player limit are checked inside the write transaction. The database opens transactions with `BEGIN IMMEDIATE`, so parallel joins at the limit cannot both pass.
+- The clock is the server's only. `ends_at` is stored, so a restart changes nothing: the next sweep reads the same row.
+- "Finished" is one rule (gave up, or solved every problem and has not left), written in Go for the room view and in SQL for the sweep. Finalising and rating are a separate step the sweep calls after the end; it does nothing until stage G.
+- `battles` never imports `contests`. It asks "is a contest in progress?" through a one-method interface that `httpapi` adapts with the same test the judge claim code uses.
+
 ## The v1.2 choices
 
 v1.2 refactored v1.1 in place and deleted what a first contest at one college does not need. Each row is a choice that is hard to reverse, with its reason; the ids point to the owner's decision records, which are not in this repository.

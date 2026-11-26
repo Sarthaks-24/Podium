@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sarthaks-24/podium/internal/ai"
 	"github.com/Sarthaks-24/podium/internal/auth"
+	"github.com/Sarthaks-24/podium/internal/battles"
 	"github.com/Sarthaks-24/podium/internal/config"
 	"github.com/Sarthaks-24/podium/internal/contests"
 	"github.com/Sarthaks-24/podium/internal/events"
@@ -35,6 +36,7 @@ type services struct {
 	hub         *events.Hub
 	submissions *submissions.Service
 	contests    *contests.Service
+	battles     *battles.Service
 	integrity   *integrity.Service
 	aiKeys      *ai.Keys
 	retention   *retention.Job
@@ -86,6 +88,7 @@ func newServices(ctx context.Context, cfg config.Server, database *sql.DB, log *
 	}
 	s.problems = &problems.Service{DB: database, Blobs: s.blobs, Jobs: s.jobs}
 	s.contests = &contests.Service{DB: database, Problems: s.problems, Hub: s.hub, Wake: s.jobs.Wake, StandingsEncodeOnce: cfg.StandingsEncodeOnce}
+	s.battles = httpapi.NewBattleService(database, s.contests)
 	s.submissions = submissions.New(database, s.jobs, s.problems, s.hub, cfg.SessionSecret, s.contests.ViewFor)
 	inputEvents := &problems.InputGenerationEvents{Problems: s.problems, Hub: s.hub}
 	s.jobs.Notify(s.submissions.OnJobChange, s.contests.OnJobChange, inputEvents.OnJobChange)
@@ -118,6 +121,8 @@ func (s *services) tasks() []schedule.Task {
 	return []schedule.Task{
 		// Jobs whose judge went quiet go back to the queue.
 		{Name: "job sweep", Every: 10 * time.Second, Delay: 10 * time.Second, Run: s.sweepJobs},
+		// Rooms: timer ends, all-finished ends, waiting rooms left too long.
+		{Name: "battle sweep", Every: 10 * time.Second, Delay: 10 * time.Second, Run: s.sweepBattles},
 		{Name: "session sweep", Every: time.Hour, Run: s.sweepSessions},
 		// A key whose session never comes back does not stay in memory
 		// past its two hours by more than this.
@@ -135,6 +140,12 @@ func (s *services) sweepJobs(ctx context.Context) {
 		s.log.Warn("job sweep failed", "err", err)
 	case requeued > 0 || failed > 0:
 		s.log.Warn("judge leases expired", "requeued", requeued, "failed", failed)
+	}
+}
+
+func (s *services) sweepBattles(ctx context.Context) {
+	if err := s.battles.Sweep(ctx); err != nil && ctx.Err() == nil {
+		s.log.Warn("battle sweep failed", "err", err)
 	}
 }
 

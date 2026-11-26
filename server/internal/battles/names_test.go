@@ -95,7 +95,11 @@ func TestLazyDefaultNames(t *testing.T) {
 	r.user(t, 2, "b@college.edu", "Asha Menon", "student")
 	r.user(t, 3, "c@college.edu", "Asha Nair", "student")
 	r.user(t, 4, "d@college.edu", "Jo Kim", "student")
-	for id, want := range map[int64]string{1: "Asha", 2: "Asha2", 3: "Asha3", 4: "Player"} {
+	for _, c := range []struct {
+		id   int64
+		want string
+	}{{1, "Asha"}, {2, "Asha2"}, {3, "Asha3"}, {4, "Player"}} {
+		id, want := c.id, c.want
 		got, err := r.svc.Name(ctx, id)
 		if err != nil || got != want {
 			t.Errorf("Name(%d) = %q, %v; want %q", id, got, err, want)

@@ -15,8 +15,21 @@ type Service struct {
 	DB *sql.DB
 	// Pins answers the contest question for the eligibility rule.
 	Pins PinChecker
+	// Contests answers whether a contest is in progress. Nil means none is.
+	Contests ContestGate
 	// Now is the clock; tests replace it.
 	Now func() time.Time
+	// Codes makes room codes. Nil uses random ones; tests replace it.
+	Codes func() string
+
+	joins joinLimiter
+}
+
+// ContestGate is the one question rooms ask the contests package: is a
+// contest in progress (published, not archived, started, and not yet over
+// for everyone)? httpapi adapts it, so battles never imports contests.
+type ContestGate interface {
+	ContestInProgress(ctx context.Context) (bool, error)
 }
 
 func (s *Service) now() time.Time {
