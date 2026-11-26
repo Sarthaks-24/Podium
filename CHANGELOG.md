@@ -9,6 +9,7 @@ Releases are numbered from `v2.0.0`. The builds before it were never released; t
 v2.2.0 adds battles and contest points. It is being built; this entry grows with each stage.
 
 - Fixed: a student's browser kept contest code under the contest's slug, so a new contest that reused an old slug could open problem A with the code typed in the old contest. The browser copy is now kept under the contest's id. Copies kept under the old key are no longer read and go at the next sign-out.
+- Migration `0018_v220_battles` adds the battle tables and four columns (`problems.battle_allowed`, `problems.battle_topics`, `jobs.handler`, `users.leaderboards_hidden`). It changes no existing row. The previous release refuses a database that records 0018, so a rollback restores the backup taken before the upgrade and loses everything written since. A new test fails the build if contest code names a battle table.
 
 ## v2.1.1 Billota (unreleased)
 

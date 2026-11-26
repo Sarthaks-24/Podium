@@ -924,6 +924,12 @@ Configuration files are never overwritten: add a new variable with `sudoedit` be
 
 - **Rollback.** The previous server refuses a database that records 0017, so rolling back means restoring the backup taken just before the upgrade. Anything written after the upgrade is lost.
 
+### Migration 0018 (v2.2.0): battles
+
+`0018_v220_battles.sql` adds `problems.battle_allowed` and `problems.battle_topics`, a nullable `jobs.handler`, `users.leaderboards_hidden`, and the `battle_*` tables (rooms, players, problems, submissions, drafts, names, ratings, rating changes, rating adjustments, blocks). It is additive: no table is rebuilt and no existing row changes. Every existing job has a null handler, every problem is not allowed in battles, and no user is hidden from leaderboards. Backups include it.
+
+- **Rollback.** The previous server refuses a database that records 0018, so rolling back means restoring the backup taken just before the upgrade. Anything written after the upgrade is lost.
+
 ### Judge protocol 4 (v2.1.0): held claims
 
 The judge now asks the server to hold an empty claim for up to 20 seconds, so a job starts the moment it is queued instead of up to 3 seconds later. This raises the judge protocol from 3 to 4.

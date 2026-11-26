@@ -863,6 +863,17 @@ Every problem change writes a contest audit entry with the rows before and after
 
 The people list loads every row, because search and the Role filter need all of them, and shows 50 per page; search and the filter return to page 1. The organiser select is filled by `GET .../organisers/candidates`: enabled organisers, admins and owners not yet on the contest, with name and email. Showing all staff names and emails to a contest's organisers is accepted. Add organiser still sends the email to the existing route.
 
+## The v2.2.0 choices
+
+Battles and contest points are separate from contest data, and a test enforces it.
+
+| Choice | Why |
+|---|---|
+| Battle data lives in its own tables, written only by `server/internal/battles` | Migration 0018 adds `battle_rooms`, `battle_players`, `battle_problems`, `battle_submissions`, `battle_drafts`, `battle_names`, `battle_ratings`, `battle_rating_changes`, `battle_rating_adjustments` and `battle_blocks`. Contest boards, exports, integrity checks and retention never read them, so a battle cannot change a contest result or slow an exam. The only changes to existing tables are columns with safe defaults: `problems.battle_allowed`, `problems.battle_topics`, `jobs.handler` (null for every existing job) and `users.leaderboards_hidden`. |
+| A source scan fails the build when the rule is broken | `server/internal/separation` walks every `.go` file under `server/`, comments and tests included. A file outside `internal/battles`, the migrations, the separation package, `cmd/podium-server/wire.go` and `internal/httpapi/routes_battles.go` fails it if it names a battle table or imports `internal/battles`. The same rule guards the contest points tables (`contest_points_awards`, `contest_points_adjustments`, `contest_points_finals`) and `internal/points`. Two test files that must list table names (the 0018 migration test and the schema table list) are exempt by exact path. |
+| A second test proves the output does not change | With battle rows and battle jobs in the database, the contest boards (full and frozen), the CSV export, the integrity counts and latest check, and the retention job give byte-identical output. The seed is a `.sql` file so no Go test names a battle table. |
+| Battle jobs are ordinary jobs with a handler | A battle Submit or Run is a `submit` or `run` job so the existing judge runs it unchanged. `jobs.handler` names the battle code that finishes it. The claim query is unchanged; the migration test checks its query plan before and after 0018. |
+
 ## The v1.2 choices
 
 v1.2 refactored v1.1 in place and deleted what a first contest at one college does not need. Each row is a choice that is hard to reverse, with its reason; the ids point to the owner's decision records, which are not in this repository.

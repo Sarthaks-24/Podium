@@ -25,7 +25,7 @@ func TestLockedCodeMigrationDefaultsToShown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	applied, err := Migrate(ctx, d)
+	applied, err := MigrateTo(ctx, d, "0017_v211_locked_code")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestLockedCodeMigrationDefaultsToShown(t *testing.T) {
 	if _, err := d.ExecContext(ctx, "UPDATE contests SET locked_code = 'x' WHERE slug = 'week-1'"); err == nil {
 		t.Error("locked_code = x was accepted")
 	}
-	again, err := Migrate(ctx, d)
+	again, err := MigrateTo(ctx, d, "0017_v211_locked_code")
 	if err != nil || len(again) != 0 {
 		t.Errorf("second Migrate applied %v (%v)", again, err)
 	}
