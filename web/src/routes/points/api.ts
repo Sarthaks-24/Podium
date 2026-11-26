@@ -37,6 +37,8 @@ export interface PointsRow {
   name: string;
   points: number;
   contests: number;
+  /** True on the viewer's own row. */
+  me?: boolean;
 }
 
 export interface PointsBoard {

@@ -21,6 +21,7 @@ export interface Row {
   name: string;
   points: number;
   contests: number;
+  me?: boolean;
 }
 
 export interface PointsOptions {
@@ -49,7 +50,7 @@ export const FULL: PointsOptions = {
     rows: [
       { place: 1, name: 'Riya Shah', points: 212, contests: 3 },
       { place: 2, name: 'Kabir Rao', points: 140, contests: 2 },
-      { place: 3, name: 'Student 2', points: 116, contests: 2 },
+      { place: 3, name: 'Student 2', points: 116, contests: 2, me: true },
     ],
     me: { place: 3, points: 116, contests: 2 },
   },

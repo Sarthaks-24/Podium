@@ -41,7 +41,7 @@
   const number = (n: number) => n.toLocaleString('en-GB');
   const lines = $derived(me ? history(me) : []);
   const hiddenSelf = $derived(board !== null && board.me.place === 0 && (board.me.contests > 0 || board.me.points > 0));
-  const isMine = (r: { place: number; points: number; contests: number }) => board !== null && board.me.place > 0 && r.place === board.me.place && r.points === board.me.points && r.contests === board.me.contests;
+  const isMine = (r: { me?: boolean }) => r.me === true;
 
   onMount(() => {
     setTitle(routeTitle('points'));

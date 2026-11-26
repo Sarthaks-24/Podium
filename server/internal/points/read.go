@@ -91,6 +91,8 @@ type Standing struct {
 	Name     string `json:"name"`
 	Points   int    `json:"points"`
 	Contests int    `json:"contests"`
+	// Me marks the viewer's own row, so ties never highlight someone else.
+	Me bool `json:"me,omitempty"`
 }
 
 // MyStanding is the viewer's own line. Place is 0 when the viewer is hidden
@@ -182,7 +184,10 @@ func (s *Service) Leaderboard(ctx context.Context, viewer int64) (*LeaderboardVi
 			shown = append(shown, p)
 		}
 	}
-	rows := ranked(shown)
+	rows := ranked(shown) // sorts shown in place, so rows[i] is shown[i]
+	for i := range rows {
+		rows[i].Me = shown[i].id == viewer
+	}
 	out := &LeaderboardView{Rows: rows}
 	if mine != nil {
 		me := &MyStanding{Points: mine.total, Contests: mine.contests}
