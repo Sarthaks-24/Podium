@@ -168,7 +168,7 @@
     justify-content: space-between;
     gap: var(--space-2) var(--space-4);
     padding: var(--space-3) 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: var(--rule) solid var(--line);
   }
 
   .what {
