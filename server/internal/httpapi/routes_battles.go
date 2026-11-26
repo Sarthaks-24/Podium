@@ -354,6 +354,7 @@ func (d Deps) roomRoutes(mux *http.ServeMux, svc *battles.Service, student func(
 	mux.HandleFunc("POST /api/battles/rooms/{code}/end", student(d.roomAction(svc.HostEnd)))
 	mux.HandleFunc("POST /api/battles/rooms/{code}/give-up", student(d.roomAction(svc.GiveUp)))
 	// Stage F: judging.
+	mux.HandleFunc("GET /api/battles/rooms/{code}/problems/{position}", student(d.limitReads(d.battleWorkspace(svc))))
 	mux.HandleFunc("POST /api/battles/rooms/{code}/problems/{position}/submit", student(d.playCode(svc, "submit")))
 	mux.HandleFunc("POST /api/battles/rooms/{code}/problems/{position}/run", student(d.playCode(svc, "run")))
 	mux.HandleFunc("PUT /api/battles/rooms/{code}/problems/{position}/draft", student(d.playCode(svc, "draft")))
@@ -397,6 +398,24 @@ func (d Deps) playCode(svc *battles.Service, what string) http.HandlerFunc {
 			return
 		}
 		httpx.WriteJSON(w, http.StatusCreated, view)
+	}
+}
+
+// battleWorkspace is GET .../problems/{position}: the problem the editor
+// loads, for a player of the running room.
+func (d Deps) battleWorkspace(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		position, err := strconv.Atoi(r.PathValue("position"))
+		if err != nil || position < 1 {
+			httpx.WriteError(w, http.StatusNotFound, "not_found", "There is no such problem in this battle.")
+			return
+		}
+		view, err := svc.Workspace(r.Context(), r.PathValue("code"), position, auth.UserFrom(r.Context()).ID)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, view)
 	}
 }
 

@@ -82,7 +82,7 @@
             <span class="when"><MonoDigits text={formatWhen(s.created_at)} /></span>
             <span class="lang">{languageLabel(s.language)}</span>
             <span class="outcome"><Badge tone={h.tone} text={h.text} /></span>
-            <span class="score">{#if s.state === 'done'}<MonoDigits parts={scoreParts(s.score, s.max_score)} />{/if}</span>
+            <span class="score">{#if s.state === 'done' && !s.battle}<MonoDigits parts={scoreParts(s.score, s.max_score)} />{/if}</span>
           </button>
           <div id="submission-{s.id}" class="body" hidden={open[s.id] !== true}>
             {#if open[s.id]}

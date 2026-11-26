@@ -24,6 +24,8 @@ import {
   runAnnouncement,
   runCompileFailed,
   workspacePaths,
+  PRACTICE_WIRE,
+  type JudgeWire,
   type Language,
   type Run,
   type Submission,
@@ -58,6 +60,8 @@ export interface JudgingOptions {
   submitted: () => void;
   /** Shows the result where a tab hides it (under 1024 px). */
   reveal: () => Promise<void>;
+  /** How the server's answers are read; practice and contest answers when absent. */
+  wire?: JudgeWire;
 }
 
 export class Judging {
@@ -100,8 +104,12 @@ export class Judging {
   /** The open submission failed on an example, so Run shows the student's output. */
   exampleFailed = $derived(this.current?.state === 'done' ? (firstFailure(this.current)?.sample ?? false) : false);
 
+  private readonly wire: JudgeWire;
+  private watchTimer: ReturnType<typeof setInterval> | undefined;
+
   constructor(private readonly o: JudgingOptions) {
     this.paths = workspacePaths(o.base);
+    this.wire = o.wire ?? PRACTICE_WIRE;
 
     // Announces the watched submission each time its state or verdict changes.
     $effect(() => {
@@ -149,6 +157,24 @@ export class Judging {
   /** Takes the submissions the workspace loaded with. */
   loaded(data: Workspace): void {
     this.state = { ...this.state, submissions: mergeSubmissions([], data.submissions ?? []), serverNow: data.server_now };
+    this.watchWaiting();
+  }
+
+  /**
+   * A wire whose server sends no live events (the battle screen) is asked for
+   * a waiting submission or run every 2 s, until nothing waits.
+   */
+  private watchWaiting(): void {
+    if (!this.wire.watch || this.watchTimer !== undefined) return;
+    if (!this.state.submissions.some(isWaiting) && !(this.state.run && isWaiting(this.state.run))) return;
+    this.watchTimer = setInterval(() => {
+      if (!this.alive || (!this.state.submissions.some(isWaiting) && !(this.state.run && isWaiting(this.state.run)))) {
+        clearInterval(this.watchTimer);
+        this.watchTimer = undefined;
+        return;
+      }
+      void this.pollPending();
+    }, 2000);
   }
 
   /** Keeps the countdown in the Submit button moving; called every second. */
@@ -185,6 +211,8 @@ export class Judging {
 
   stop(): void {
     this.alive = false;
+    clearInterval(this.watchTimer);
+    this.watchTimer = undefined;
     this.stream?.stop();
   }
 
@@ -213,13 +241,14 @@ export class Judging {
       this.pendingSubmit = body;
     }
     try {
-      const s = await this.timed(() => sendJSON<Submission>('POST', this.paths.submit, body, { timeoutMs: ANSWER_WAIT_MS }));
+      const s = this.wire.submission(await this.timed(() => sendJSON<Submission>('POST', this.paths.submit, body, { timeoutMs: ANSWER_WAIT_MS })));
       if (!this.alive) return;
       this.pendingKey = null;
       this.pendingSubmit = null;
       integrity?.resetCounts();
       this.state = { ...this.state, submissions: mergeSubmission(this.state.submissions, s) };
       this.watchId = s.id;
+      this.watchWaiting();
       this.tab = 'submissions';
       // The contest's gap between submits counts down in the button.
       const gap = this.o.minGapS();
@@ -283,10 +312,11 @@ export class Judging {
     this.notice = null;
     this.runBusy = true;
     try {
-      const r = await this.timed(() => sendJSON<Run>('POST', this.paths.run, body, { timeoutMs: ANSWER_WAIT_MS }));
+      const r = this.wire.run(await this.timed(() => sendJSON<Run>('POST', this.paths.run, body, { timeoutMs: ANSWER_WAIT_MS })));
       if (!this.alive) return;
       this.pendingRun = null;
       this.state = { ...this.state, run: r };
+      this.watchWaiting();
       this.tab = body.input === undefined ? 'run' : 'input';
       await this.o.reveal();
     } catch (e) {
@@ -317,7 +347,7 @@ export class Judging {
     try {
       const data = await this.timed(() => getJSON<Workspace>(this.paths.load));
       if (!this.alive) return;
-      this.state = { ...this.state, submissions: mergeSubmissions(this.state.submissions, data.submissions ?? []) };
+      this.state = { ...this.state, submissions: mergeSubmissions(this.state.submissions, (data.submissions ?? []).map((x) => this.wire.submission(x))) };
     } catch {
       // A 401 has signed the page out; anything else waits for the next poll.
     }
@@ -327,7 +357,7 @@ export class Judging {
   private async pollPending(): Promise<void> {
     for (const s of this.state.submissions.filter(isWaiting)) {
       try {
-        const fresh = await this.timed(() => getJSON<Submission>(`/api/submissions/${s.id}`));
+        const fresh = this.wire.submission(await this.timed(() => getJSON<Submission>(this.wire.submissionPath(s.id))));
         if (this.alive) this.state = { ...this.state, submissions: mergeSubmission(this.state.submissions, fresh) };
       } catch (e) {
         if (isSignedOut(e)) return;
@@ -336,7 +366,7 @@ export class Judging {
     const run = this.state.run;
     if (run && isWaiting(run)) {
       try {
-        const fresh = await this.timed(() => getJSON<Run>(`/api/runs/${run.id}`));
+        const fresh = this.wire.run(await this.timed(() => getJSON<Run>(this.wire.runPath(run.id))));
         if (this.alive) this.state = { ...this.state, run: mergeRun(this.state.run, fresh) };
       } catch {
         // As above.

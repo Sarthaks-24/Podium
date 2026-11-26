@@ -92,6 +92,60 @@ export interface Room {
   note?: string;
 }
 
+/** One player's standing on one problem in a `battle_room` event's table (docs/API.md). */
+export interface LiveProblem {
+  position: number;
+  solved: boolean;
+  /** Milliseconds from the start to the solving Submit. */
+  solve_ms?: number;
+  wrong: number;
+  pending: boolean;
+}
+
+/** One player of a `battle_room` event's table. */
+export interface LiveRow {
+  name: string;
+  left: boolean;
+  gave_up: boolean;
+  problems: LiveProblem[];
+}
+
+/** One player of GET /api/battles/battles/{id}. */
+export interface ResultPlayer {
+  name: string;
+  me: boolean;
+  place: number;
+  solved: number;
+  /** Total seconds, penalties included. */
+  seconds: number;
+  wrong: number;
+  penalty_seconds: number;
+  solves: { position: number; seconds: number }[];
+  judge_error: boolean;
+  left: boolean;
+  gave_up: boolean;
+  before?: number;
+  after?: number;
+  change?: number;
+}
+
+export type UnratedReason = 'host_chose' | 'admin_ended' | 'host_ended' | 'too_few_solvers';
+
+/** GET /api/battles/battles/{id}, the results of an ended room. */
+export interface Results {
+  id: number;
+  code: string;
+  minutes: number;
+  problem_count: number;
+  started_at: number;
+  ended_at: number;
+  ended_by: string;
+  finalised: boolean;
+  rated: boolean;
+  unrated_reason?: UnratedReason;
+  players: ResultPlayer[];
+}
+
 /** GET /api/battles/me (stage G, shape assumed from PLAN 3.9 and DESIGN 5.4). */
 export interface BattleMe {
   rating: number;
@@ -196,6 +250,9 @@ export const changeRoom = (code: string, s: RoomSettings) => sendJSON<Room>('PUT
 export const joinRoom = (code: string) => sendJSON<Room>('POST', `${room(code)}/join`);
 export const leaveRoom = (code: string) => sendJSON<Room>('POST', `${room(code)}/leave`);
 export const startRoom = (code: string) => sendJSON<Room>('POST', `${room(code)}/start`);
+export const giveUp = (code: string) => sendJSON<Room>('POST', `${room(code)}/give-up`);
+export const endBattle = (code: string) => sendJSON<Room>('POST', `${room(code)}/end`);
+export const getResults = (id: number) => getJSON<Results>(`/api/battles/battles/${id}`);
 export const getMyBattles = () => getJSON<BattleMe>('/api/battles/me');
 export const getLeaderboard = () => getJSON<BattleLeaderboard>('/api/battles/leaderboard');
 export const setLeaderboardsHidden = (hidden: boolean) => sendJSON<{ hidden: boolean }>('PUT', '/api/me/leaderboards', { hidden });

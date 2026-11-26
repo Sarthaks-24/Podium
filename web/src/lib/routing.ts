@@ -38,6 +38,7 @@ export type RouteName =
   | 'battle-join'
   | 'battle-room'
   | 'battle-play'
+  | 'battle-results'
   | 'points'
   | 'not-found';
 
@@ -99,6 +100,7 @@ export const ROUTES: readonly RouteDef[] = [
   { pattern: '/battles/join/:code', name: 'battle-join', auth: true, title: 'Join a battle', section: 'battles' },
   { pattern: '/battles/room/:code', name: 'battle-room', auth: true, title: 'Waiting room', section: 'battles' },
   { pattern: '/battles/play/:code', name: 'battle-play', auth: true, title: 'Battle', section: 'battles' },
+  { pattern: '/battles/:id/results', name: 'battle-results', auth: true, title: 'Battle results', section: 'battles' },
   // Contest points (v2.2.0, stage J3): for students; the server answers 404 while points are off.
   { pattern: '/points', name: 'points', auth: true, title: 'Contest points', section: 'points' },
   { pattern: '/me', name: 'me', auth: true, title: 'Your profile' },

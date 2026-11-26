@@ -178,6 +178,7 @@ var routeRoles = map[string]string{
 	"POST /api/battles/rooms/{code}/start":                          "student",
 	"POST /api/battles/rooms/{code}/end":                            "student",
 	"POST /api/battles/rooms/{code}/give-up":                        "student",
+	"GET /api/battles/rooms/{code}/problems/{position}":             "student",
 	"POST /api/battles/rooms/{code}/problems/{position}/submit":     "student",
 	"POST /api/battles/rooms/{code}/problems/{position}/run":        "student",
 	"PUT /api/battles/rooms/{code}/problems/{position}/draft":       "student",

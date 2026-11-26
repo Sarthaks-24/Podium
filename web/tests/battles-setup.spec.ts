@@ -275,7 +275,6 @@ test.describe('battles setup flows', () => {
     await expect(other.getByRole('button', { name: 'Leave room' })).toBeVisible();
     await page.getByRole('button', { name: 'Start battle' }).click();
     await expect(page).toHaveURL(/\/battles\/play\/K7Q2$/);
-    await expect(page.getByText('has started')).toBeVisible();
     await expect(other).toHaveURL(/\/battles\/play\/K7Q2$/, { timeout: 10_000 });
     await other.context().close();
   });

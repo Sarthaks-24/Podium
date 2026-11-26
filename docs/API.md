@@ -570,6 +570,7 @@ A player of a running room sends code for one of its problems by position (1 to 
 
 | Route | Who | Request | Answer |
 |---|---|---|---|
+| `GET /api/battles/rooms/{code}/problems/{position}` | player, also one who gave up | | 200 `BattleWorkspace`: the practice workspace's fields (`problem_id`, `title`, `statement_md`, `time_limit_ms`, `memory_limit_mb`, `languages`, `samples`, `starters`, `mode`, `locked_top`, `locked_bottom`, `locked_code`, `draft`, `server_now`) from the pinned revision, with `submissions` holding the player's own Submits on this problem, newest first, 20 at most, as `BattleSubmission`. Samples only, never a hidden test |
 | `POST /api/battles/rooms/{code}/problems/{position}/submit` | player | `{"language":"cpp17","source":"..."}` | 201 `BattleSubmission`, `state` `queued` |
 | `POST /api/battles/rooms/{code}/problems/{position}/run` | player | `{"language":"cpp17","source":"...","input":"..."}`; `input` is optional, without it the samples run | 201 `BattleSubmission` |
 | `PUT /api/battles/rooms/{code}/problems/{position}/draft` | player | `{"language":"cpp17","source":"..."}` | 204. One draft per player and problem |

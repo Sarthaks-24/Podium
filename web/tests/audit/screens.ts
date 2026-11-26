@@ -10,6 +10,7 @@
 import { expect, type Page, type Route } from '@playwright/test';
 import * as ai from '../mocks/ai';
 import { BattlesServer, install as installBattles } from '../mocks/battles';
+import { CODE as BATTLE_CODE, installPlay, PlayRoom } from '../mocks/battle-play';
 import * as contests from '../mocks/contests';
 import * as pointsMock from '../mocks/points';
 import * as problems from '../mocks/problems';
@@ -163,6 +164,32 @@ const battlesAs = (user: number, options: ConstructorParameters<typeof BattlesSe
   await installBattles(page, server, user);
 };
 
+/** A running battle (stage J3): student 1 hosts K7Q2, 2 and 3 play; `shape` moves the room to the state to audit. */
+const playAs = (user: number, shape: (play: PlayRoom) => void = () => undefined) => async (page: Page) => {
+  const server = new BattlesServer();
+  server.create(1, { topics: ['arrays'], difficulty: 'medium', problems: 3, minutes: 30, rated: true });
+  server.join(2, BATTLE_CODE);
+  server.join(3, BATTLE_CODE);
+  server.start(1, BATTLE_CODE);
+  const play = new PlayRoom(server, 3);
+  shape(play);
+  await installPlay(page, server, play, user);
+};
+const scored = (play: PlayRoom) => {
+  play.solve(1, 1, 7 * 60_000);
+  play.solve(2, 1, 9 * 60_000, 1);
+  play.miss(2, 2, 2);
+  play.solve(1, 2, 14 * 60_000);
+};
+const over = (play: PlayRoom, finalised: boolean, reason = '') => {
+  scored(play);
+  play.rated = reason === '';
+  play.unratedReason = reason;
+  play.end('timer');
+  if (finalised) play.finalise();
+};
+const editorReady = (p: Page) => expect(p.locator('.cm-content')).toHaveAttribute('data-language', /.+/);
+
 const TABBED = new Set(['contest-during', 'contest-console']);
 
 export const AUDIT_SCREENS: AuditScreen[] = [
@@ -172,6 +199,43 @@ export const AUDIT_SCREENS: AuditScreen[] = [
   { name: 'battles-new', path: '/battles/new', mock: battlesAs(2, {}, false), ready: (p) => expect(p.getByRole('button', { name: 'Create room' })).toBeVisible() },
   { name: 'battles-waiting-host', path: '/battles/room/K7Q2', mock: battlesAs(1, {}, true), ready: (p) => expect(p.getByRole('button', { name: 'Start battle' })).toBeVisible() },
   { name: 'battles-waiting-player', path: '/battles/room/K7Q2', mock: battlesAs(2, {}, true), ready: (p) => expect(p.getByRole('button', { name: 'Leave room' })).toBeVisible() },
+
+  // Battle screen and results (stage J3).
+  { name: 'battle-play', path: `/battles/play/${BATTLE_CODE}`, mock: playAs(2), ready: editorReady },
+  {
+    name: 'battle-play-scores',
+    path: `/battles/play/${BATTLE_CODE}`,
+    mock: playAs(2, scored),
+    ready: editorReady,
+    steps: async (p) => {
+      await p.getByRole('button', { name: 'Scores' }).click();
+      await expect(p.getByRole('table', { name: /Scores/ })).toBeVisible();
+    },
+  },
+  {
+    name: 'battle-play-gave-up',
+    path: `/battles/play/${BATTLE_CODE}`,
+    mock: playAs(2, (play) => play.giveUp(2)),
+    ready: editorReady,
+  },
+  {
+    name: 'battle-end-confirm',
+    path: `/battles/play/${BATTLE_CODE}`,
+    mock: playAs(1),
+    ready: editorReady,
+    steps: async (p) => {
+      await p.getByRole('button', { name: 'End battle' }).first().click();
+      await expect(p.getByRole('dialog', { name: 'End battle?' })).toBeVisible();
+    },
+  },
+  { name: 'battle-results', path: '/battles/1/results', mock: playAs(2, (play) => over(play, true)), ready: (p) => expect(p.getByText('This battle counted for ratings.')).toBeVisible() },
+  { name: 'battle-results-finalising', path: '/battles/1/results', mock: playAs(2, (play) => over(play, false)), ready: (p) => expect(p.getByText(/Scores are being finalised/)).toBeVisible() },
+  {
+    name: 'battle-results-unrated',
+    path: '/battles/1/results',
+    mock: playAs(2, (play) => over(play, true, 'host_ended')),
+    ready: (p) => expect(p.getByText('The host ended the battle early.')).toBeVisible(),
+  },
 
   // Contest points (stage J3).
   { name: 'points', path: '/points', mock: (p) => pointsMock.install(p, pointsMock.FULL), ready: (p) => expect(p.getByRole('table', { name: 'Leaderboard' })).toBeVisible() },

@@ -40,7 +40,7 @@
   import { RequestSequence } from '../lib/requestSequence';
   import { dismissToast, showToast } from '../lib/toast.svelte';
   import { IMPORTS_HINT, LIST_PAIR } from '../lib/lockedCode';
-  import { LANGUAGES, bestScore, headline, isWaiting, languageLabel, limitsText, runCompileFailed, runHeadline, type Language, type Workspace } from '../lib/workspace';
+  import { LANGUAGES, PRACTICE_WIRE, bestScore, headline, isWaiting, languageLabel, limitsText, runCompileFailed, runHeadline, type JudgeWire, type Language, type Workspace } from '../lib/workspace';
   import CodeEditor from './CodeEditor.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import ContactLine from './ContactLine.svelte';
@@ -80,6 +80,10 @@
     extraEvents?: readonly string[];
     onevent?: (type: string, data: unknown) => void;
     onresync?: () => void;
+    /** How the server's submission and run answers are read; the battle screen passes its own. */
+    wire?: JudgeWire;
+    /** The editor does not take typing, whatever the width (a battle player who gave up). */
+    readonly?: boolean;
   }
 
   let {
@@ -104,6 +108,8 @@
     extraEvents = [],
     onevent,
     onresync,
+    wire = PRACTICE_WIRE,
+    readonly = false,
   }: Props = $props();
 
   /** How often the draft is saved while it changes. */
@@ -137,6 +143,8 @@
     pasteNote = 0;
   }
 
+  // The wire never changes: the battle screen mounts a new workspace per problem.
+  // svelte-ignore state_referenced_locally
   const judging = new Judging({
     base: api,
     problemId: () => ws?.problem_id,
@@ -148,6 +156,8 @@
     integrity: () => integrity,
     submitted: () => void draft.save(),
     reveal: revealResult,
+    // The wire never changes: the battle screen mounts a new workspace per problem.
+    wire,
   });
 
   // Layout: from 1024 px three columns, from 768 px two tabs, under it three.
@@ -218,7 +228,7 @@
       try {
         const data = await getJSON<Workspace>(api);
         serverClock.observe(data.server_now, sent, Date.now());
-        return data;
+        return { ...data, submissions: (data.submissions ?? []).map((x) => wire.submission(x)) };
       } catch (e) {
         throw e instanceof ApiError && e.status === 400 ? new ApiError(404, e.code, e.message) : e;
       }
@@ -608,7 +618,7 @@
           wrap={draft.wrap}
           lineHeight={draft.lineHeight}
           cursorBlink={draft.cursorBlink}
-          readOnly={layout !== 'wide'}
+          readOnly={layout !== 'wide' || readonly}
           blockPaste={exam?.block_paste ?? false}
           onpasteblocked={() => (pasteNote = showToast(PASTE_BLOCKED))}
           locked={lockedParts}

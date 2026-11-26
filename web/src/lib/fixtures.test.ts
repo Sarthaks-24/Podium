@@ -175,6 +175,7 @@ const SUBMISSION: Keys<Submission> = {
   hidden: 'optional',
   revealed: 'optional',
   time_step_ms: 'optional',
+  battle: 'optional',
 };
 const STANDINGS: Keys<Standings> = {
   variant: 'required',

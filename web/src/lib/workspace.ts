@@ -113,6 +113,8 @@ export interface Submission {
   revealed?: SubmissionRevealed | null;
   /** The step the times were rounded to: 100 for a student in a graded contest, else 10. */
   time_step_ms?: number;
+  /** A battle Submit (v2.2.0): only the verdict and the number of the first failing test are known. */
+  battle?: { failing_test: number | null };
 }
 
 /** A hidden test a practice submission shows in full. Each text is at most 4 KB. */
@@ -188,6 +190,29 @@ export function workspacePaths(base: string) {
     events: `${base}/events`,
   };
 }
+
+/**
+ * How a workspace reads the server's answers and finds a waiting one again.
+ * A practice or contest workspace uses PRACTICE_WIRE; the battle screen
+ * passes its own (routes/battles/wire.ts), whose server answers in another
+ * shape and sends no live events, so `watch` asks for polling while a
+ * submission or run waits.
+ */
+export interface JudgeWire {
+  submission(raw: unknown): Submission;
+  run(raw: unknown): Run;
+  submissionPath(id: number): string;
+  runPath(id: number): string;
+  watch: boolean;
+}
+
+export const PRACTICE_WIRE: JudgeWire = {
+  submission: (raw) => raw as Submission,
+  run: (raw) => raw as Run,
+  submissionPath: (id) => `/api/submissions/${id}`,
+  runPath: (id) => `/api/runs/${id}`,
+  watch: false,
+};
 
 /** The workspace base for a problem outside a contest. */
 export function problemWorkspace(id: number | string): string {
@@ -299,6 +324,10 @@ export function headline(s: Submission): Headline {
     };
   if (s.verdict === 'CE') return { text: 'Compile error', tone: 'bad', detail: '' };
   if (s.verdict === 'AC') return { text: 'Accepted', tone: 'ok', detail: '' };
+  if (s.battle) {
+    const n = s.battle.failing_test;
+    return { text: n !== null && n > 0 ? failureText(s.verdict, n) : verdictLabel(s.verdict), tone: 'bad', detail: '' };
+  }
   const fail = firstFailure(s);
   const failLine = fail ? failureText(fail.verdict, fail.idx) : verdictLabel(s.verdict);
   if (s.score > 0 && s.score < s.max_score) {
@@ -321,6 +350,7 @@ export function announcement(s: Submission): string {
   if (s.state === 'running') return 'Judging.';
   if (s.state === 'error') return 'The judge could not finish this submission. Submit again.';
   const h = headline(s);
+  if (s.battle) return `${h.text}.`;
   const lead = h.tone === 'part' ? `Partial score. ${h.detail}` : h.text;
   return `${lead}. Score ${s.score} of ${s.max_score}.`;
 }
