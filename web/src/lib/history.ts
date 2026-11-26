@@ -138,6 +138,8 @@ export const SITE_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'battle_blocked', label: 'Blocked from battles' },
   { id: 'battle_unblocked', label: 'Unblocked from battles' },
   { id: 'battle_name_reset', label: 'Battle name reset' },
+  { id: 'battle_rating_edited', label: 'Battle rating edited' },
+  { id: 'battle_leaderboard', label: 'Battle leaderboard shown or hidden' },
   { id: 'points_adjusted', label: 'Contest points adjusted' },
   { id: 'points_switched', label: 'Contest points switched' },
   { id: 'points_leaderboard', label: 'Points leaderboard shown or hidden' },

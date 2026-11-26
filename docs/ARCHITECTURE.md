@@ -908,6 +908,25 @@ A battle Submit or Run is an ordinary job in the ordinary queue, so the judge, t
 | A Submit is accepted only inside the transaction that checks `ends_at` against the server clock | A player cannot submit after the end because the sweep has not run yet. |
 | Player code, drafts and battle job payloads are purged 30 days after the room ended, in batches of 500, once a day | They are student code and test references with no use after scoring. `jobs.ClearPayloads` empties the payloads of one handler; the retention job skips jobs that have a handler. |
 
+### Battle scoring and rating (stage G)
+
+Places. Most problems solved first, then the lower total time. A solve time is the solving Submit's `created_at` minus the battle's `started_at`, never the time the judge finished. Each wrong submission (judged, not solved, not a judge error) on a problem the player later solves adds 5 minutes. Runs never count. Players equal on both share a place and the next place is skipped.
+
+Rated or not. A battle is rated only when the host chose Rated, it ended by the timer or because everyone finished, and at least 2 players solved at least 1 problem. Otherwise `unrated_reason` is the first that applies: `host_chose`, `admin_ended`, `host_ended`, `too_few_solvers`. An unrated battle still gets places and change rows (before equal to after) so the results page works, but ratings, streaks and battle counts are not touched and no rating row is made.
+
+Rating. Every two counted players form a pair with result 1 (higher place), 0.5 (same place) or 0. A player with a judge error on a problem they never solved gets a place and a change row of 0, and is left out of every pair. For player i, every pair with weight above 0 is an opponent, K = 32 / the number of those pairs, and the change is the sum over them of weight x K x (result - expected), rounded half away from zero, where expected = 1 / (1 + 10^((Rj - Ri) / 400)). A player with no such pair changes by 0. Ratings start at 1200, can fall and have no floor. Every player of a rated battle gets +1 battle; the streak is the number of consecutive rated battles placed first (a shared first place counts) and `best_streak` keeps the highest.
+
+Worked example (three players at 1200, finishing A, B, C, no earlier battles): K = 32 / 2 = 16. A beats B and C: 16 x 0.5 + 16 x 0.5 = +16. B beats C and loses to A: 0. C: -16. Two players, A first: K = 32, so +16 and -16. Unequal (A 1300, B 1200, A first): expected 0.6401, so 32 x 0.3599 = 11.52, rounded to +12 and -12. The same table is the golden test in `rating_test.go`.
+
+| Choice | Why |
+|---|---|
+| Pair weight falls with repeat meetings: 1, then 0.5, then 0 for the same two players in finalised rated battles that ended in the 24 hours before this one ended | Two friends could otherwise trade ratings back and forth by repeating a room. A repeat pair stops paying after three meetings in a day. Only rated battles in which both were counted are read, so a judge error never makes a pair look as if it met. A pair with weight 0 is not an opponent, so K is shared among the real ones. |
+| A host end is always unrated, whatever the host chose | A host who is losing could end the room to dodge a loss, and a host who is winning could end it early to lock in a win. The old "host end, rated" row in the contest points design is superseded. |
+| Finalise one room at a time, ordered by `ended_at` then id, and a room only after every earlier room is finalised | Pair weights and ratings must build on earlier results, so two rooms ending close together are always rated in the same order. The wait is at most 30 minutes, the time after which an unjudged Submit becomes a judge error. |
+| Finalising is one transaction that first claims the room with `UPDATE battle_rooms SET finalised_at = ? WHERE id = ? AND finalised_at IS NULL` | A second sweep, a second process or a restart between the end and the rating finds nothing to claim, so a rating is never applied twice. Nothing is kept in memory: the sweep reads the tables. A crash inside the transaction rolls back the claim, so the next sweep retries. |
+| Who was counted in an earlier battle is read from the change rows: a judge-error player has `weight_note = 'judge_error'` | No new column was needed. |
+| The owner's rating edit writes the rating and an adjustment row (before, after, reason, who) in one transaction with a site audit row | The next battle reads `battle_ratings`, so it uses the new value at once. The reason is kept with the adjustment, not in the audit. |
+
 ## Contest points (v2.2.0)
 
 Graded contests earn contest points. The code is `server/internal/points`; `contests` knows only the `graded` flag and `GradedResult`, and never imports `points`. The rules below are the ones the tests pin.

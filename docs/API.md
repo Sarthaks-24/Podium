@@ -518,7 +518,7 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 | `GET /api/battles/me/name` | student | | 200 `{"name":"Asha"}`. The first read makes the default name (see below) |
 | `PUT /api/battles/me/name` | student | `{"name":"Fast Fox"}` | 200 `{"name":"Fast Fox"}` (trimmed, runs of spaces squeezed) |
 | `GET /api/admin/battles/settings` | admin, owner | | 200 `{"on":false,"players_max":15,"during_contest":true,"leaderboard_shown":false}` |
-| `PUT /api/admin/battles/settings` | owner | any of `{"on":true,"players_max":10,"during_contest":false}` | 200 the settings after the change. Keys not sent keep their value. `leaderboard_shown` is not accepted here (its route comes with the leaderboard) |
+| `PUT /api/admin/battles/settings` | owner | any of `{"on":true,"players_max":10,"during_contest":false}` | 200 the settings after the change. Keys not sent keep their value. `leaderboard_shown` is not accepted here (use `PUT /api/admin/battles/leaderboard`) |
 | `PUT /api/admin/battles/blocks/{user}` | admin, owner | `{"reason":"spamming rooms"}` | 200 `{"blocked":true}` |
 | `DELETE /api/admin/battles/blocks/{user}` | admin, owner | | 200 `{"blocked":false}` |
 | `POST /api/admin/battles/names/{user}/reset` | admin, owner | | 200 `{"name":"Asha"}`, the default name again |
@@ -584,6 +584,27 @@ A player of a running room sends code for one of its problems by position (1 to 
 - A Submit still unjudged 30 minutes after its room ended becomes `judge_error`. A job that finishes later changes nothing.
 - Other refusals: 400 `bad_request` (language, size over 64 KB, text not UTF-8, a problem that does not take that language), 404 `not_found` (no such position), 409 `not_ready` (the pinned problem cannot be judged).
 - Submitted code, drafts and the payloads of battle jobs are emptied 30 days after the room ended (see `docs/OPERATIONS.md`). Verdicts stay.
+
+### Battle scoring, ratings and results (v2.2.0, stage G)
+
+A battle is scored by the battle sweep once it has ended and none of its Submits is still being judged (a Submit still unjudged 30 minutes after the end becomes a judge error first). The scoring rules and the rating formula are in `docs/ARCHITECTURE.md`, "Battle scoring and rating (stage G)". Times are Unix milliseconds; `seconds` fields are whole seconds. Student routes answer 404 `not_found` for every role while `battles_on` is off; admin and owner routes do not depend on the switch.
+
+| Route | Who | Body | Answer |
+|---|---|---|---|
+| `GET /api/battles/me` | signed in | | 200 `Me` |
+| `GET /api/battles/leaderboard` | signed in | | 200 `{"rows":[{"place","name","rating","battles","me"?}]}`; 404 while the leaderboard is hidden |
+| `GET /api/battles/battles/{id}` | player of that battle, or staff | | 200 `Results` of an ended room |
+| `PUT /api/admin/battles/leaderboard` | admin, owner | `{"shown":true}` | 200 `{"shown":true}`; 400 when `shown` is missing |
+| `GET /api/admin/battles?page=1` | admin, owner | | 200 `{"total","page","per":25,"rows":[BattleRow]}`, newest first |
+| `GET /api/admin/battles/{id}` | admin, owner | | 200 `Results` with real names; 404 for a room that has not ended |
+| `GET /api/admin/battles/players` | admin, owner | | 200 `{"players":[{"user_id","name","email","battle_name","rating","battles","streak","best_streak","last_battle","blocked"}]}`, every student by name; rating is 1200 before a first rated battle |
+| `PUT /api/admin/battles/ratings/{user}` | owner | `{"rating":1500,"reason":"seeded from the old league"}` | 200 `{"rating":1500}`; 400 for a blank reason, one over 200 characters or a rating outside -5000 to 5000; 404 for an id that is not a student |
+
+- `Me`: `{"rating","last_change","streak","best_streak","battles","history":[{"battle_id","at","before","after","place","rated"}]}`. `last_change` is the change in the most recent rated battle, null before the first. `history` is the last 50 finalised battles, newest first; an unrated battle has `before` equal to `after`.
+- `Results`: `{"id","code","minutes","problem_count","started_at","ended_at","ended_by","finalised","rated","unrated_reason"?,"players":[...]}`. `unrated_reason` is `host_chose`, `admin_ended`, `host_ended` or `too_few_solvers`. A player is `{"name","battle_name"?,"user_id"?,"me","place","solved","seconds","wrong","penalty_seconds","solves":[{"position","seconds"}],"judge_error","left","gave_up","before"?,"after"?,"change"?,"weight_note"?}`. `seconds` is the total time including `penalty_seconds` (5 minutes for each wrong submission on a problem the player later solved). Before the room is finalised, `finalised` is false and the places are worked out live with no `before`, `after` or `change`. Students and organisers see the battle name only; admins and owners see the real name with `battle_name` beside it, and `user_id`. A student who was not in the battle gets 404.
+- `BattleRow`: `{"id","code","state","host","host_battle_name","players","minutes","created_at","started_at","ended_at","ended_by"?,"finalised","rated","unrated_reason"?}`.
+- The leaderboard lists students with at least one rated battle, best rating first, by battle name; equal ratings share a place; students who hid themselves and all staff are left out; at most 100 rows.
+- Two site audit actions: `battle_rating_edited` (details: user id, before, after; the reason stays with the adjustment row) and `battle_leaderboard` (details: shown). Setting the leaderboard to the value it already has writes nothing.
 
 ## Contest points (v2.2.0, stage I)
 

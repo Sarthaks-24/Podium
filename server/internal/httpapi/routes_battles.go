@@ -113,6 +113,7 @@ func (d Deps) battleRoutes(mux *http.ServeMux, svc *battles.Service, organiser f
 	mux.HandleFunc("DELETE /api/admin/battles/blocks/{user}", admin(d.unblockStudent(svc)))
 	mux.HandleFunc("POST /api/admin/battles/names/{user}/reset", admin(d.resetBattleName(svc)))
 	mux.HandleFunc("POST /api/admin/battles/{id}/end", admin(d.adminEndBattle(svc)))
+	d.ratingRoutes(mux, svc, student, admin, owner)
 }
 
 // battleTopics lists the fixed topic list.
@@ -489,5 +490,138 @@ func (d Deps) adminEndBattle(svc *battles.Service) http.HandlerFunc {
 		}
 		d.Log.Info("battle ended by staff", "by", u.ID, "room_id", id)
 		httpx.WriteJSON(w, http.StatusOK, room)
+	}
+}
+
+// ratingRoutes mounts the scoring and rating routes of stage G. The student
+// routes answer 404 while battles are off; the admin and owner routes work
+// whatever the switch says.
+func (d Deps) ratingRoutes(mux *http.ServeMux, svc *battles.Service, student, admin, owner func(http.HandlerFunc) http.HandlerFunc) {
+	mux.HandleFunc("GET /api/battles/me", student(d.limitReads(d.battleMe(svc))))
+	mux.HandleFunc("GET /api/battles/leaderboard", student(d.limitReads(d.battleLeaderboard(svc))))
+	mux.HandleFunc("GET /api/battles/battles/{id}", student(d.limitReads(d.battleResults(svc))))
+	mux.HandleFunc("PUT /api/admin/battles/leaderboard", admin(d.setBattleLeaderboard(svc)))
+	mux.HandleFunc("GET /api/admin/battles", admin(d.battleList(svc)))
+	mux.HandleFunc("GET /api/admin/battles/players", admin(d.battlePlayers(svc)))
+	mux.HandleFunc("GET /api/admin/battles/{id}", admin(d.battleResults(svc)))
+	mux.HandleFunc("PUT /api/admin/battles/ratings/{user}", owner(d.setBattleRating(svc)))
+}
+
+// battleMe is GET /api/battles/me: the student's rating, streak and history.
+func (d Deps) battleMe(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		me, err := svc.Me(r.Context(), auth.UserFrom(r.Context()).ID)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, me)
+	}
+}
+
+// battleLeaderboard is GET /api/battles/leaderboard.
+func (d Deps) battleLeaderboard(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rows, err := svc.Leaderboard(r.Context(), auth.UserFrom(r.Context()).ID)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"rows": rows})
+	}
+}
+
+// battleResults is GET /api/battles/battles/{id} and GET
+// /api/admin/battles/{id}: the results of an ended room. The viewer's role
+// decides which names appear.
+func (d Deps) battleResults(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			httpx.WriteError(w, http.StatusNotFound, "not_found", battles.ErrNoRoom.Message)
+			return
+		}
+		u := auth.UserFrom(r.Context())
+		res, err := svc.Results(r.Context(), id, battles.Viewer{ID: u.ID, Role: u.Role})
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, res)
+	}
+}
+
+// setBattleLeaderboard is PUT /api/admin/battles/leaderboard.
+func (d Deps) setBattleLeaderboard(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Shown *bool `json:"shown"`
+		}
+		if !httpx.DecodeJSON(w, r, &req) {
+			return
+		}
+		if req.Shown == nil {
+			httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Say whether the leaderboard is shown.")
+			return
+		}
+		if err := svc.SetLeaderboardShown(r.Context(), *req.Shown); err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		d.Log.Info("battle leaderboard switched", "by", auth.UserFrom(r.Context()).ID, "shown", *req.Shown)
+		httpx.WriteJSON(w, http.StatusOK, map[string]bool{"shown": *req.Shown})
+	}
+}
+
+// battleList is GET /api/admin/battles?page=N, newest first.
+func (d Deps) battleList(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		out, err := svc.Battles(r.Context(), page)
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, out)
+	}
+}
+
+// battlePlayers is GET /api/admin/battles/players.
+func (d Deps) battlePlayers(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rows, err := svc.Players(r.Context())
+		if err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"players": rows})
+	}
+}
+
+// setBattleRating is PUT /api/admin/battles/ratings/{user}: the owner's
+// edit of one student's rating.
+func (d Deps) setBattleRating(svc *battles.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := userPathID(w, r)
+		if !ok {
+			return
+		}
+		var req struct {
+			Rating *int   `json:"rating"`
+			Reason string `json:"reason"`
+		}
+		if !httpx.DecodeJSON(w, r, &req) {
+			return
+		}
+		if req.Rating == nil {
+			httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Enter a rating.")
+			return
+		}
+		if err := svc.SetRating(r.Context(), id, *req.Rating, req.Reason); err != nil {
+			d.battleError(w, r, err)
+			return
+		}
+		d.Log.Info("battle rating edited", "by", auth.UserFrom(r.Context()).ID, "user_id", id)
+		httpx.WriteJSON(w, http.StatusOK, map[string]int{"rating": *req.Rating})
 	}
 }

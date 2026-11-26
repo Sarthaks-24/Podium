@@ -102,7 +102,3 @@ func (s *Service) purgeDaily(ctx context.Context, now time.Time) error {
 	s.purged = now
 	return nil
 }
-
-// finalise is where stage G scores ended rooms and rates them. Nothing
-// happens here yet: an ended room stays unfinalised.
-func (s *Service) finalise(context.Context, time.Time) error { return nil }
