@@ -48,6 +48,8 @@ type Deps struct {
 	// updates to browsers.
 	Submissions *submissions.Service
 	Hub         *events.Hub
+	// Battles is the shared battles service; nil builds one per Deps.
+	Battles BattleService
 	// Contests runs contests: schedules, access, standings, clarifications.
 	Contests *contests.Service
 	// Integrity runs integrity checks after a contest and keeps the review

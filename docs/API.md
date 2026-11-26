@@ -877,6 +877,7 @@ A `text/event-stream` for the signed-in user, read with `EventSource`; `Cache-Co
 | `contest` | `{"contest","contest_id","ends_at"}` | the end moved: the whole contest was extended, or this student got extra time (`ends_at` is then their own) |
 | `wizard` | a `Wizard` | an AI wizard run of this organiser ended |
 | `input_generation` | an `InputGeneration` | a generate inputs job this organiser queued changed |
+| `battle_room` | `{"room": Room, "table": [LiveRow]}` | a battle room changed (join, leave, start, give up, end, finalise, a Submit queued or judged). Sent only to the room's current players, never to a player who left until they rejoin, at most once per second per room and always after the last change. `room` is the same `Room` as `GET /api/battles/rooms/{code}` for this player, so students see battle names. `table` lists every player (at most 15) with `name`, `left`, `gave_up` and, per problem, `{position, solved, solve_ms, wrong, pending}`. It never carries code, verdict details or test data. Fetch the room again after a reconnect |
 | `replaced` | `{}` | sent just before the server closes this stream because the user opened a fifth one; do not reconnect |
 
 ```

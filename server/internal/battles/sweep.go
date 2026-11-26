@@ -13,6 +13,7 @@ import (
 func (s *Service) Sweep(ctx context.Context) error {
 	now := s.now()
 	ms := now.UnixMilli()
+	open := s.openRooms(ctx)
 	// A timer end is stamped with ends_at, the moment the battle was due.
 	if _, err := s.DB.ExecContext(ctx, `UPDATE battle_rooms SET state = 'ended', ended_by = 'timer', ended_at = ends_at
 		WHERE state = 'running' AND ends_at <= ?`, ms); err != nil {
@@ -35,6 +36,7 @@ func (s *Service) Sweep(ctx context.Context) error {
 		WHERE state = 'waiting' AND created_at <= ?`, ms, now.Add(-waitingTTL).UnixMilli()); err != nil {
 		return err
 	}
+	s.touchClosed(ctx, open)
 	if err := s.failStale(ctx, now); err != nil {
 		return err
 	}
@@ -101,4 +103,36 @@ func (s *Service) purgeDaily(ctx context.Context, now time.Time) error {
 	}
 	s.purged = now
 	return nil
+}
+
+// openRooms lists the open rooms, so the sweep can tell which ones it
+// closed. Without a hub there is nothing to tell.
+func (s *Service) openRooms(ctx context.Context) []int64 {
+	if s.Hub == nil {
+		return nil
+	}
+	var ids []int64
+	rows, err := s.DB.QueryContext(ctx, "SELECT id FROM battle_rooms WHERE state IN ('waiting', 'running')")
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// touchClosed sends the final snapshot of every room in open that is no
+// longer open.
+func (s *Service) touchClosed(ctx context.Context, open []int64) {
+	for _, id := range open {
+		var state string
+		if err := s.DB.QueryRowContext(ctx, "SELECT state FROM battle_rooms WHERE id = ?", id).Scan(&state); err == nil && state != "waiting" && state != "running" {
+			s.Touch(id)
+		}
+	}
 }

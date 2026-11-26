@@ -95,10 +95,10 @@ func newServices(ctx context.Context, cfg config.Server, database *sql.DB, log *
 	}
 	s.problems = &problems.Service{DB: database, Blobs: s.blobs, Jobs: s.jobs}
 	s.contests = &contests.Service{DB: database, Problems: s.problems, Hub: s.hub, Wake: s.jobs.Wake, StandingsEncodeOnce: cfg.StandingsEncodeOnce}
-	s.battles = httpapi.NewBattleService(database, s.contests, s.jobs, s.problems)
+	s.battles = httpapi.NewBattleService(database, s.contests, s.jobs, s.problems, s.hub)
 	s.submissions = submissions.New(database, s.jobs, s.problems, s.hub, cfg.SessionSecret, s.contests.ViewFor)
 	inputEvents := &problems.InputGenerationEvents{Problems: s.problems, Hub: s.hub}
-	s.jobs.Notify(s.submissions.OnJobChange, s.contests.OnJobChange, inputEvents.OnJobChange)
+	s.jobs.Notify(s.submissions.OnJobChange, s.contests.OnJobChange, s.battles.OnJobChange, inputEvents.OnJobChange)
 
 	// Integrity checks run in one background goroutine on this server,
 	// not on the judge: nothing is executed, so the sandbox adds nothing.
@@ -117,7 +117,7 @@ func (s *services) handler(cfg config.Server, provider httpapi.IdentityProvider)
 	return httpapi.New(httpapi.Deps{
 		DB: s.db, Log: s.log, WebApp: webui.Handler(cfg.BaseURL),
 		Auth: s.auth, IdP: provider, BaseURL: cfg.BaseURL, SessionSecret: cfg.SessionSecret,
-		Problems: s.problems, Submissions: s.submissions, Hub: s.hub, Contests: s.contests, Integrity: s.integrity,
+		Problems: s.problems, Submissions: s.submissions, Hub: s.hub, Battles: s.battles, Contests: s.contests, Integrity: s.integrity,
 		AI:   &ai.Wizard{Keys: s.aiKeys, Slots: &ai.Slots{}},
 		Mode: string(cfg.Mode), Version: version, DBPath: cfg.DBPath, BackupDir: cfg.BackupDir,
 	})

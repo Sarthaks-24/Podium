@@ -158,7 +158,11 @@ func (s *Service) finaliseRoom(ctx context.Context, id int64, now time.Time) err
 	if _, err := tx.ExecContext(ctx, "UPDATE battle_rooms SET rated = ?, unrated_reason = ? WHERE id = ?", bit(rated), why, id); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.Touch(id)
+	return nil
 }
 
 // roomStandings scores every player of a room from their Submits and
