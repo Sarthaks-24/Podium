@@ -11,6 +11,7 @@ import { expect, type Page, type Route } from '@playwright/test';
 import * as ai from '../mocks/ai';
 import { BattlesServer, install as installBattles } from '../mocks/battles';
 import * as contests from '../mocks/contests';
+import * as pointsMock from '../mocks/points';
 import * as problems from '../mocks/problems';
 import * as screens from '../mocks/screens';
 import * as workspace from '../mocks/workspace';
@@ -171,6 +172,12 @@ export const AUDIT_SCREENS: AuditScreen[] = [
   { name: 'battles-new', path: '/battles/new', mock: battlesAs(2, {}, false), ready: (p) => expect(p.getByRole('button', { name: 'Create room' })).toBeVisible() },
   { name: 'battles-waiting-host', path: '/battles/room/K7Q2', mock: battlesAs(1, {}, true), ready: (p) => expect(p.getByRole('button', { name: 'Start battle' })).toBeVisible() },
   { name: 'battles-waiting-player', path: '/battles/room/K7Q2', mock: battlesAs(2, {}, true), ready: (p) => expect(p.getByRole('button', { name: 'Leave room' })).toBeVisible() },
+
+  // Contest points (stage J3).
+  { name: 'points', path: '/points', mock: (p) => pointsMock.install(p, pointsMock.FULL), ready: (p) => expect(p.getByRole('table', { name: 'Leaderboard' })).toBeVisible() },
+  { name: 'points-empty', path: '/points', mock: (p) => pointsMock.install(p, pointsMock.EMPTY), ready: (p) => expect(p.getByText('Points appear when the contest is over')).toBeVisible() },
+  { name: 'points-hidden-self', path: '/points', mock: (p) => pointsMock.install(p, pointsMock.HIDDEN_SELF), ready: (p) => expect(p.getByText('You are hidden from leaderboards.')).toBeVisible() },
+  { name: 'points-off', path: '/points', mock: (p) => pointsMock.install(p, { on: false }), ready: (p) => expect(p.getByText('Contest points are off right now')).toBeVisible() },
 
   // Problem bank, archive and restore.
   { name: 'bank', path: '/admin/problems', mock: bank, ready: bankLoaded },

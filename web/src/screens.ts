@@ -59,6 +59,7 @@ export const SCREENS: Record<RouteName, ScreenDef> = {
   'battle-join': lazy(() => import('./routes/battles/JoinBattle.svelte')),
   'battle-room': lazy(() => import('./routes/battles/WaitingRoom.svelte')),
   'battle-play': lazy(() => import('./routes/battles/BattlePlay.svelte')),
+  points: lazy(() => import('./routes/points/Points.svelte')),
   privacy: { component: Privacy },
   'not-found': { component: NotFound },
 };

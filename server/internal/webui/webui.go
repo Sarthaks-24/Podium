@@ -151,7 +151,7 @@ func handlerFor(base string, dist fs.FS) http.Handler {
 // appPaths and appPrefixes are the paths the web app's router has a screen
 // for (web/src/lib/routing.ts); TestRoutesMatchRouter keeps them in step.
 var (
-	appPaths    = []string{"/", "/signin", "/privacy", "/me", "/battles"}
+	appPaths    = []string{"/", "/signin", "/privacy", "/me", "/battles", "/points"}
 	appPrefixes = []string{"/contests/", "/admin/", "/battles/"}
 
 	retiredPaths = []string{"progress", "notices", "contact", "integrity"}

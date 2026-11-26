@@ -38,10 +38,11 @@ export type RouteName =
   | 'battle-join'
   | 'battle-room'
   | 'battle-play'
+  | 'points'
   | 'not-found';
 
 /** The parts of the main navigation; the link of a screen's own part is marked current. */
-export type Section = 'student' | 'contests' | 'problems' | 'dashboard' | 'battles';
+export type Section = 'student' | 'contests' | 'problems' | 'dashboard' | 'battles' | 'points';
 
 /** Who may open a screen: anyone who organises, admins and owners, or owners only. */
 export type Access = 'organiser' | 'admin' | 'owner';
@@ -98,6 +99,8 @@ export const ROUTES: readonly RouteDef[] = [
   { pattern: '/battles/join/:code', name: 'battle-join', auth: true, title: 'Join a battle', section: 'battles' },
   { pattern: '/battles/room/:code', name: 'battle-room', auth: true, title: 'Waiting room', section: 'battles' },
   { pattern: '/battles/play/:code', name: 'battle-play', auth: true, title: 'Battle', section: 'battles' },
+  // Contest points (v2.2.0, stage J3): for students; the server answers 404 while points are off.
+  { pattern: '/points', name: 'points', auth: true, title: 'Contest points', section: 'points' },
   { pattern: '/me', name: 'me', auth: true, title: 'Your profile' },
   { pattern: '/privacy', name: 'privacy', auth: false, title: 'Privacy' },
 ];
@@ -139,12 +142,13 @@ export interface NavItem {
 
 /**
  * The main navigation by role: a student's contests, and Battles when the
- * server has them on (`battles`); an organiser's contests and problems, and the Dashboard for admins and owners.
+ * server has them on (`battles`) and Points when contest points are on (`points`); an organiser's contests and problems, and the Dashboard for admins and owners.
  */
-export function mainNav(role: Role, battles = false): NavItem[] {
+export function mainNav(role: Role, battles = false, points = false): NavItem[] {
   if (role === 'student') {
     const items: NavItem[] = [{ section: 'student', href: '/', label: 'Contests' }];
     if (battles) items.push({ section: 'battles', href: '/battles', label: 'Battles' });
+    if (points) items.push({ section: 'points', href: '/points', label: 'Points' });
     return items;
   }
   const items: NavItem[] = [
