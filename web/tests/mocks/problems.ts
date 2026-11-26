@@ -296,7 +296,7 @@ export function apiError(route: Route, status: number, code: string, message: st
 
 export function summaryOf(p: Json): Json {
   const keys = ['id', 'slug', 'title', 'difficulty', 'tags', 'origin', 'archived', 'test_count', 'points', 'validated', 'validated_at', 'updated_at'];
-  return Object.fromEntries(keys.map((k) => [k, p[k]]));
+  return { ...Object.fromEntries(keys.map((k) => [k, p[k]])), battle_allowed: p.battle_allowed ?? false, battle_topics: p.battle_topics ?? [] };
 }
 
 /** Installs the API mock for one page and returns its mutable state. */
@@ -346,6 +346,10 @@ export async function mockApi(page: Page, who: 'organiser' | 'student' = 'organi
     contestPuts: [] as { id: number; body: Json[] }[],
     /** Bodies of POST .../problems/add, with the contest they went to. */
     contestAdds: [] as { id: number; body: Json }[],
+    /** Bodies of PUT .../battle, with the problem they went to. */
+    battlePuts: [] as { id: number; body: Json }[],
+    /** What the next add answers in battle_note: "running", "recent" or "". */
+    battleNote: '',
   };
   Object.assign(state.problems[1], revisionsFixture());
 
@@ -381,7 +385,17 @@ export async function mockApi(page: Page, who: 'organiser' | 'student' = 'organi
           have.push({ problem_id: pid, label, title: String(state.problems[pid]?.title ?? '') });
           added.push({ problem_id: pid, label });
         }
-        return json(route, 200, { added, refused });
+        return json(route, 200, { added, refused, battle_note: state.battleNote });
+      }
+      if (path === '/api/admin/problems/battle-pool' && method === 'GET') {
+        const ids = ['arrays', 'strings', 'math'];
+        const names: Record<string, string> = { arrays: 'Arrays', strings: 'Strings', math: 'Math' };
+        const eligible = Object.values(state.problems).filter((p) => p.battle_allowed && p.validated && !p.archived);
+        const topics = ids.map((id) => {
+          const n = eligible.filter((p) => ((p.battle_topics as string[] | undefined) ?? []).includes(id)).length;
+          return { id, name: names[id], easy: n, medium: 0, hard: 0, unset: 0, total: n };
+        });
+        return json(route, 200, { eligible: eligible.length, topics });
       }
       if (path === '/api/admin/problems' && method === 'GET') {
         const all = Object.values(state.problems);
@@ -478,6 +492,17 @@ export async function mockApi(page: Page, who: 'organiser' | 'student' = 'organi
         if (!p) return apiError(route, 404, 'not_found', 'There is no problem with that id.');
 
         if (rest === '' && method === 'GET') return json(route, 200, p);
+        if (rest === '/battle' && method === 'PUT') {
+          const body = req.postDataJSON() as { allowed: boolean; topics: string[] };
+          state.battlePuts.push({ id, body });
+          if (body.allowed && body.topics.length === 0) {
+            const why = 'Choose at least one topic before allowing the problem in battles.';
+            return apiError(route, 400, 'bad_request', why, { fields: { topics: why } });
+          }
+          p.battle_allowed = body.allowed;
+          p.battle_topics = [...new Set(body.topics)];
+          return json(route, 200, { id, battle_allowed: p.battle_allowed, battle_topics: p.battle_topics });
+        }
         if (rest === '/revisions/diff' && method === 'GET') {
           state.diffQueries.push(url.search);
           const to = Number(url.searchParams.get('to'));

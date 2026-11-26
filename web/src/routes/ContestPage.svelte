@@ -621,6 +621,7 @@
         <div><dt>Length</dt><dd>{lengthText(contest)}</dd></div>
         <div><dt>Languages</dt><dd>{allowedLanguages(contest.rules.languages).map((l) => l.label).join(', ')}</dd></div>
         <div><dt>Wait between submissions</dt><dd><MonoDigits text={`${contest.rules.min_gap_s} s`} /></dd></div>
+        {#if contest.graded !== undefined}<div><dt>Points</dt><dd>{contest.graded ? 'Graded' : 'Ungraded'}</dd></div>{/if}
       </dl>
       {#if !contest.organiser}<p class="muted small">Organisers of this contest and admins can read the code you submit.</p>{/if}
 
@@ -648,6 +649,11 @@
         <button type="button" class="btn btn-link btn-compact help-link" onclick={() => (shell.help = true)}>Read the rules and how Run and Submit work</button>
       </p>
       <!-- Below the start button, so the button stays in the first screen on a phone. -->
+      {#if contest.graded === true}
+        <p class="muted small">Graded: results earn contest points. At least one Submit counts as taking part. Run does not. Points appear when the contest is over for everyone and results are shown.</p>
+      {:else if contest.graded === false}
+        <p class="muted small">Ungraded: practice, no points.</p>
+      {/if}
       {#if organisedByText(contest.organised_by) !== ''}
         <p class="muted small">Organisers: {organisedByText(contest.organised_by)}</p>
       {/if}

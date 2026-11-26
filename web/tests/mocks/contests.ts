@@ -106,6 +106,8 @@ export interface Options {
   contestContact?: string;
   /** Problem B was deleted after the contest: the student, organiser and stats views carry `deleted: true` for it (v2.0.2). */
   deletedB?: boolean;
+  /** The contest earns contest points (v2.2.0); ungraded by default. */
+  graded?: boolean;
 }
 
 /** When B's statement changed, minutes before the page loads (the C3 fixture). */
@@ -334,7 +336,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     organiser: state.who === 'organiser',
     organised_by: ['Priya Sharma', 'Ravi Kumar'],
     contact_email: options.contestContact ?? '',
-    graded: false,
+    graded: options.graded ?? false,
     announcements: state.announcements,
     my_clarifications: state.clarifications,
     public_clarifications: state.publicClarifications,
@@ -413,7 +415,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     audience: 'everyone',
     contact_email: '',
     locked_code: 'shown',
-    graded: false,
+    graded: options.graded ?? false,
     min_gap_s: 30,
     max_per_problem: 15,
     languages: ['cpp17', 'python3'],

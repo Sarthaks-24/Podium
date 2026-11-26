@@ -401,10 +401,11 @@ test('admins land on their contest list, named by job', async ({ page }) => {
   await page.getByLabel('Title').fill('Week 8 contest');
   // The server makes the address from the title (V3-15).
   await expect(page.getByLabel('Slug')).toHaveCount(0);
+  await page.getByLabel('Ungraded: practice, no points.').check();
   await page.getByRole('button', { name: 'Create contest' }).click();
   await expect(page).toHaveURL('/admin/contests/9');
   expect(api.creates).toHaveLength(1);
-  expect(api.creates[0]).toMatchObject({ title: 'Week 8 contest' });
+  expect(api.creates[0]).toMatchObject({ title: 'Week 8 contest', graded: false });
   expect(api.creates[0]).not.toHaveProperty('slug');
   // v4 U13: the create carries a request key, so a double click makes one contest.
   expect(String(api.creates[0].client_key)).toMatch(/^[0-9a-z-]{8,64}$/);
@@ -422,6 +423,7 @@ test('a new contest marks its required fields, and a field error from the server
   await form.getByLabel('Title', { exact: true }).fill('Week 6');
   await form.getByLabel('Starts', { exact: true }).fill('2026-11-01T18:00');
   await form.getByLabel('Length in minutes', { exact: true }).fill(String(20 * 24 * 60));
+  await form.getByLabel('Graded: results earn contest points.').check();
   await page.getByRole('button', { name: 'Create contest' }).click();
   const length = form.getByLabel('Length in minutes', { exact: true });
   await expect(length).toBeFocused();
