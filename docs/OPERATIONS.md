@@ -987,6 +987,15 @@ The judge now asks the server to hold an empty claim for up to 20 seconds, so a 
 - **Stopping.** `systemctl stop podium-server` ends held claims at once (they answer "no job") and does not use up the 10 s the web server gets to finish requests. Stopping the judge cuts a held claim one second after the stop, so a drain is not slowed; a job that was being handed out in that second is requeued when its 60 s lease runs out, as after a crash.
 - **If it misbehaves,** nothing needs configuring: a held claim also looks at the queue every 2 seconds, so the worst case is what polling cost before. At most 64 claims are held at once; any more are answered "no job" at once and the judge waits its normal 2 to 3 seconds.
 
+## Upgrading to v2.2.0
+
+v2.2.0 adds battles and contest points. It adds migrations `0018_v220_battles` and `0019_v220_points` and keeps judge protocol 4 and the job kinds a v2.1.1 judge claims, so a judge that keeps running for a moment during the upgrade still works. Upgrade with `sudo ./install.sh upgrade` as in "Upgrade", then check that `/healthz` shows version v2.2.0 and schema `0019_v220_points` and that `podium-judge selftest` passes as for v2.1.1.
+
+- **Never upgrade during an exam week.** Pick a week with no graded or important contest, so a rollback can never cost exam work.
+- **Battles start off.** `battles_on` is off after the upgrade; the owner turns it on in Dashboard, Ratings. Contest points are on (`points_on`), but no contest earns points until an organiser makes a new contest graded: every contest that started before the upgrade stays ungraded.
+- **To stop a feature, use its switch first.** Turning `battles_on` or `points_on` off hides that feature at once (its routes answer 404) and keeps its data. Reach for a rollback only if the server itself is broken.
+- **Rollback is the pre-upgrade backup.** The previous server (v2.1.1) refuses a database that records 0018 or 0019, so `sudo ./install.sh rollback` restores the backup taken just before the upgrade, and everything written since is lost, contest work included: submissions, runs, drafts, settings, new problems, battles and points. Rolling back the binaries alone does not work.
+
 ## Upgrading to v2.1.1
 
 v2.1.1 adds migration `0017_v211_locked_code` and keeps judge protocol 4. Upgrade with `sudo ./install.sh upgrade` as in "Upgrade", then run the checks of step 5 under "Upgrading to v2.1.0": `/healthz` shows version v2.1.1 and schema `0017_v211_locked_code`, and `podium-judge selftest` ends `PASS: all 23 programs`, with the hello worlds now printed first. Display names are cleaned at each person's next sign-in, so nothing else changes in the database at the upgrade.
