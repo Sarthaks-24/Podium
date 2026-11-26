@@ -524,7 +524,7 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 | `POST /api/admin/battles/names/{user}/reset` | admin, owner | | 200 `{"name":"Asha"}`, the default name again |
 | `PUT /api/me/leaderboards` | signed in | `{"hidden":true}` | 200 `{"hidden":true}`. `GET /api/me` carries `leaderboards_hidden` |
 
-- Name rules: 3 to 20 characters of ASCII letters, digits, space, `_` and `-`; unique ignoring case; not another account's full real name (staff accounts included, your own is allowed); no whole word from the blocked list. Refusals: 400 `bad_request` "Use 3 to 20 letters, digits, spaces, _ or -." or "That name is not allowed. Try another."; 409 `name_taken` "That name is taken. Try another." The blocked list is `server/internal/battles/blocked_words.go` and ships empty.
+- Name rules: 3 to 20 characters of ASCII letters, digits, space, `_` and `-`; unique ignoring case; not another account's full real name (staff accounts included, your own is allowed); no whole word from the blocked list. Refusals: 400 `bad_request` "Use 3 to 20 letters, digits, spaces, _ or -." or "That name is not allowed. Try another."; 409 `name_taken` "That name is taken. Try another." The blocked list is `server/internal/battles/blocked_words.go`: 48 whole words (English and transliterated Hindi) approved by the owner; only whole words match, so "Hancock" is allowed.
 - Default name: the first word of the account name cut down to allowed characters; "Player" when fewer than 3 are left; on a clash the smallest number from 2 that makes it unique, kept within 20 characters ("Asha", "Asha2").
 - Only students have a battle name, so the name routes answer 404 `not_found` for staff. Both name routes answer 404 for everyone while `battles_on` is off.
 - The settings, blocks and name-reset routes work whatever the switch says. `players_max` is a whole number from 2 to 15, else 400 `bad_request` "Players per room must be a whole number from 2 to 15."
@@ -878,6 +878,7 @@ A `text/event-stream` for the signed-in user, read with `EventSource`; `Cache-Co
 | `contest` | `{"contest","contest_id","ends_at"}` | the end moved: the whole contest was extended, or this student got extra time (`ends_at` is then their own) |
 | `wizard` | a `Wizard` | an AI wizard run of this organiser ended |
 | `input_generation` | an `InputGeneration` | a generate inputs job this organiser queued changed |
+| `battle_room` | `{"room": Room, "table": [LiveRow]}` | a battle room changed (join, leave, start, give up, end, finalise, a Submit queued or judged). Sent only to the room's current players, never to a player who left until they rejoin, at most once per second per room and always after the last change. `room` is the same `Room` as `GET /api/battles/rooms/{code}` for this player, so students see battle names. `table` lists every player (at most 15) with `name`, `left`, `gave_up` and, per problem, `{position, solved, solve_ms, wrong, pending}`. It never carries code, verdict details or test data. Fetch the room again after a reconnect |
 | `replaced` | `{}` | sent just before the server closes this stream because the user opened a fifth one; do not reconnect |
 
 ```

@@ -14,6 +14,7 @@ import { CODE as BATTLE_CODE, installPlay, PlayRoom } from '../mocks/battle-play
 import * as contests from '../mocks/contests';
 import * as pointsMock from '../mocks/points';
 import * as problems from '../mocks/problems';
+import * as ratings from '../mocks/ratings';
 import * as screens from '../mocks/screens';
 import * as workspace from '../mocks/workspace';
 import { codeEditor } from '../locators';
@@ -437,6 +438,30 @@ export const AUDIT_SCREENS: AuditScreen[] = [
       const d = await themeDialog(p);
       await d.getByRole('radio', { name: /^Paper/ }).check();
       await d.getByRole('radio', { name: /^Paper/ }).scrollIntoViewIfNeeded();
+    },
+  },
+
+  // Ratings tab of the Dashboard (v2.2.0 stage K): the owner's view and an admin's.
+  {
+    name: 'dashboard-ratings-owner',
+    path: '/admin/dashboard?tab=ratings',
+    mock: (p) => ratings.install(p, { who: 'owner' }),
+    ready: (p) => expect(p.getByRole('heading', { name: 'Students' })).toBeVisible(),
+  },
+  {
+    name: 'dashboard-ratings-admin',
+    path: '/admin/dashboard?tab=ratings',
+    mock: (p) => ratings.install(p, { who: 'admin' }),
+    ready: (p) => expect(p.getByRole('heading', { name: 'Students' })).toBeVisible(),
+  },
+  {
+    name: 'dashboard-ratings-edit',
+    path: '/admin/dashboard?tab=ratings',
+    mock: (p) => ratings.install(p, { who: 'owner' }),
+    ready: (p) => expect(p.getByRole('heading', { name: 'Students' })).toBeVisible(),
+    steps: async (p) => {
+      await p.getByRole('button', { name: 'Edit rating of Asha Rao' }).click();
+      await expect(p.getByRole('dialog', { name: 'Edit rating for Asha Rao' })).toBeVisible();
     },
   },
 

@@ -908,6 +908,10 @@ A battle Submit or Run is an ordinary job in the ordinary queue, so the judge, t
 | A Submit is accepted only inside the transaction that checks `ends_at` against the server clock | A player cannot submit after the end because the sweep has not run yet. |
 | Player code, drafts and battle job payloads are purged 30 days after the room ended, in batches of 500, once a day | They are student code and test references with no use after scoring. `jobs.ClearPayloads` empties the payloads of one handler; the retention job skips jobs that have a handler. |
 
+### Battle live updates (stage H)
+
+A room change sends one `battle_room` event: the whole room and the whole table (at most 15 players by 5 problems), not a delta. Anything that changes a room calls `Service.Touch(roomID)`: join, leave, start, give up, end, the sweep's timer and all-finished ends, finalise, a Submit queued, and a Submit judged (the job queue's change watcher). `Touch` only sets a per-room timer and returns, so it never blocks a request or `Finish`. The timer fires 50 ms after the first change, which lets the writing transaction commit, and then at most once per second per room, so 100 verdicts in a second send two snapshots, and the last change always goes out. When it fires it reads the room and sends each current player (not a player who left) their own view, through `Present`, so students see battle names. The hub is unchanged: it never blocks and drops a client whose buffer is full, which then reconnects. Whole snapshots beat deltas here because a table of 75 cells is small, a missed or reordered event cannot leave a client wrong, and the browser fetches the room on open and on every reconnect, so it needs no catch-up protocol.
+
 ### Battle scoring and rating (stage G)
 
 Places. Most problems solved first, then the lower total time. A solve time is the solving Submit's `created_at` minus the battle's `started_at`, never the time the judge finished. Each wrong submission (judged, not solved, not a judge error) on a problem the player later solves adds 5 minutes. Runs never count. Players equal on both share a place and the next place is skipped.

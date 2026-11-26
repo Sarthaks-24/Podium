@@ -11,6 +11,7 @@ import (
 	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/battles"
 	"github.com/Sarthaks-24/podium/internal/contests"
+	"github.com/Sarthaks-24/podium/internal/events"
 	"github.com/Sarthaks-24/podium/internal/httpx"
 	"github.com/Sarthaks-24/podium/internal/jobs"
 	"github.com/Sarthaks-24/podium/internal/problems"
@@ -50,15 +51,23 @@ func (g contestGate) ContestInProgress(ctx context.Context) (bool, error) {
 	return live, err
 }
 
+// BattleService is the battles service. The alias lets Deps hold one without
+// httpapi.go importing the battles package (internal/separation).
+type BattleService = *battles.Service
+
 // NewBattleService builds the battles service from the database and the
 // contests service. wire.go uses it for the battle sweep, so the sweep and
 // the routes see the same seams.
-func NewBattleService(db *sql.DB, c *contests.Service, j *jobs.Service, p *problems.Service) *battles.Service {
+func NewBattleService(db *sql.DB, c *contests.Service, j *jobs.Service, p *problems.Service, hub *events.Hub) *battles.Service {
 	now := time.Now
 	if c != nil {
 		now = c.Clock
 	}
-	return &battles.Service{DB: db, Pins: contestPins{c}, Contests: contestGate{db, now}, Now: now, Jobs: j, Problems: p}
+	svc := &battles.Service{DB: db, Pins: contestPins{c}, Contests: contestGate{db, now}, Now: now, Jobs: j, Problems: p}
+	if hub != nil {
+		svc.Hub = hub
+	}
+	return svc
 }
 
 // BattleKinds are the job Kinds of battle Submits and Runs, to register in
@@ -72,9 +81,14 @@ func BattleKinds(now func() time.Time) map[string]jobs.Kind {
 	}
 }
 
-// battleService builds the battles service.
+// battleService is the battles service the server built, or a new one when
+// Deps has none. The sweep and the routes must share one, because the
+// per-room limit on live snapshots lives in it.
 func (d Deps) battleService() *battles.Service {
-	return NewBattleService(d.DB, d.Contests, d.queue(), d.Problems)
+	if d.Battles != nil {
+		return d.Battles
+	}
+	return NewBattleService(d.DB, d.Contests, d.queue(), d.Problems, d.Hub)
 }
 
 // battleRoutes mounts the battle routes of stage C. The student routes

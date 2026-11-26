@@ -336,6 +336,22 @@ test.describe('battles setup flows', () => {
     await expect(page.getByLabel('Hide me from leaderboards')).toBeChecked();
   });
 
+  test('the waiting room takes a pushed battle_room event without reading the room again', async ({ page }) => {
+    const server = seeded();
+    const reads: string[] = [];
+    page.on('request', (req) => {
+      if (req.method() === 'GET' && new URL(req.url()).pathname === '/api/battles/rooms/K7Q2') reads.push(req.url());
+    });
+    await as(page, server, 1, '/battles/room/K7Q2');
+    const list = page.getByRole('list').filter({ hasText: 'Fast Fox' });
+    await expect(list).toContainText('Player 2');
+    await expect(list).not.toContainText('Player 4');
+    expect(server.join(4, 'K7Q2').status).toBe(200); // the mock server pushes the event, as the real one does
+    // The old poll came every 3 s; the event arrives with the next stream read.
+    await expect(list).toContainText('Player 4', { timeout: 2000 });
+    expect(reads).toHaveLength(1);
+  });
+
   test('keyboard only: create a room, then join one', async ({ page, browser }) => {
     const server = new BattlesServer();
     await as(page, server, 1, '/battles');

@@ -30,7 +30,11 @@ type Service struct {
 	// Problems loads a pinned revision and stores code blobs.
 	Problems *problems.Service
 
+	// Hub carries live room snapshots. Nil means none are sent.
+	Hub Publisher
+
 	joins joinLimiter
+	live  liveState
 	// purged is when the purge last ran (the sweep runs it once a day).
 	purged time.Time
 }

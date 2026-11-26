@@ -795,13 +795,32 @@ Battles are off after an upgrade. An owner turns them on with `PUT /api/admin/ba
 | `battles_during_contest` | on | Whether a room can be created while a contest is running |
 | `battles_leaderboard_shown` | off | Whether students can open the battle leaderboard (its admin route comes with the leaderboard) |
 
+### The Ratings tab
+
+Admins and owners run battles and contest points from the Ratings tab of the Dashboard (`/admin/dashboard?tab=ratings`). The tab is loaded the first time it is opened, so it adds nothing to the first load. Admins see everything except the controls marked owner below; the server refuses those for an admin as well.
+
+| To do this | Who | Steps |
+|---|---|---|
+| Turn battles on or off | owner | Ratings, "Battle settings", tick "Battles are on", Save battle settings. No restart is needed |
+| Set players per room or allow battles during a contest | owner | Same form: "Players per room" (2 to 15), "Allow battles while a contest is running", Save battle settings |
+| Turn contest points on or off | owner | Ratings, "Contest points", tick "Contest points are on", Save points setting. Off keeps every stored award and stops the sweep |
+| Show or hide a leaderboard to students | admin, owner | Tick or clear "Show the battle leaderboard to students" or "Show the points leaderboard to students". It takes effect at once. The points box shows while points are on |
+| Block a student from battles | admin, owner | Students, find the student (real name, email or battle name), Block, write the reason, Block. They leave waiting rooms and cannot create or join one; a battle already running continues. Unblock reverses it |
+| Reset a battle name | admin, owner | Students, Reset name, confirm. The name goes back to the default and the student can choose another |
+| Edit a rating | owner | Students, Edit rating, enter the new rating (-5000 to 5000) and the reason, Edit rating. The next battle starts from it. The reason stays with the adjustment; the site audit row "Battle rating edited" carries the old and new values |
+| Set a student's contest points | owner | Students, Set points, enter the new total (0 or more) and the reason, Set points. The student's history shows "Adjusted by staff"; the site audit row "Contest points adjusted" carries the old and new totals |
+| End a running battle | admin, owner | Battles, End battle, confirm. It is not rated. It works while battles are off |
+| Read a finished battle | admin, owner | Battles, View. Real names are shown with the battle name beside them |
+
+Staff always see a student's real name; the battle name is shown beside it, never alone. While points are off the points columns read Off and Set points is hidden. The edits are also listed in the Audit tab.
+
 ### Battle jobs and the code purge
 
 Battle Submits and Runs are jobs in the same queue as contest work, at priority 60, so contest Submits, Runs and rejudges are claimed first. In `GET /api/admin/metrics` and `GET /api/admin/live` they are counted under their handler names, `battle_submit` and `battle_run`, in the per-kind queue figures; they never count as `submit` or `run` work, so the judging latency figures stay contest-only. The queue totals (`queued`, `leased`, oldest waiting) include them. A stuck battle job fails like any other job (deadline or three lost leases) and its player sees `judge_error`.
 
 The battle sweep runs every 10 seconds. Once a day it empties the submitted source and drafts of rooms that ended more than 30 days ago, and the payloads and output excerpts of their battle jobs, 500 rows at a time. Verdicts, rooms and ratings stay. Nothing needs doing by hand; the figures are not part of the retention table above because the battle sweep, not the retention job, does the work.
 
-Each change writes a site audit row. Admins and owners can block a student from battles (`PUT /api/admin/battles/blocks/{user}`), which takes them out of waiting rooms and stops them creating or joining rooms until unblocked, and reset a battle name to its default (`POST /api/admin/battles/names/{user}/reset`). Routes and shapes are in `docs/API.md`. The list of blocked name words is in `server/internal/battles/blocked_words.go` and ships empty; adding words needs a new build.
+Each change writes a site audit row. Admins and owners can block a student from battles (`PUT /api/admin/battles/blocks/{user}`), which takes them out of waiting rooms and stops them creating or joining rooms until unblocked, and reset a battle name to its default (`POST /api/admin/battles/names/{user}/reset`). Routes and shapes are in `docs/API.md`. The list of blocked name words is in `server/internal/battles/blocked_words.go` (48 whole words, approved 2026-11-26); changing it needs a new build. A name chosen before a word was added stays until the student changes it or an admin resets it.
 
 ## Site settings
 

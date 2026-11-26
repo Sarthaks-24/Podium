@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../lib/api';
 import { inviteLink, isBlocked, matchSentence, matching, normaliseCode, problemCap, roomPath, settingsLine, validCode, type Pool, type Room } from './api';
 import { watchRoom } from './live';
+import type { EventSourceLike } from '../../lib/stream';
 
 const pool: Pool = {
   eligible: 5,
@@ -70,8 +71,27 @@ describe('errors', () => {
   });
 });
 
+/** An open stream the test drives by hand. */
+class Source implements EventSourceLike {
+  onopen: ((ev: Event) => void) | null = null;
+  onerror: ((ev: Event) => void) | null = null;
+  listeners = new Map<string, (ev: MessageEvent) => void>();
+  addEventListener(type: string, fn: (ev: MessageEvent) => void) {
+    this.listeners.set(type, fn);
+  }
+  close() {}
+  send(type: string, data: unknown) {
+    this.listeners.get(type)?.(new MessageEvent(type, { data: JSON.stringify(data) }));
+  }
+}
+
+function stream() {
+  const sources: Source[] = [];
+  return { sources, make: { create: () => { const s = new Source(); sources.push(s); return s; }, setTimer: (fn: () => void) => { fn(); return 0; }, clearTimer: () => undefined } };
+}
+
 describe('watchRoom', () => {
-  const room = {} as Room;
+  const room = { code: 'K7Q2' } as Room;
   it('reads at once and ends on a 404', async () => {
     const seen: string[] = [];
     let calls = 0;
@@ -83,6 +103,7 @@ describe('watchRoom', () => {
         if (calls === 1) return room;
         throw new ApiError(404, 'not_found', 'gone');
       },
+      stream().make,
     );
     await new Promise((r) => setTimeout(r, 20));
     stop();
@@ -93,7 +114,7 @@ describe('watchRoom', () => {
     const seen: string[] = [];
     const stop = watchRoom('K7Q2', { room: () => undefined, error: (e) => seen.push(`error ${(e as ApiError).status}`) }, async () => {
       throw new ApiError(404, 'not_found', 'gone');
-    });
+    }, stream().make);
     await new Promise((r) => setTimeout(r, 20));
     stop();
     expect(seen).toEqual(['error 404']);
@@ -104,10 +125,42 @@ describe('watchRoom', () => {
     const stop = watchRoom('K7Q2', { room: () => seen.push('room'), error: () => undefined }, async () => {
       calls++;
       return room;
-    });
+    }, stream().make);
     stop();
     await new Promise((r) => setTimeout(r, 10));
     expect(calls).toBe(1);
     expect(seen).toEqual([]);
+  });
+  it('takes a battle_room event for its own room without reading again', async () => {
+    const seen: string[] = [];
+    let calls = 0;
+    const s = stream();
+    const stop = watchRoom('K7Q2', { room: (r) => seen.push(`${r.code}:${r.state}`), error: () => undefined }, async () => {
+      calls++;
+      return room;
+    }, s.make);
+    await new Promise((r) => setTimeout(r, 10));
+    s.sources[0].send('battle_room', { room: { code: 'K7Q2', state: 'running' }, table: [] });
+    s.sources[0].send('battle_room', { room: { code: 'ZZZZ', state: 'running' }, table: [] });
+    stop();
+    expect(seen).toEqual(['K7Q2:undefined', 'K7Q2:running']);
+    expect(calls).toBe(1);
+  });
+  it('reads the room again when the stream reconnects', async () => {
+    let calls = 0;
+    const s = stream();
+    const stop = watchRoom('K7Q2', { room: () => undefined, error: () => undefined }, async () => {
+      calls++;
+      return room;
+    }, s.make);
+    await new Promise((r) => setTimeout(r, 10));
+    s.sources[0].onerror?.(new Event('error'));
+    s.sources[0].onopen?.(new Event('open'));
+    expect(calls).toBe(1);
+    // A new source opens after the failure; its open is the reconnect.
+    s.sources[1].onopen?.(new Event('open'));
+    await new Promise((r) => setTimeout(r, 10));
+    stop();
+    expect(calls).toBe(2);
   });
 });
