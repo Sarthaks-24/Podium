@@ -3,17 +3,18 @@ package battles
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 )
 
 type fakePins struct {
 	pinned bool
 	err    error
-	calls  int
+	calls  atomic.Int64 // Start is tested with several callers at once
 }
 
 func (f *fakePins) PinnedInOpenContest(context.Context, int64) (bool, error) {
-	f.calls++
+	f.calls.Add(1)
 	return f.pinned, f.err
 }
 
@@ -55,8 +56,8 @@ func TestEligible(t *testing.T) {
 func TestEligibleAsksTheContestSeamOnlyWhenTheRestPasses(t *testing.T) {
 	pins := &fakePins{}
 	Eligible(context.Background(), Candidate{ID: 1}, pins)
-	if pins.calls != 0 {
-		t.Errorf("the seam was asked %d times for a problem that is not allowed", pins.calls)
+	if n := pins.calls.Load(); n != 0 {
+		t.Errorf("the seam was asked %d times for a problem that is not allowed", n)
 	}
 }
 
