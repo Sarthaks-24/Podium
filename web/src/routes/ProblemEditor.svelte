@@ -247,13 +247,15 @@
   const validationPoll = poller<Validation>('/validation', () => isPending(validation), (v) => {
     const was = validation;
     validation = v;
-    if (isPending(was) && !isPending(v)) {
+    // Pending before, or a new one that started and ended between two looks.
+    if ((isPending(was) || was?.id !== v.id) && !isPending(v)) {
       justFinished = true;
       void refreshProblem();
     }
   });
   const genPoll = poller<Generation>('/generation', () => genPending, (g) => {
-    const wasPending = genPending;
+    // A quick judge can finish outputs this page waits for (`chained`) before the first look at them.
+    const wasPending = genPending || chained;
     generation = g;
     if (wasPending && !(g.state === 'queued' || g.state === 'running')) {
       chained = false;
@@ -336,16 +338,19 @@
     void restore();
     if (page.state === 'missing') setTitle('Problem not found');
     if (page.state !== 'ready' || !problem) return;
+    // Read in the order the judge works: each step queues the next one as it
+    // ends, so a step read as ended has its next one in the later read.
+    if (hasGenerator) inputGen = await latest<InputGeneration>('/input-generation');
+    await loadProof();
+    generation = await latest<Generation>('/generation');
     const v = await latest<Validation>('/validation');
     if (!page.live) return;
     validation = v && problem ? { ...v, current: v.content_hash === problem.content_hash } : null;
-    validationPoll.schedule();
-    generation = await latest<Generation>('/generation');
-    genPoll.schedule();
-    await loadProof();
-    if (!hasGenerator || !page.live) return;
-    inputGen = await latest<InputGeneration>('/input-generation');
+    // It passed after the problem was read.
+    if (v?.state === 'passed' && !problem?.validated) void refreshProblem();
     inputPoll.schedule();
+    genPoll.schedule();
+    validationPoll.schedule();
   }
 
   async function loadProof() {
