@@ -17,9 +17,11 @@ test('a setter signs in and reads a validation report', async ({ page }) => {
 
   await row.getByRole('link', { name: 'A plus B', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('A plus B');
-  await expect(page.getByText(/Reference solution passed 6 of 6 tests/)).toBeVisible();
-  await expect(page.getByText(/Validator accepted 6 of 6 inputs/)).toBeVisible();
   // The statement preview renders KaTeX from the real statement.
   await expect(page.locator('.katex').first()).toBeVisible();
+  // The validation report is on the Checking tab.
+  await page.getByRole('tab', { name: 'Checking' }).click();
+  await expect(page.getByText(/Reference solution passed 6 of 6 tests/)).toBeVisible();
+  await expect(page.getByText(/Validator accepted 6 of 6 inputs/)).toBeVisible();
   await page.screenshot({ path: `${test.info().project.testDir}/../../cache/screenshots-m2/live-editor-1280.png`, fullPage: true });
 });

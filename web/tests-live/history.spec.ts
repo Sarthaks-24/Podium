@@ -2,8 +2,8 @@
 // validated (the M2 end-to-end run imports it): an organiser runs a contest
 // with A plus B; a student opens problem A; the organiser edits the pinned
 // problem's statement while the contest is live, which needs a reason, and
-// moves the contest to the new revision from the console; the student's
-// open workspace then shows "Statement updated" and the line diff. The
+// presses Update students now in the live view; only then does the
+// student's open workspace show the new statement, without a reload. The
 // contest is ended at the end, so no later edit of A plus B needs a reason.
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
@@ -17,6 +17,8 @@ async function signIn(browser: Browser, email: string, role: 'admin' | 'student'
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.setViewportSize({ width: 1440, height: 900 });
+  // A stale step fails here with its own error, not as a test timeout in the clean-up.
+  page.setDefaultTimeout(20_000);
   await page.goto('/signin');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Role').selectOption(role);
@@ -25,7 +27,7 @@ async function signIn(browser: Browser, email: string, role: 'admin' | 'student'
   return page;
 }
 
-test('a statement edited mid-contest reaches the student with its diff', async ({ browser }) => {
+test('a statement edited mid-contest reaches the student after Update students now', async ({ browser }) => {
   test.setTimeout(240_000);
   const stamp = Date.now().toString(36);
   const title = `Live history ${stamp}`;
@@ -63,45 +65,45 @@ test('a statement edited mid-contest reaches the student with its diff', async (
     await admin.getByRole('row', { name: /A plus B/ }).getByRole('link', { name: 'A plus B', exact: true }).click();
     await expect(admin.locator('.live-note')).toContainText(title);
     await expect(admin.locator('.live-note')).toContainText('live with this problem.');
-    const statement = admin.getByLabel('Statement', { exact: true });
-    const before = (await statement.inputValue()).replace(/\n*Revision check [^\n]*$/, '');
-    await statement.fill(`${before}\n\n${line}`);
+    // The statement is a CodeMirror editor: add the line at its end.
+    await admin.locator('#statement_md').click();
+    await admin.keyboard.press('ControlOrMeta+End');
+    await admin.keyboard.insertText(`\n\n${line}`);
     await admin.getByRole('button', { name: 'Save changes' }).click();
     await expect(admin.locator('#reason-error')).toBeVisible();
     await expect(admin.getByLabel('Reason for this change')).toBeFocused();
     await admin.getByLabel('Reason for this change').fill(`Live history check ${stamp}`);
     await admin.getByRole('button', { name: 'Save changes' }).click();
-    const history = admin.getByRole('region', { name: 'History' });
-    const newest = history.getByRole('listitem').first();
-    await expect(newest).toContainText('Statement changed.');
-    await expect(newest).toContainText(`Reason: Live history check ${stamp}`);
-    const rev = Number((await newest.locator('.rev').innerText()).replace(/\D/g, ''));
+    // The save is kept as the current version, with its reason.
+    await admin.getByRole('button', { name: 'More' }).click();
+    await admin.locator('#problem-menu').getByRole('button', { name: 'Version history' }).click();
+    const newest = admin.getByRole('region', { name: 'Version history' }).getByRole('listitem').first();
+    await expect(newest).toContainText('Current version');
+    await expect(newest).toContainText(`Live history check ${stamp}`);
 
-    // The console, one link away, moves the contest to the new revision.
-    await admin.locator('.live-note').getByRole('link', { name: `Open the console of ${title}` }).click();
+    // The live view, one link away, gives the edited problem to students.
+    await admin.getByRole('link', { name: `Open the live view of ${title}` }).click();
     await expect(admin).toHaveURL(new RegExp(`${contestPath}/console#versions-title$`));
-    await expect(admin.getByRole('region', { name: 'Needs attention' })).toContainText('Problem A has a newer revision for students');
-    const versions = admin.getByRole('region', { name: 'Problem revisions' });
-    await versions.getByRole('button', { name: 'Update students now for problem A' }).click();
-    const confirm = admin.getByRole('dialog', { name: 'Update students now to the new version of problem A?' });
+    const attention = admin.getByRole('region', { name: 'Needs attention' });
+    await expect(attention).toContainText('Problem A was edited. Students still see the old statement.');
+    // Until then the student's open problem has not changed.
+    await expect(student.locator('main')).not.toContainText(line);
+    await attention.getByRole('button', { name: 'Update students now for problem A' }).click();
+    const confirm = admin.getByRole('dialog', { name: 'Update students now to the edited problem A?' });
     await expect(confirm).toContainText('Only the statement changed, so no submission is judged again.');
     await confirm.getByRole('button', { name: 'Update students now' }).click();
-    await expect(admin.getByText('Students now get the new version of problem A', { exact: true })).toBeVisible();
-    await expect(versions).toContainText(`A plus B, revision ${rev}`);
 
-    // The student's open workspace shows the update and the diff, without a reload.
-    const update = student.getByText(/^Statement updated \d\d:\d\d\./);
-    await expect(update).toBeVisible({ timeout: 30_000 });
-    await expect(student.locator('main')).toContainText(line);
-    await student.getByRole('button', { name: 'See what changed' }).click();
-    const diff = student.getByRole('dialog', { name: 'What changed in problem A' });
-    await expect(diff.locator('.line.add').filter({ hasText: line })).toHaveCount(1);
-    await student.screenshot({ path: `${test.info().project.testDir}/../../cache/screenshots-history/live-diff-1440.png` });
-    await diff.getByRole('button', { name: /Close/ }).click();
+    // The student's open workspace shows the new statement without a reload.
+    await expect(student.locator('main')).toContainText(line, { timeout: 30_000 });
+    await student.screenshot({ path: `${test.info().project.testDir}/../../cache/screenshots-history/live-updated-1440.png` });
+
+    // The announcement is ready to post and never posted by itself.
+    const announce = admin.getByRole('dialog', { name: 'Announce to every student' });
+    await expect(announce.getByLabel('Announcement (Markdown)')).toHaveValue(/The statement of problem A was updated/);
   } finally {
     // Leave nothing live with A plus B, pass or fail.
     await admin.goto(`${contestPath}/console`);
-    await admin.getByRole('button', { name: 'End the contest now' }).click();
+    await admin.getByRole('button', { name: 'End now', exact: true }).click();
     await admin.getByRole('dialog', { name: 'End the contest now?' }).getByRole('button', { name: 'End the contest' }).click();
     await expect(admin.getByText('Ended the contest', { exact: true })).toBeVisible();
   }

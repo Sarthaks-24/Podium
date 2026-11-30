@@ -24,6 +24,8 @@ async function signIn(browser: Browser, email: string, role: 'admin' | 'student'
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.setViewportSize({ width: 1440, height: 900 });
+  // A stale step fails here with its own error, not as a test timeout in the clean-up.
+  page.setDefaultTimeout(20_000);
   await page.goto('/signin');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Role').selectOption(role);
@@ -85,24 +87,24 @@ test('an organiser runs a contest that a student takes', async ({ browser }) => 
     await typeCode(student, AC);
     await student.getByRole('button', { name: 'Submit', exact: true }).click();
     const result = student.getByRole('region', { name: 'Result' });
-    await expect(result.locator('p.headline')).toHaveText('Accepted', { timeout: 120_000 });
+    await expect(result.locator('p.headline:visible')).toHaveText('Accepted', { timeout: 120_000 });
     await expect(rail.getByRole('link', { name: /Problem A, A plus B, 100 of 100 points/ })).toBeVisible({ timeout: 30_000 });
     await student.screenshot({ path: `${test.info().project.testDir}/../../cache/screenshots-m4/live-workspace-1440.png` });
 
-    await rail.getByRole('link', { name: 'Standings' }).click();
-    await expect(student.getByRole('heading', { level: 1, name: 'Standings' })).toBeVisible();
-    const mine = student.locator('tr.me');
+    // Standings opens over the workspace as a dialog.
+    await student.getByRole('button', { name: 'Standings' }).first().click();
+    const mine = student.getByRole('dialog', { name: 'Standings' }).locator('tr.me');
     await expect(mine).toContainText('(you)', { timeout: 30_000 });
     await expect(mine.locator('td.total')).toContainText('100');
     await student.screenshot({ path: `${test.info().project.testDir}/../../cache/screenshots-m4/live-standings-1440.png` });
 
     // The organiser sees the submission in the console feed.
-    await admin.getByRole('link', { name: 'Console', exact: true }).click();
-    await expect(admin.locator('.feed')).toContainText('Accepted', { timeout: 30_000 });
+    await admin.getByRole('link', { name: 'Live', exact: true }).click();
+    await expect(admin.getByRole('region', { name: 'Submissions' })).toContainText('Accepted', { timeout: 30_000 });
   } finally {
     // Leave nothing live with A plus B, pass or fail.
     await admin.goto(`${contestPath}/console`);
-    await admin.getByRole('button', { name: 'End the contest now' }).click();
+    await admin.getByRole('button', { name: 'End now', exact: true }).click();
     await admin.getByRole('dialog', { name: 'End the contest now?' }).getByRole('button', { name: 'End the contest' }).click();
     await expect(admin.getByText('Ended the contest', { exact: true })).toBeVisible();
   }

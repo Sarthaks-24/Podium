@@ -43,19 +43,19 @@ test('an organiser tries a problem as a student', async ({ page }) => {
 
   await page.getByLabel('Language').selectOption('python3');
   await typeCode(page, AC);
-  await page.getByRole('button', { name: 'Run on samples' }).first().click();
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
   const result = page.getByRole('region', { name: 'Result' });
-  // A passed sample shows its verdict line only (P5), so read the headline.
-  await expect(result.locator('p.headline')).toHaveText(/^Passed (\d+) of \1 samples?/, { timeout: 60_000 });
+  // A passed example shows its verdict line only (P5), so read the headline.
+  await expect(result.locator('p.headline:visible')).toHaveText(/^(All \d+ examples|The example) passed$/, { timeout: 60_000 });
 
   await typeCode(page, WA);
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
-  await expect(result.locator('p.headline')).toHaveText('Partial, 40 of 100', { timeout: 90_000 });
+  await expect(result.locator('p.headline:visible')).toHaveText('Partial, 40 of 100', { timeout: 90_000 });
 
   // The organiser gap between submits is 5 seconds.
   await page.waitForTimeout(5_500);
   await typeCode(page, AC);
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
-  await expect(result.locator('p.headline')).toHaveText('Accepted', { timeout: 90_000 });
+  await expect(result.locator('p.headline:visible')).toHaveText('Accepted', { timeout: 90_000 });
   await page.screenshot({ path: `${test.info().project.testDir}/../../cache/screenshots-m3/live-workspace-1440.png` });
 });

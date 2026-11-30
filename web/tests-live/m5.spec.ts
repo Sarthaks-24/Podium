@@ -26,9 +26,12 @@ async function useFakeProvider(page: Page) {
   await expect(page.getByRole('button', { name: 'Generate draft' })).toBeEnabled();
 }
 
-/** Waits for the wizard's draft, opens it, and waits until it is validated. */
+/** Reviews the wizard's answer, creates the draft, opens it, and waits until it is validated. */
 async function followDraftToValidated(page: Page, shot: string) {
   await expect(page.getByText('Writing the problem').first()).toBeVisible();
+  // The answer waits for a review; no problem exists until Create draft.
+  await expect(page.getByRole('heading', { name: "Review the AI's answer" })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Create draft' }).click();
   // The wizard waits through validation: "Open the draft" once it passed, "in the editor" while it still runs.
   const open = page.getByRole('link', { name: /^Open the draft( in the editor)?$/ });
   await expect(open).toBeVisible({ timeout: 200_000 });
