@@ -165,4 +165,7 @@ Programs are wrong or do not compile until the last `SOLVE_LAST_S` seconds (defa
 
 What to read from the pair of runs: the contest's own submit wait and total (`summarize.py` on the contest log, or `GET /api/admin/metrics`) with and without the battle run. They must not move beyond the noise between two runs of `contest.js` alone, because battle jobs sit behind every contest job. `battle_verdict_s` shows what the battle players pay for that. Battle jobs appear in the metrics under `battle_submit` and `battle_run`, not under `submit` and `run`.
 
-This driver has not been run: it needs the laptop VM. Its first run belongs in a dated section of the calibration notes.
+The first runs, on 2026-11-27 (laptop VM) and 2026-11-30 (WSL2), are in dated sections of the calibration notes. Two lessons from them:
+
+- Use WSL2 or a cloud VM, not the VirtualBox laptop VM. It stops for up to four minutes at a time, with or without load.
+- On a laptop, stay on mains power for the whole set. The judge was 1.6 times faster on mains power than on battery, so runs made on different power cannot be compared.
