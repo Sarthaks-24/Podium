@@ -342,6 +342,8 @@
     // ends, so a step read as ended has its next one in the later read.
     if (hasGenerator) inputGen = await latest<InputGeneration>('/input-generation');
     await loadProof();
+    // No poll runs until every read is in, or a slow read could undo a newer answer.
+    proofPoll.stop();
     generation = await latest<Generation>('/generation');
     const v = await latest<Validation>('/validation');
     if (!page.live) return;
@@ -349,6 +351,7 @@
     // It passed after the problem was read.
     if (v?.state === 'passed' && !problem?.validated) void refreshProblem();
     inputPoll.schedule();
+    proofPoll.schedule();
     genPoll.schedule();
     validationPoll.schedule();
   }

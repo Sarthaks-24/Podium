@@ -505,3 +505,28 @@ test('already_offered and not_offered reload the state so the right control show
   await expect(row(page, 'Java').locator('.lang-state')).toHaveText('Offered');
   await expect(page.getByRole('button', { name: 'Fix Java with AI' })).toHaveCount(0);
 });
+
+test('a check that ends while the page still loads is followed to its validation', async ({ page }) => {
+  // The page's own read of the validation is slow: it answers from before the
+  // check ended, after the server has queued the validation (v2.2.0 review).
+  await setup(page, { script: [RUNNING, MIXED] });
+  let reads = 0;
+  let slowAnswered = false;
+  await page.route('**/api/admin/problems/1/validation', async (route) => {
+    if (++reads === 1) {
+      await new Promise((done) => setTimeout(done, 3000));
+      slowAnswered = true;
+      return bank.apiError(route, 404, 'not_found', 'Validation was never asked for.');
+    }
+    return bank.json(route, 200, {
+      id: 9, state: 'queued', content_hash: 'h', current: true, queued_at: Date.now(), finished_at: null, queue_position: 1,
+      compile: [], tests: [], summary: null, error: null,
+    });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/problems/1');
+  await expect.poll(() => slowAnswered, { timeout: 10_000 }).toBe(true);
+  // Let the late answer reach the page before looking.
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/^Validating/).first()).toBeVisible({ timeout: 8_000 });
+});
