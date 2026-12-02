@@ -144,7 +144,7 @@ export interface NavItem {
 
 /**
  * The main navigation by role: a student's contests, and Battles when the
- * server has them on (`battles`) and Points when contest points are on (`points`); an organiser's contests and problems, and the Dashboard for admins and owners.
+ * server has them on (`battles`, every role) and Points when contest points are on (`points`, students); an organiser's contests and problems, and the Dashboard for admins and owners.
  */
 export function mainNav(role: Role, battles = false, points = false): NavItem[] {
   if (role === 'student') {
@@ -157,6 +157,7 @@ export function mainNav(role: Role, battles = false, points = false): NavItem[] 
     { section: 'contests', href: '/admin/contests', label: 'Contests' },
     { section: 'problems', href: '/admin/problems', label: 'Problems' },
   ];
+  if (battles) items.push({ section: 'battles', href: '/battles', label: 'Battles' });
   if (role === 'admin' || role === 'owner') items.push({ section: 'dashboard', href: '/admin/dashboard', label: 'Dashboard' });
   return items;
 }

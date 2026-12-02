@@ -6,8 +6,9 @@
   the name other players see; and the leaderboard of place, player, rating
   and battles. The rating and the leaderboard come from routes of a later
   stage: a 404 from either hides that area, and so do they while the server
-  lacks them. A 404 from the battle name (battles off, or a staff account)
-  shows the off page. Takes no props.
+  lacks them. Every role has a battle name. A 404 from the battle name shows
+  the off page only when the battles route for topics answers 404 too; if
+  topics answer, the page says it could not be found. Takes no props.
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
@@ -15,18 +16,29 @@
   import PageState from '../../components/PageState.svelte';
   import { formatDateTime } from '../../lib/format';
   import { setTitle } from '../../lib/head';
+  import { getJSON } from '../../lib/api';
   import { loader } from '../../lib/loader.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { routeTitle } from '../../lib/routing';
+  import { session } from '../../lib/session.svelte';
   import { getBattleName, getLeaderboard, getMyBattles, isMissing, normaliseCode, validCode, type BattleLeaderboard, type BattleMe } from './api';
   import BattleName from './BattleName.svelte';
   import Refusal from './Refusal.svelte';
 
   let name = $state('');
+  let switchedOff = $state(true);
   const page = loader(
     () => getBattleName(),
     (n) => (name = n.name),
   );
+
+  /** On a 404 from the name, tells battles off (topics 404 too) from a name route that is missing alone. */
+  async function checkOff() {
+    switchedOff = await getJSON('/api/battles/topics').then(
+      () => false,
+      (e) => isMissing(e),
+    );
+  }
 
   let me = $state<BattleMe | null>(null);
   let meState = $state<'loading' | 'ready' | 'hidden' | 'error'>('loading');
@@ -80,7 +92,15 @@
 {#if page.state === 'loading'}
   <PageState kind="loading" message="Loading battles" shape="rows" />
 {:else if page.state === 'missing'}
-  <Refusal kind="off" />
+  {#await checkOff()}
+    <PageState kind="loading" message="Loading battles" shape="rows" />
+  {:then}
+    {#if switchedOff}
+      <Refusal kind="off" />
+    {:else}
+      <PageState kind="missing" message="Your battle name could not be found. Reload the page, or sign out and sign in again." parent={{ href: session.user?.role === 'student' ? '/' : '/admin/contests', label: 'Back to your contests' }} />
+    {/if}
+  {/await}
 {:else if page.state === 'forbidden'}
   <Refusal kind="blocked" />
 {:else if page.state !== 'ready'}

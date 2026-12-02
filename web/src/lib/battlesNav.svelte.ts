@@ -1,5 +1,5 @@
 /**
- * Whether the Battles link shows in a student's navigation (v2.2.0, stage J2).
+ * Whether the Battles link shows in the navigation (every role) (v2.2.0, stage J2).
  *
  * The server has one switch for battles and /api/me does not carry it, so
  * the shell asks the cheapest battles route, GET /api/battles/topics, once

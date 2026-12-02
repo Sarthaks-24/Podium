@@ -64,7 +64,8 @@ describe('main navigation', () => {
   it('adds Battles for a student only when the server has them on', () => {
     expect(mainNav('student', true).map((l) => l.label)).toEqual(['Contests', 'Battles']);
     expect(mainNav('student', false).map((l) => l.label)).toEqual(['Contests']);
-    expect(mainNav('organiser', true).map((l) => l.label)).toEqual(['Contests', 'Problems']);
+    expect(mainNav('organiser', true).map((l) => l.label)).toEqual(['Contests', 'Problems', 'Battles']);
+    expect(mainNav('owner', true).map((l) => l.label)).toEqual(['Contests', 'Problems', 'Battles', 'Dashboard']);
     for (const l of mainNav('student', true)) expect(matchRoute(l.href).route.section, l.href).toBe(l.section);
     expect(matchRoute('/battles/join/K7Q2').params).toEqual({ code: 'K7Q2' });
   });
@@ -73,7 +74,7 @@ describe('main navigation', () => {
     expect(mainNav('student', false, true).map((l) => l.label)).toEqual(['Contests', 'Points']);
     expect(mainNav('student', true, true).map((l) => l.label)).toEqual(['Contests', 'Battles', 'Points']);
     expect(mainNav('student', false, false).map((l) => l.label)).toEqual(['Contests']);
-    expect(mainNav('admin', true, true).map((l) => l.label)).toEqual(['Contests', 'Problems', 'Dashboard']);
+    expect(mainNav('admin', true, true).map((l) => l.label)).toEqual(['Contests', 'Problems', 'Battles', 'Dashboard']);
     expect(matchRoute('/points').route.section).toBe('points');
   });
 

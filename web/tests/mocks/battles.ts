@@ -71,6 +71,8 @@ export interface Options {
   blocked?: number[];
   /** Student ids who started with the hide-me setting on. */
   hidden?: number[];
+  /** Roles other than student, by user id (v2.2.5, stage E). */
+  roles?: Record<number, 'organiser' | 'admin' | 'owner'>;
 }
 
 const CODES = ['K7Q2', 'M4X9', 'P3H8', 'W6T5', 'B9R2', 'D2F7'];
@@ -91,6 +93,8 @@ export class BattlesServer {
   private nextId = 1;
   private codes = 0;
 
+  roles: Record<number, string>;
+
   constructor(options: Options = {}, users = makeUsers()) {
     this.on = options.on ?? true;
     this.playersMax = options.playersMax ?? 15;
@@ -98,6 +102,7 @@ export class BattlesServer {
     this.rating = options.rating ?? false;
     this.blocked = new Set(options.blocked ?? []);
     this.hidden = new Set(options.hidden ?? []);
+    this.roles = options.roles ?? {};
     this.users = users;
   }
 
@@ -261,7 +266,7 @@ export async function install(page: Page, server: BattlesServer, userId: number)
       if (method !== 'GET') server.log.push({ user: userId, method, path, body });
 
       if (path === '/api/me') {
-        return json(route, 200, { id: u.id, email: u.email, name: u.name, avatar_url: '', role: 'student', theme: '', verdicts: 'standard', editor_colours: 'night', theme_custom: null, leaderboards_hidden: server.hidden.has(userId), keep_mode: 'nobody', remembered: false });
+        return json(route, 200, { id: u.id, email: u.email, name: u.name, avatar_url: '', role: server.roles[userId] ?? 'student', theme: '', verdicts: 'standard', editor_colours: 'night', theme_custom: null, leaderboards_hidden: server.hidden.has(userId), keep_mode: 'nobody', remembered: false });
       }
       if (path === '/api/auth/config') return json(route, 200, { mode: 'production', contact_email: 'priya@college.edu' });
       if (path === '/api/events') return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream' }, body: (server.pushed.get(userId)?.splice(0).join('') ?? '') + `event: clock\ndata: ${JSON.stringify({ server_now: Date.now() })}\n\n` });

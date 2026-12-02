@@ -66,16 +66,13 @@
   /** False when the row names a role the person signed in does not have. */
   const allowed = $derived(mayOpen(route, session.user?.role));
   const nav = $derived(session.user ? mainNav(session.user.role, battlesNav.on, pointsNav.on) : []);
-  // Battles are one switch on the server; a student's link shows only while it is on (lib/battlesNav); the Points link the same way (lib/pointsNav).
+  // Battles are one switch on the server; the link shows only while it is on, for every role (lib/battlesNav); the Points link the same way (lib/pointsNav).
   const userRole = $derived(session.user?.role);
   $effect(() => {
-    if (userRole === 'student') {
-      void probeBattles();
-      void probePoints();
-    } else {
-      forgetBattles();
-      forgetPoints();
-    }
+    if (userRole) void probeBattles();
+    else forgetBattles();
+    if (userRole === 'student') void probePoints();
+    else forgetPoints();
   });
 
   // A screen sets its own title; the forbidden state stands in for it.
