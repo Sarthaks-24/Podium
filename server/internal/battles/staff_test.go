@@ -103,6 +103,7 @@ func TestForgetRemovesBattleName(t *testing.T) {
 	r.advanceTo(40, time.Minute)
 	r.sweep(t)
 	a := &auth.Service{DB: r.svc.DB, OwnerEmail: "owner@college.edu", Now: r.svc.Now}
+	a.OnForget = r.svc.Forget
 	if _, err := a.Forget(ctx, "ana@college.edu", true, false); err != nil {
 		t.Fatal(err)
 	}

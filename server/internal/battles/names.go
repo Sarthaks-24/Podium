@@ -224,3 +224,22 @@ func (s *Service) ResetName(ctx context.Context, userID int64) (string, error) {
 	}
 	return name, tx.Commit()
 }
+
+// Forget deletes the battle name and battle drafts of a forgotten account,
+// inside the forget transaction (auth.Service.OnForget). Results and ratings
+// stay; they show the account's "Removed user" placeholder.
+func (s *Service) Forget(ctx context.Context, tx *sql.Tx, userID int64) ([]auth.ForgetCount, error) {
+	var counts []auth.ForgetCount
+	for _, st := range []struct{ what, q string }{
+		{"battle names", "DELETE FROM battle_names WHERE user_id = ?"},
+		{"battle drafts", "DELETE FROM battle_drafts WHERE user_id = ?"},
+	} {
+		res, err := tx.ExecContext(ctx, st.q, userID)
+		if err != nil {
+			return nil, err
+		}
+		n, _ := res.RowsAffected()
+		counts = append(counts, auth.ForgetCount{What: st.what, N: n})
+	}
+	return counts, nil
+}

@@ -37,6 +37,11 @@ func TestNewServicesWiresSessionEndsToTheKeys(t *testing.T) {
 	if svc.auth.OnSessionsEnded == nil {
 		t.Fatal("OnSessionsEnded is not set after newServices")
 	}
+	// Forgetting an account must also delete its battle name and drafts,
+	// which only the battles package may name (internal/separation).
+	if svc.auth.OnForget == nil {
+		t.Fatal("OnForget is not set after newServices")
+	}
 	svc.aiKeys.Put("tok", ai.KeyEntry{Provider: ai.ProviderAnthropic, Key: ai.NewSecret("sk-" + "ant-test-fake")})
 	sum := sha256.Sum256([]byte("tok"))
 	svc.auth.OnSessionsEnded([]string{hex.EncodeToString(sum[:])})

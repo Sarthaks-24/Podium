@@ -113,8 +113,6 @@ func (s *Service) Forget(ctx context.Context, email string, apply, allowOwner bo
 	steps := []step{
 		{"sessions", "DELETE FROM sessions WHERE user_id = ?", []any{r.UserID}},
 		{"drafts", "DELETE FROM drafts WHERE user_id = ?", []any{r.UserID}},
-		{"battle names", "DELETE FROM battle_names WHERE user_id = ?", []any{r.UserID}},
-		{"battle drafts", "DELETE FROM battle_drafts WHERE user_id = ?", []any{r.UserID}},
 		{"integrity events", "DELETE FROM integrity_events WHERE user_id = ?", []any{r.UserID}},
 		{"browser hashes on submissions", "UPDATE submissions SET client_hash = '' WHERE user_id = ? AND client_hash <> ''", []any{r.UserID}},
 		// An extension's reason can be an accommodation, which is
@@ -130,6 +128,13 @@ func (s *Service) Forget(ctx context.Context, email string, apply, allowOwner bo
 		}
 		n, _ := res.RowsAffected()
 		r.Counts = append(r.Counts, ForgetCount{st.what, n})
+	}
+	if s.OnForget != nil {
+		counts, err := s.OnForget(ctx, tx, r.UserID)
+		if err != nil {
+			return ForgetReport{}, err
+		}
+		r.Counts = append(r.Counts, counts...)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET email = ?, name = ?, avatar_url = '', google_sub = NULL, disabled = 1,
 		role = 'student' WHERE id = ?`, r.PlaceholderEmail, r.Placeholder, r.UserID); err != nil {

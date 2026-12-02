@@ -120,6 +120,12 @@ type Service struct {
 	// forgotten. An id is the session token's hash.
 	OnSessionsEnded func(ids []string)
 
+	// OnForget, when set, runs inside the Forget transaction so another
+	// package can delete the rows it owns about the account (battles: the
+	// battle name and drafts). Its counts join the forget report. An error
+	// rolls the whole forget back.
+	OnForget func(ctx context.Context, tx *sql.Tx, userID int64) ([]ForgetCount, error)
+
 	// org caches the site settings (site.go).
 	org orgCache
 	// keep caches the keep-signed-in setting (keep.go).
