@@ -572,5 +572,158 @@ fi
 if fn cmd_upgrade | grep -q 'keep_previous_reset "$PREVIOUS.new"'; then pass "cmd_upgrade keeps the pre-start step through keep_previous_reset"; else fail "cmd_upgrade must call keep_previous_reset"; fi
 if fn cmd_upgrade | grep -q 'keep_previous_units "\$PREVIOUS.new/systemd"'; then pass "cmd_upgrade keeps the units and the slice drop-in through keep_previous_units"; else fail "cmd_upgrade must call keep_previous_units"; fi
 
+# C4: acceptance stops writers before the migration and resumes services in order.
+run_upgrade_accept_order() (
+  local calls="$tmp/c4-upgrade.calls" fakebin="$tmp/c4-bin"
+  mkdir -p "$fakebin"
+  : > "$calls"
+  export CALLS="$calls"
+  export PATH="$fakebin:$PATH"
+  export LIB="$tmp/lib"
+  export PREVIOUS="$tmp/previous"
+  mkdir -p "$PREVIOUS"
+  printf 'upgraded_to=test-release\n' > "$PREVIOUS/MANIFEST"
+  systemctl() {
+    printf 'systemctl %s\n' "$*" >> "$CALLS"
+    [[ $1 != is-active ]]
+  }
+  runuser() {
+    [[ $1 == -u && $2 == podium && $3 == -- ]] || return 99
+    shift 3
+    "$@"
+  }
+  log() { :; }
+  envval() { :; }
+  wait_healthz() { printf 'health\n' >> "$CALLS"; }
+  litestream_configured() { return 0; }
+  db_group_rw() { :; }
+  write_manifest() { :; }
+  cmd_verify() { :; }
+  release_name() { echo test-release; }
+  podium-server() { printf 'podium-server %s\n' "$*" >> "$CALLS"; }
+  export -f systemctl runuser log envval wait_healthz litestream_configured db_group_rw write_manifest cmd_verify release_name podium-server
+  local db="$tmp/podium.db" ids="$tmp/ids.txt"
+  eval "$(fn upgrade_accept_step)"
+  eval "$(fn stop_upgrade_units)"
+  eval "$(fn upgrade_units_stopped)"
+  eval "$(fn upgrade_recovery_message)"
+  eval "$(fn finish_upgrade)"
+  upgrade_accept_step "$db" "$tmp/backup" test-release "$ids" "Accept these drafts" owner@college.edu >/dev/null
+  cat "$CALLS"
+)
+
+if ! grep -q 'upgrade_accept_step' <(fn cmd_upgrade); then
+  fail "cmd_upgrade does not route the acceptance flags through step 6"
+else
+  if fn cmd_upgrade | grep -Eq '^[[:space:]]+finish_upgrade "\$backup" "\$release"$'; then pass "upgrades without acceptance flags keep the existing finish path"; else fail "cmd_upgrade changed the no-accept finish path"; fi
+  if calls=$(run_upgrade_accept_order); then
+    expected="systemctl stop podium-backup.timer
+systemctl stop podium-litestream.service podium-server.service
+systemctl is-active --quiet podium-server.service
+systemctl is-active --quiet podium-litestream.service
+systemctl is-active --quiet podium-backup.service
+podium-server accept-ai-drafts -db $tmp/podium.db -ids $tmp/ids.txt -reason Accept these drafts -by owner@college.edu -migrate -tests /var/lib/podium/tests
+podium-server battle-ai-drafts -db $tmp/podium.db -ids $tmp/ids.txt
+systemctl start podium-server.service
+health
+systemctl start podium-judge.service
+systemctl start podium-litestream.service
+systemctl start podium-backup.timer"
+    if [[ $calls == "$expected" ]]; then pass "upgrade acceptance and finish follow the required call order"; else fail "upgrade acceptance order was: $calls"; fi
+  else
+    fail "upgrade acceptance call-order harness failed: $calls"
+  fi
+fi
+
+parse_accept_options() (
+  eval "$(fn parse_accept_flags)"
+  UPGRADE_ACCEPT_IDS=
+  UPGRADE_ACCEPT_REASON=
+  UPGRADE_ACCEPT_BY=
+  parse_accept_flags --accept-reason "Reviewed for contest" --accept-by owner@college.edu --accept-ai-drafts "$tmp/ids.txt"
+  printf '%s\n%s\n%s\n' "$UPGRADE_ACCEPT_IDS" "$UPGRADE_ACCEPT_REASON" "$UPGRADE_ACCEPT_BY"
+)
+if parsed=$(parse_accept_options) && [[ $parsed == "$tmp/ids.txt
+Reviewed for contest
+owner@college.edu" ]]; then
+  pass "upgrade accepts all three acceptance options in any order"
+else
+  fail "upgrade option parsing returned: $parsed"
+fi
+
+reject_partial_accept_options() (
+  eval "$(fn parse_accept_flags)"
+  die() { echo "$*"; exit 1; }
+  parse_accept_flags --accept-ai-drafts "$tmp/ids.txt"
+)
+if out=$(reject_partial_accept_options 2>&1); then
+  fail "upgrade accepted an incomplete set of acceptance options"
+else
+  code=$?
+  if [[ $code == 1 && $out == *"provide --accept-ai-drafts, --accept-reason and --accept-by together"* ]]; then pass "upgrade rejects incomplete acceptance options"; else fail "partial acceptance options returned exit $code: $out"; fi
+fi
+
+rb_c4=$(fn cmd_rollback)
+litestream_start_line=$(grep -nF 'systemctl start podium-litestream.service || true' <<<"$rb_c4" | cut -d: -f1)
+backup_timer_line=$(grep -nF 'systemctl start podium-backup.timer || true' <<<"$rb_c4" | cut -d: -f1)
+if [[ -n $litestream_start_line && -n $backup_timer_line ]] && (( backup_timer_line > litestream_start_line )); then
+  pass "rollback starts the backup timer after Litestream"
+else
+  fail "rollback must restart the backup timer after Litestream"
+fi
+
+run_upgrade_accept_lock_refused() (
+  local calls="$tmp/c4-lock-refused.calls"
+  : > "$calls"
+  export CALLS="$calls"
+  export LIB="$tmp/lib"
+  systemctl() { printf 'systemctl %s\n' "$*" >> "$CALLS"; [[ $1 != is-active ]]; }
+  runuser() { [[ $1 == -u && $2 == podium && $3 == -- ]] || return 99; shift 3; "$@"; }
+  envval() { :; }
+  podium-server() { echo "something has the database open (podium-server or Litestream)"; return 2; }
+  eval "$(fn upgrade_finish_command)"
+  eval "$(fn upgrade_recovery_message)"
+  eval "$(fn stop_upgrade_units)"
+  eval "$(fn upgrade_units_stopped)"
+  eval "$(fn upgrade_accept_step)"
+  if upgrade_accept_step "$tmp/podium.db" "$tmp/backup" test-release "$tmp/ids.txt" "Reviewed for next season" owner@college.edu; then code=0; else code=$?; fi
+  printf 'result=%s\n' "$code"
+)
+if out=$(run_upgrade_accept_lock_refused); then
+  state='Stopped now: podium-server, podium-judge, podium-litestream (backups to B2 are paused), podium-backup.timer. The site is down.'
+  resume="To finish: sudo $tmp/lib/install.sh upgrade-finish --accept-ai-drafts $tmp/ids.txt --accept-reason Reviewed\\ for\\ next\\ season --accept-by owner@college.edu"
+  if [[ $out == "$state"* && $out == *"$resume"* && $out == *"result=2"* ]]; then pass "a refused accept prints stopped units and the exact recovery command"; else fail "a refused accept recovery message was: $out"; fi
+else
+  fail "the lock-refusal harness failed: $out"
+fi
+
+run_upgrade_finish_active() (
+  local calls="$tmp/c4-finish-active.calls"
+  : > "$calls"
+  export CALLS="$calls"
+  export LIB="$tmp/lib"
+  export PREVIOUS="$tmp/previous-active"
+  mkdir -p "$PREVIOUS"
+  printf 'upgraded_to=test-release\n' > "$PREVIOUS/MANIFEST"
+  release_name() { echo test-release; }
+  manifest_get() { sed -n "s/^$2=//p" "$1" | head -n1; }
+  systemctl() { printf 'systemctl %s\n' "$*" >> "$CALLS"; return 0; }
+  die() { echo "$*"; return 1; }
+  eval "$(fn parse_accept_flags)"
+  eval "$(fn cmd_upgrade_finish)"
+  cmd_upgrade_finish --accept-ai-drafts "$tmp/ids.txt" --accept-reason "Accept these drafts" --accept-by owner@college.edu
+)
+if out=$(run_upgrade_finish_active 2>&1); then
+  fail "upgrade-finish continued while podium-server was active"
+else
+  code=$?
+  calls=$(cat "$tmp/c4-finish-active.calls")
+  if [[ $code == 2 && $calls == 'systemctl is-active --quiet podium-server.service' && $out == *"podium-server is running. Stop it with sudo systemctl stop podium-server, or roll back with sudo ./install.sh rollback."* ]]; then
+    pass "upgrade-finish exits 2 without other calls while the server is active"
+  else
+    fail "upgrade-finish active-server result was exit $code, calls '$calls', output '$out'"
+  fi
+fi
+
 if (( fails > 0 )); then echo "$fails install.sh check(s) failed"; exit 1; fi
 echo "install.sh checks passed"

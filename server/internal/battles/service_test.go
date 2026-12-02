@@ -3,11 +3,17 @@ package battles
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/migrations"
+	"github.com/Sarthaks-24/podium/internal/problems"
 )
 
 type rig struct {
@@ -126,6 +132,104 @@ func TestPoolCountsSkipUnaccepted(t *testing.T) {
 	}
 	if len(pool) != 1 || pool[0].ID != 1 {
 		t.Fatalf("pool = %+v, want only problem 1", pool)
+	}
+}
+
+func TestUpgradeAcceptKeepsPool(t *testing.T) {
+	ctx := context.Background()
+	oldPath := filepath.Join(t.TempDir(), "pre-upgrade.db")
+	d, err := db.Open(ctx, oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := ""
+	for _, name := range migrations.Files() {
+		version := strings.TrimSuffix(filepath.Base(name), ".sql")
+		if strings.HasPrefix(version, "0020_") {
+			break
+		}
+		base = version
+	}
+	if base == "" {
+		t.Fatal("no migrations before 0020 in embedded FS")
+	}
+	if _, err := db.MigrateTo(ctx, d, base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`INSERT INTO users (id, email, name, role, created_at)
+		VALUES (1, 'admin@college.edu', 'Admin', 'admin', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	r := &rig{svc: &Service{DB: d, Pins: &fakePins{}}}
+	r.problem(t, 1, "easy", true, `["arrays"]`, true, false, false)
+	r.problem(t, 2, "medium", true, `["arrays"]`, true, false, false)
+	if _, err := d.Exec(`UPDATE problems SET tags = '["ai draft"]', origin = 'ai' WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	preUpgradeAllowed := []int64{}
+	rows, err := d.Query(`SELECT id FROM problems WHERE battle_allowed = 1 AND validated_hash = content_hash
+		AND archived = 0 AND deleted = 0 AND battle_topics <> '[]' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		preUpgradeAllowed = append(preUpgradeAllowed, id)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(preUpgradeAllowed, []int64{1, 2}) {
+		t.Fatalf("pre-upgrade allowed set = %v, want [1 2]", preUpgradeAllowed)
+	}
+	if _, err := d.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	copyPath := filepath.Join(t.TempDir(), "upgraded.db")
+	data, err := os.ReadFile(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(copyPath, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := db.Open(ctx, copyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upgraded.Close()
+	if _, err := db.Migrate(ctx, upgraded); err != nil {
+		t.Fatal(err)
+	}
+	acceptCtx := auth.WithActor(ctx, auth.Actor{ID: 1, Email: "admin@college.edu", Role: auth.Admin})
+	accepted, refused, err := (&problems.Service{DB: upgraded}).Accept(acceptCtx, []int64{2}, "Accept for battle pool", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(accepted, []int64{2}) || len(refused) != 0 {
+		t.Fatalf("accepted = %v, refused = %v", accepted, refused)
+	}
+	pool, err := (&Service{DB: upgraded, Pins: &fakePins{}}).EligibleProblems(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]int64, len(pool))
+	for i, p := range pool {
+		got[i] = p.ID
+	}
+	if !slices.Equal(got, preUpgradeAllowed) {
+		t.Fatalf("upgraded eligible pool = %v, want pre-upgrade allowed set %v", got, preUpgradeAllowed)
 	}
 }
 
