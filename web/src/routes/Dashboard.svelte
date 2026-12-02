@@ -17,8 +17,10 @@
     pages show.
   - Ratings (RatingsTab, loaded with import() when first opened): battles
     and contest points for students; the owner-only controls show for owners.
+  - Bans (BansTab, loaded with import() when first opened): who is banned,
+    from where, and the Ban and Lift ban dialogs.
   The tab is in the address (?tab=live, ?tab=sign-in, ?tab=audit,
-  ?tab=staying-signed-in (owners only), ?tab=organisation, ?tab=ratings; People when
+  ?tab=staying-signed-in (owners only), ?tab=organisation, ?tab=ratings, ?tab=bans; People when
   none), so a link can open a tab and a reload keeps it. One request (GET
   /api/admin/people) loads them all, and again after each change to the
   list. The shell lets only admins and owners in; a 403 later (the role
@@ -45,7 +47,7 @@
   import { forbiddenText, routeTitle } from '../lib/routing';
   import { session } from '../lib/session.svelte';
 
-  type Tab = 'people' | 'live' | 'sign-in' | 'staying-signed-in' | 'audit' | 'prompts' | 'ratings' | 'organisation';
+  type Tab = 'people' | 'live' | 'sign-in' | 'staying-signed-in' | 'audit' | 'prompts' | 'ratings' | 'bans' | 'organisation';
   const isOwner = $derived(session.user?.role === 'owner');
   const tabs = $derived<{ id: Tab; label: string }[]>([
     { id: 'people', label: 'People' },
@@ -55,6 +57,7 @@
     { id: 'audit', label: 'Audit' },
     { id: 'prompts', label: 'AI prompts' },
     { id: 'ratings', label: 'Ratings' },
+    { id: 'bans', label: 'Bans' },
     ...(isOwner ? [{ id: 'organisation' as Tab, label: 'Organisation' }] : []),
   ]);
 
@@ -69,6 +72,24 @@
   type RatingsProps = { owner: boolean; onforbidden: () => void };
   let RatingsTab = $state<Component<RatingsProps> | null>(null);
   let ratingsFailed = $state(false);
+
+  // The Bans tab is loaded on demand too.
+  type BansProps = { onforbidden: () => void };
+  let BansTab = $state<Component<BansProps> | null>(null);
+  let bansFailed = $state(false);
+
+  async function loadBans() {
+    bansFailed = false;
+    try {
+      BansTab = (await import('../components/settings/BansTab.svelte')).default as unknown as Component<BansProps>;
+    } catch {
+      bansFailed = true;
+    }
+  }
+
+  $effect(() => {
+    if (tab === 'bans' && BansTab === null && !bansFailed) void loadBans();
+  });
 
   async function loadRatings() {
     ratingsFailed = false;
@@ -171,6 +192,18 @@
         </div>
       {:else if tab === 'ratings'}
         <p class="muted" role="status">Loading ratings.</p>
+      {/if}
+    </div>
+    <div id="settings-panel-bans" role="tabpanel" aria-labelledby="settings-tab-bans" hidden={tab !== 'bans'}>
+      {#if BansTab}
+        <BansTab onforbidden={forbid} />
+      {:else if bansFailed}
+        <div class="section">
+          <p class="field-error" role="alert">The Bans tab did not load. Check your connection, then try again.</p>
+          <button type="button" class="btn btn-secondary" onclick={() => void loadBans()}>Try again</button>
+        </div>
+      {:else if tab === 'bans'}
+        <p class="muted" role="status">Loading bans.</p>
       {/if}
     </div>
     {#if isOwner}

@@ -223,6 +223,21 @@ func (s *Service) Lift(ctx context.Context, id int64, reason string, by Actor) e
 	return tx.Commit()
 }
 
+// GetBan returns one ban by id, whether or not it is still in force, or a
+// not_found ChangeError.
+func (s *Service) GetBan(ctx context.Context, id int64) (*Ban, error) {
+	b, err := scanBan(s.DB.QueryRowContext(ctx, `SELECT `+banColumns+` FROM bans b JOIN users u ON u.id = b.user_id WHERE b.id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("There is no ban with that id.")
+	}
+	return b, err
+}
+
+// Live reports whether the ban is in force at now.
+func (b *Ban) Live(now time.Time) bool {
+	return b.LiftedAt == nil && (b.Until == nil || *b.Until > now.UnixMilli())
+}
+
 // ActiveBan returns a ban in force at now that refuses userID the thing
 // scope names, or nil when there is none. scope is the question, not the
 // ban: site asks about signing in, contests about any contest, contest

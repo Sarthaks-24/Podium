@@ -87,7 +87,7 @@ test.describe('ratings tab as an admin', () => {
     await expect(page.getByText('While a contest is running')).toBeVisible();
     // The admin's own switches and actions stay.
     await expect(page.getByRole('checkbox', { name: 'Show the battle leaderboard to students' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Block Asha Rao' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Ban Asha Rao from battles' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reset battle name of Asha Rao' })).toBeVisible();
   });
 
@@ -110,19 +110,13 @@ test.describe('ratings tab as an admin', () => {
     }
   });
 
-  test('an admin can block with a reason, and the server refusing an owner-only edit shows', async ({ page }) => {
+  test('the block control is a link to a battles ban, and a banned student links to the list', async ({ page }) => {
     const state = await open(page, { who: 'admin' });
     await ready(page);
-    await page.getByRole('button', { name: 'Block Asha Rao' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Block Asha Rao from battles' });
-    await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-    await expect(dialog.getByRole('alert')).toHaveText('Write the reason for the change.');
-    await dialog.getByLabel('Reason').fill('spamming rooms');
-    await dialog.getByRole('button', { name: 'Block', exact: true }).click();
-    await expect(dialog).toBeHidden();
-    expect(state.calls).toContainEqual({ method: 'PUT', path: '/api/admin/battles/blocks/7', body: { reason: 'spamming rooms' } });
-    await expect(studentRow(page, 'Asha Rao')).toContainText('Blocked from battles');
-    await expect(page.getByRole('button', { name: 'Unblock Asha Rao' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Ban Asha Rao from battles' })).toHaveAttribute('href', '/admin/dashboard?tab=bans&scope=battles&ban=asha%40college.edu');
+    await expect(page.getByRole('link', { name: 'Lift ban of Kabir Rao' })).toHaveAttribute('href', '/admin/dashboard?tab=bans&scope=battles&email=kabir%40college.edu');
+    await expect(page.getByRole('button', { name: /^(Block|Unblock) / })).toHaveCount(0);
+    expect(state.calls.filter((c) => c.path.includes('/blocks/'))).toEqual([]);
   });
 });
 
@@ -151,7 +145,7 @@ test.describe('ratings tab as the owner', () => {
     await expect(asha).toContainText('Fast Fox');
     await expect(asha).toContainText('1284');
     await expect(asha).toContainText('212');
-    await expect(studentRow(page, 'Kabir Rao')).toContainText('Blocked from battles');
+    await expect(studentRow(page, 'Kabir Rao')).toContainText('Banned from battles');
     await expect(studentRow(page, 'Meera Iyer')).toContainText('Not set');
     await expect(studentRow(page, 'Meera Iyer').getByRole('button', { name: /Reset battle name/ })).toBeDisabled();
   });
@@ -222,7 +216,7 @@ test.describe('ratings tab as the owner', () => {
     await expect(studentRow(page, 'Meera Iyer')).toContainText('120');
   });
 
-  test('reset name, unblock and End battle reuse the action word', async ({ page }) => {
+  test('reset name and End battle reuse the action word', async ({ page }) => {
     const state = await open(page, { who: 'owner' });
     await ready(page);
     await page.getByRole('button', { name: 'Reset battle name of Asha Rao' }).click();
@@ -231,13 +225,6 @@ test.describe('ratings tab as the owner', () => {
     await expect(confirm).toBeHidden();
     expect(state.calls).toContainEqual({ method: 'POST', path: '/api/admin/battles/names/7/reset', body: null });
     await expect(studentRow(page, 'Asha Rao')).toContainText('Asha');
-
-    await page.getByRole('button', { name: 'Unblock Kabir Rao' }).click();
-    confirm = page.getByRole('dialog', { name: 'Unblock Kabir Rao?' });
-    await confirm.getByRole('button', { name: 'Unblock' }).click();
-    await expect(confirm).toBeHidden();
-    expect(state.calls).toContainEqual({ method: 'DELETE', path: '/api/admin/battles/blocks/8', body: null });
-    await expect(studentRow(page, 'Kabir Rao')).not.toContainText('Blocked from battles');
 
     await page.getByRole('button', { name: 'End battle K7QZ' }).click();
     confirm = page.getByRole('dialog', { name: 'End battle K7QZ?' });

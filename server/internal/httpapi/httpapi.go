@@ -245,6 +245,7 @@ func New(d Deps) http.Handler {
 	battleSvc := d.battleService()
 	d.battleRoutes(mux, battleSvc, organiser)
 	d.pointsRoutes(mux, admin, owner)
+	d.bansRoutes(mux, organiser)
 	if d.Contests != nil {
 		console := &contests.Handlers{Contests: d.Contests, Auth: d.Auth, Submissions: d.Submissions, Problems: d.Problems, Log: d.Log,
 			Battles: battleSvc}

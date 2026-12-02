@@ -601,6 +601,9 @@ A battle is scored by the battle sweep once it has ended and none of its Submits
 | `PUT /api/admin/battles/leaderboard` | admin, owner | `{"shown":true}` | 200 `{"shown":true}`; 400 when `shown` is missing |
 | `GET /api/admin/battles?page=1` | admin, owner | | 200 `{"total","page","per":25,"rows":[BattleRow]}`, newest first |
 | `GET /api/admin/battles/{id}` | admin, owner | | 200 `Results` with real names; 404 for a room that has not ended |
+| `GET /api/admin/bans?scope=&active=1&contest_id=` | organiser, admin, owner | | 200 `{"bans":[Ban]}`, newest first; an organiser sees only `contest` bans of contests they organise |
+| `POST /api/admin/bans` | organiser (scope `contest` in a contest they organise), admin, owner | `{"email","scope":"site\|contests\|contest\|battles","contest_id"?,"until"? (unix ms),"reason" (10 to 500 characters)}` | 201 `Ban`; 403 `scope_not_allowed` (an organiser outside their contest, a role that may not ban that person); 404 `no_account`; 409 `already_banned`; 422 `contest_required`; 400 for a bad reason or an end date in the past. A contest ban is also written to the contest audit (`ban`) |
+| `POST /api/admin/bans/{id}/lift` | the roles that may make that ban | `{"reason"}` | 204; 403 `scope_not_allowed`; 404 `not_found`; 409 `not_active` (already lifted or ended). A contest ban is also written to the contest audit (`ban_lifted`) |
 | `GET /api/admin/battles/players` | admin, owner | | 200 `{"players":[{"user_id","name","email","battle_name","rating","battles","streak","best_streak","last_battle","blocked"}]}`, every student by name; `blocked` is true while a battles or site ban is in force; rating is 1200 before a first rated battle |
 | `PUT /api/admin/battles/ratings/{user}` | owner | `{"rating":1500,"reason":"seeded from the old league"}` | 200 `{"rating":1500}`; 400 for a blank reason, one over 200 characters or a rating outside -5000 to 5000; 404 for an id that is not a student |
 

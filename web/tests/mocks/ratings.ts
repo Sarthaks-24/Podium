@@ -106,13 +106,7 @@ export async function install(page: Page, options: RatingsOptions) {
         if (!state.points.points_on) return json(route, 404, { error: { code: 'not_found', message: 'This API route does not exist.' } });
         return json(route, 200, { players: state.students.map((s) => ({ user_id: s.user_id, name: s.name, email: s.email, total: s.points, contests: s.contests, hidden: false, last_activity: s.points_activity })) });
       }
-      let m = /^\/api\/admin\/battles\/blocks\/(\d+)$/.exec(path);
-      if (m) {
-        const s = state.students.find((x) => x.user_id === Number(m![1]))!;
-        s.blocked = method === 'PUT';
-        return json(route, 200, { blocked: s.blocked });
-      }
-      m = /^\/api\/admin\/battles\/names\/(\d+)\/reset$/.exec(path);
+      let m = /^\/api\/admin\/battles\/names\/(\d+)\/reset$/.exec(path);
       if (m) {
         const s = state.students.find((x) => x.user_id === Number(m![1]))!;
         s.battle_name = s.name.split(' ')[0];

@@ -13,6 +13,7 @@ import { BattlesServer, install as installBattles } from '../mocks/battles';
 import { CODE as BATTLE_CODE, installPlay, PlayRoom } from '../mocks/battle-play';
 import * as contests from '../mocks/contests';
 import * as pointsMock from '../mocks/points';
+import * as bans from '../mocks/bans';
 import * as problems from '../mocks/problems';
 import * as ratings from '../mocks/ratings';
 import * as screens from '../mocks/screens';
@@ -504,6 +505,24 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     steps: async (p) => {
       await p.getByRole('button', { name: 'Edit rating of Asha Rao' }).click();
       await expect(p.getByRole('dialog', { name: 'Edit rating for Asha Rao' })).toBeVisible();
+    },
+  },
+
+  // Bans tab of the Dashboard (v2.2.5 stage F3a): the list and the Ban dialog.
+  {
+    name: 'dashboard-bans',
+    path: '/admin/dashboard?tab=bans',
+    mock: (p) => bans.install(p, { who: 'admin' }),
+    ready: (p) => expect(p.getByRole('heading', { name: 'Bans', exact: true })).toBeVisible(),
+  },
+  {
+    name: 'dashboard-bans-dialog',
+    path: '/admin/dashboard?tab=bans',
+    mock: (p) => bans.install(p, { who: 'owner' }),
+    ready: (p) => expect(p.getByRole('heading', { name: 'Bans', exact: true })).toBeVisible(),
+    steps: async (p) => {
+      await p.getByRole('button', { name: 'Ban', exact: true }).click();
+      await expect(p.getByRole('dialog', { name: 'Ban a person' })).toBeVisible();
     },
   },
 

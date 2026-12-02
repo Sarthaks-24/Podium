@@ -77,6 +77,10 @@ const (
 	// AuditDecision is an integrity decision about one student:
 	// {"user_id", "decision"}; the reason stays in integrity_cases.
 	AuditDecision = "integrity_decision"
+	// AuditBan and AuditBanLifted record a contest-scope ban made or lifted:
+	// {"ban_id", "user_id", "reason"}.
+	AuditBan       = "ban"
+	AuditBanLifted = "ban_lifted"
 )
 
 // Actor is the person an audit row names.
@@ -104,6 +108,11 @@ type execer interface {
 // milliseconds), so the audit row commits or rolls back with the change.
 func RecordTx(ctx context.Context, tx *sql.Tx, contestID int64, a Actor, action string, details any, now int64) error {
 	return recordAt(ctx, tx, contestID, a, action, details, now)
+}
+
+// RecordBan writes a contest audit row for a ban made or lifted, stamped now.
+func (s *Service) RecordBan(ctx context.Context, contestID int64, a Actor, action string, details any) error {
+	return recordAt(ctx, s.DB, contestID, a, action, details, s.now().UnixMilli())
 }
 
 // recordAt writes one audit row through ex, stamped now.

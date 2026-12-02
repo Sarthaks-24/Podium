@@ -10,7 +10,8 @@
     battles, streak, contest points, graded contests and last activity,
     merged from GET /api/admin/battles/players and /api/admin/points/players,
     searched by real name, email or battle name, 50 a page. Per student:
-    Reset name, Block or Unblock (with a reason), and for owners Edit rating
+    Reset name, Ban from battles or Lift ban (links to the Bans tab, where the
+    reason is written), and for owners Edit rating
     and Set points (each with a reason).
   - Battles: every battle, newest first, 25 a page, a View of an ended one
     (real names with battle names beside them) and End battle for a running
@@ -201,8 +202,8 @@
   }
 
   // Actions on one student or battle.
-  type Form = { kind: 'block' | 'rating' | 'points'; row: RatingRow } | null;
-  type Ask = { kind: 'unblock' | 'reset' | 'end'; row?: RatingRow; battle?: BattleRow } | null;
+  type Form = { kind: 'rating' | 'points'; row: RatingRow } | null;
+  type Ask = { kind: 'reset' | 'end'; row?: RatingRow; battle?: BattleRow } | null;
   let form = $state<Form>(null);
   let ask = $state<Ask>(null);
   let value = $state('');
@@ -212,7 +213,7 @@
   let valueInput = $state<HTMLInputElement | undefined>();
   let reasonInput = $state<HTMLInputElement | undefined>();
 
-  function openForm(kind: 'block' | 'rating' | 'points', row: RatingRow) {
+  function openForm(kind: 'rating' | 'points', row: RatingRow) {
     form = { kind, row };
     value = kind === 'rating' ? String(row.rating) : kind === 'points' ? String(row.points?.total ?? 0) : '';
     reason = '';
@@ -220,7 +221,6 @@
   }
 
   const formCopy = $derived.by(() => {
-    if (form?.kind === 'block') return { title: `Block ${form.row.name} from battles`, label: 'Block' };
     if (form?.kind === 'rating') return { title: `Edit rating for ${form.row.name}`, label: 'Edit rating' };
     if (form?.kind === 'points') return { title: `Set contest points for ${form.row.name}`, label: 'Set points' };
     return { title: '', label: '' };
@@ -232,9 +232,8 @@
     if (!f) return;
     formError = '';
     const why = reason.trim();
-    let n = 0;
-    if (f.kind !== 'block') {
-      n = Number(value);
+    const n = Number(value);
+    {
       const bad = value.trim() === '' || !Number.isInteger(n);
       if (f.kind === 'rating' && (bad || n < -5000 || n > 5000)) {
         formError = 'Enter the rating as a whole number from -5000 to 5000.';
@@ -253,10 +252,7 @@
     }
     busy = true;
     try {
-      if (f.kind === 'block') {
-        await sendJSON<unknown>('PUT', `/api/admin/battles/blocks/${f.row.user_id}`, { reason: why });
-        showToast(`Blocked ${f.row.name} from battles`);
-      } else if (f.kind === 'rating') {
+      if (f.kind === 'rating') {
         await sendJSON<unknown>('PUT', `/api/admin/battles/ratings/${f.row.user_id}`, { rating: n, reason: why });
         showToast(`Set the rating of ${f.row.name} to ${n}`);
       } else {
@@ -273,7 +269,6 @@
   }
 
   const askCopy = $derived.by(() => {
-    if (ask?.kind === 'unblock' && ask.row) return { title: `Unblock ${ask.row.name}?`, body: 'They can create and join battles again.', label: 'Unblock', danger: false };
     if (ask?.kind === 'reset' && ask.row)
       return { title: `Reset the battle name of ${ask.row.name}?`, body: 'The name is replaced by the default name. They can choose another.', label: 'Reset name', danger: true };
     if (ask?.kind === 'end' && ask.battle)
@@ -286,10 +281,7 @@
     if (!a) return;
     busy = true;
     try {
-      if (a.kind === 'unblock' && a.row) {
-        await sendJSON<unknown>('DELETE', `/api/admin/battles/blocks/${a.row.user_id}`);
-        showToast(`Unblocked ${a.row.name}`);
-      } else if (a.kind === 'reset' && a.row) {
+      if (a.kind === 'reset' && a.row) {
         await sendJSON<unknown>('POST', `/api/admin/battles/names/${a.row.user_id}/reset`);
         showToast(`Reset the battle name of ${a.row.name}`);
       } else if (a.kind === 'end' && a.battle) {
@@ -464,7 +456,7 @@
               <th scope="row" class="student">
                 <span class="real">{row.name}</span>
                 <span class="email muted">{row.email}</span>
-                {#if row.blocked}<span class="blocked">Blocked from battles</span>{/if}
+                {#if row.blocked}<span class="blocked">Banned from battles</span>{/if}
               </th>
               <td class="cell"><span class="cell-label">Battle name</span>{#if row.battle_name}{row.battle_name}{:else}<span class="muted">Not set</span>{/if}</td>
               <td class="cell num"><span class="cell-label">Rating</span><MonoDigits text={String(row.rating)} /></td>
@@ -482,9 +474,9 @@
               <td class="actions">
                 <button type="button" class="btn btn-quiet btn-compact" aria-label="Reset battle name of {row.name}" disabled={row.battle_name === ''} onclick={() => (ask = { kind: 'reset', row })}>Reset name</button>
                 {#if row.blocked}
-                  <button type="button" class="btn btn-quiet btn-compact" aria-label="Unblock {row.name}" onclick={() => (ask = { kind: 'unblock', row })}>Unblock</button>
+                  <a class="btn btn-quiet btn-compact" aria-label="Lift ban of {row.name}" href="/admin/dashboard?tab=bans&scope=battles&email={encodeURIComponent(row.email)}">Lift ban</a>
                 {:else}
-                  <button type="button" class="btn btn-quiet btn-danger-quiet btn-compact" aria-label="Block {row.name}" onclick={() => openForm('block', row)}>Block</button>
+                  <a class="btn btn-quiet btn-danger-quiet btn-compact" aria-label="Ban {row.name} from battles" href="/admin/dashboard?tab=bans&scope=battles&ban={encodeURIComponent(row.email)}">Ban from battles</a>
                 {/if}
                 {#if owner}
                   <button type="button" class="btn btn-quiet btn-compact" aria-label="Edit rating of {row.name}" onclick={() => openForm('rating', row)}>Edit rating</button>
@@ -613,26 +605,22 @@
   <Dialog open={form !== null} onclose={() => (form = null)} title={formCopy.title} kind="small" {busy} initialFocus={() => valueInput ?? reasonInput}>
     {#if form}
       <form class="reason-form" novalidate onsubmit={submitForm}>
-        {#if form.kind === 'block'}
-          <p class="muted">They are taken out of waiting rooms and cannot create or join a battle. A battle already running continues.</p>
-        {:else if form.kind === 'rating'}
+        {#if form.kind === 'rating'}
           <p class="muted">The next battle starts from the new rating. The old and new values are kept with your reason.</p>
         {:else}
           <p class="muted">The total is set to this number. It is stored as an adjustment with your reason, and the student sees "Adjusted by staff".</p>
         {/if}
-        {#if form.kind !== 'block'}
-          <div class="field">
-            <label for="ratings-value">{form.kind === 'rating' ? 'New rating' : 'New total'}</label>
-            <input id="ratings-value" class="input" type="text" inputmode="numeric" autocomplete="off" bind:value bind:this={valueInput} />
-          </div>
-        {/if}
+        <div class="field">
+          <label for="ratings-value">{form.kind === 'rating' ? 'New rating' : 'New total'}</label>
+          <input id="ratings-value" class="input" type="text" inputmode="numeric" autocomplete="off" bind:value bind:this={valueInput} />
+        </div>
         <div class="field">
           <label for="ratings-reason">Reason</label>
           <input id="ratings-reason" class="input" type="text" autocomplete="off" maxlength="200" bind:value={reason} bind:this={reasonInput} aria-required="true" />
         </div>
         {#if formError !== ''}<p class="field-error" role="alert">{formError}</p>{/if}
         <div class="form-actions">
-          <button type="submit" class="btn {form.kind === 'block' ? 'btn-danger' : 'btn-primary'}" disabled={busy}>{formCopy.label}</button>
+          <button type="submit" class="btn btn-primary" disabled={busy}>{formCopy.label}</button>
           <button type="button" class="btn btn-secondary" disabled={busy} onclick={() => (form = null)}>Cancel</button>
         </div>
       </form>
