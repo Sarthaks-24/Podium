@@ -5,7 +5,58 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+
+	"github.com/Sarthaks-24/podium/internal/problems"
 )
+
+func TestContestTakesAcceptedAIDraftWithoutReason(t *testing.T) {
+	r := newSvc(t)
+	r.svc.Problems = &problems.Service{DB: r.svc.DB}
+	c := r.contest(t, nil)
+	bankProblem(t, r, 1)
+	execNoFK(t, r, `UPDATE problems SET tags='[" AI Draft "]', origin='ai', solution_by_person=0 WHERE id=1`)
+	if _, refused, err := r.svc.Problems.Accept(context.Background(), []int64{1}, "Approved for use", 1); err != nil || len(refused) != 0 {
+		t.Fatalf("accept refused=%+v err=%v", refused, err)
+	}
+	added, err := r.svc.AddProblems(context.Background(), c.ID, []int64{1}, owner)
+	if err != nil || len(added.Added) != 1 || len(added.Refused) != 0 {
+		t.Fatalf("add accepted AI draft: result=%+v err=%v", added, err)
+	}
+	if _, err := r.svc.SetProblems(context.Background(), c.ID, []ProblemChoice{{ProblemID: 1, Label: "A"}}, owner, nil); err != nil {
+		t.Fatalf("set accepted AI draft: %v", err)
+	}
+	if n := count(t, r, "SELECT count(*) FROM contest_audit WHERE contest_id=? AND action='ai_problem'", c.ID); n != 0 {
+		t.Errorf("accepted AI draft wrote %d ai_problem audit rows", n)
+	}
+}
+
+func TestContestRefusesLapsedAcceptance(t *testing.T) {
+	r := newSvc(t)
+	r.svc.Problems = &problems.Service{DB: r.svc.DB}
+	c := r.contest(t, nil)
+	bankProblem(t, r, 1)
+	execNoFK(t, r, `UPDATE problems SET tags='["ai draft"]', origin='ai', solution_by_person=0 WHERE id=1`)
+	if _, refused, err := r.svc.Problems.Accept(context.Background(), []int64{1}, "Approved for use", 1); err != nil || len(refused) != 0 {
+		t.Fatalf("accept refused=%+v err=%v", refused, err)
+	}
+	execNoFK(t, r, `UPDATE problems SET content_hash='new', validated_hash='new' WHERE id=1`,
+		`INSERT INTO problem_revisions (id, problem_id, rev, content_hash, title, created_at, subtasks) VALUES (2, 1, 2, 'new', 'Problem 1', 1, '[{"idx":1,"points":100}]')`)
+	res, err := r.svc.AddProblems(context.Background(), c.ID, []int64{1}, owner)
+	if err != nil || len(res.Refused) != 1 || res.Refused[0].Reason != RefuseAIDraft {
+		t.Fatalf("add lapsed acceptance: result=%+v err=%v", res, err)
+	}
+}
+
+func TestContestTagCheckIgnoresCase(t *testing.T) {
+	r := newSvc(t)
+	c := r.contest(t, nil)
+	bankProblem(t, r, 1)
+	execNoFK(t, r, `UPDATE problems SET tags='[" AI DRAFT "]' WHERE id=1`)
+	res, err := r.svc.AddProblems(context.Background(), c.ID, []int64{1}, owner)
+	if err != nil || len(res.Refused) != 1 || res.Refused[0].Reason != RefuseAIDraft {
+		t.Fatalf("add mixed-case AI draft: result=%+v err=%v", res, err)
+	}
+}
 
 // bankProblem adds a validated problem with one revision pinning its
 // current content, and returns its id.

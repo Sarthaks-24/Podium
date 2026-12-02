@@ -308,11 +308,13 @@ Show an unknown action by its name.
 
 ## Problems (organiser)
 
-Every route here needs the organiser role, except the three delete routes (`delete`, `delete-info` and the Deleted list), which need admin. The pack format and the rules for tests, subtasks, checkers and generators are in `docs/AUTHORING.md`. An `{id}` that is not a problem is `404 not_found` on every route.
+Every route here needs the organiser role, except the three delete routes (`delete`, `delete-info` and the Deleted list) and the acceptance routes, which need admin. The pack format and the rules for tests, subtasks, checkers and generators are in `docs/AUTHORING.md`. An `{id}` that is not a problem is `404 not_found` on every route.
 
 | Route | Request | Success |
 |---|---|---|
 | `GET /api/admin/problems` | `?archived=1` to include archived problems | 200 `{"problems":[ProblemSummary]}`, most recently changed first |
+| `POST /api/admin/problems/accept` | `{"ids":[1,2,3],"reason":"Reviewed generated problems"}`; 1 to 500 ids | 200 `{"accepted":[1,2],"refused":[{"id":3,"code":"not_ai"}]}`; 422 `reason`; 403 |
+| `POST /api/admin/problems/{id}/accept/withdraw` | `{"reason":"No longer approved"}` | 204; 409 `not_accepted`; 422 `reason`; 403 |
 | `POST /api/admin/problems` | `{"title":"Two sum","client_key"}` | 201 `Problem` with a starter statement and C++ reference; the slug is made from the title (`two-sum`, then `two-sum-2` when taken). A repeated `client_key` (v1.3) answers 201 with the problem the first request made |
 | `POST /api/admin/problems/import` | the pack as a zip body, at most 32 MB; optional query `on_conflict` (`rename`, `archive_existing` or `replace`), `slug` (the new slug, for `rename`) and `file_name` (the pack's file name, for the note of a `replace`) | 201 `Problem`; `warnings` names files in the pack podium ignores. Without `on_conflict`, a slug that is taken is a 409 (below). `rename` imports a new problem under `slug` (400 `fields.slug` when it breaks the slug rule, 409 when it is taken too). `archive_existing` archives the problem that has the pack's slug and imports the pack under it, in one transaction. `replace` saves the pack as one new revision of that problem, keeping its id, slug, author and submissions; the revision note is "Replaced from pack `<file_name>`", and origin and tags come from the pack as on a fresh import. When nothing holds the slug any more, both act as a plain import. An unknown `on_conflict` is 400 `fields.on_conflict` |
 | `GET /api/admin/problems/{id}` | | 200 `Problem` |
@@ -359,8 +361,10 @@ When the pack's slug is already a problem's and no `on_conflict` is given, the i
   "origin": "import", "archived": false, "battle_allowed": false, "battle_topics": [],
   "archived_slug": "", "test_count": 6, "points": 100,
   "validated": true, "validated_at": 1792183192359, "updated_at": 1792183100000,
-  "shown_in_practice": false }
+  "shown_in_practice": false, "accepted": false }
 ```
+
+`accepted` appears in staff responses and is true only while an acceptance matches the problem's current content hash.
 
 - `archived_slug` is the slug an archived problem had before archiving freed it; `""` for a problem that is not archived, and for one archived before v2.0.1 whose freed slug was already taken (its slug never moved).
 - `difficulty` is `easy`, `medium`, `hard` or `""`. `origin` is `manual`, `import` or `ai` (the AI wizard). A wizard draft carries the tag `ai draft` until a person changes its statement, reference or brute force.

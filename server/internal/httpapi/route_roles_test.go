@@ -87,6 +87,8 @@ var routeRoles = map[string]string{
 	"PUT /api/admin/ai/prompts/{kind}":                              "admin",
 	"POST /api/admin/ai/prompts/{kind}/reset":                       "admin",
 	"GET /api/admin/problems":                                       "organiser",
+	"POST /api/admin/problems/accept":                               "admin",
+	"POST /api/admin/problems/{id}/accept/withdraw":                 "admin",
 	"POST /api/admin/problems":                                      "organiser",
 	"POST /api/admin/problems/import":                               "organiser",
 	"GET /api/admin/problems/pack-prompt":                           "organiser",
