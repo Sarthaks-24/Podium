@@ -21,6 +21,10 @@ import (
 // exit code: 0 when everything is sound, 1 when something is damaged or
 // missing, 2 when the check could not run.
 func checkCmd(args []string, out io.Writer) int {
+	return checkCmdWithDB(args, out, nil)
+}
+
+func checkCmdWithDB(args []string, out io.Writer, existing *sql.DB) int {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(out)
 	dbPath := fs.String("db", envOr("PODIUM_DB_PATH", "data/podium.db"), "SQLite database to check")
@@ -36,12 +40,16 @@ func checkCmd(args []string, out io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	// Read-only: no WAL switch, no migration, nothing created.
-	d, err := sql.Open("sqlite", "file:"+*dbPath+"?mode=ro&_pragma=busy_timeout(5000)")
-	if err != nil {
-		fmt.Fprintf(out, "check: open %s: %v\n", *dbPath, err)
-		return 2
+	d := existing
+	if d == nil {
+		var err error
+		d, err = sql.Open("sqlite", "file:"+*dbPath+"?mode=ro&_pragma=busy_timeout(5000)")
+		if err != nil {
+			fmt.Fprintf(out, "check: open %s: %v\n", *dbPath, err)
+			return 2
+		}
+		defer d.Close()
 	}
-	defer d.Close()
 	d.SetMaxOpenConns(1)
 
 	rep, err := db.Check(ctx, d)
