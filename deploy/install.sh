@@ -860,6 +860,7 @@ parse_accept_flags() {
   if [[ -n $UPGRADE_ACCEPT_IDS || -n $UPGRADE_ACCEPT_REASON || -n $UPGRADE_ACCEPT_BY ]]; then
     [[ -n $UPGRADE_ACCEPT_IDS && -n $UPGRADE_ACCEPT_REASON && -n $UPGRADE_ACCEPT_BY ]] \
       || die "upgrade: provide --accept-ai-drafts, --accept-reason and --accept-by together"
+    [[ -f $UPGRADE_ACCEPT_IDS && -r $UPGRADE_ACCEPT_IDS ]]       || die "upgrade: cannot read the ids file $UPGRADE_ACCEPT_IDS. Nothing changed."
   fi
 }
 
@@ -883,9 +884,11 @@ stop_upgrade_units() {
 }
 
 upgrade_units_stopped() {
-  local unit active=0
+  local unit state active=0
   for unit in podium-server.service podium-litestream.service podium-backup.service; do
-    if systemctl is-active --quiet "$unit"; then active=1; fi
+    # A running oneshot backup reports activating, so only inactive and failed count as stopped.
+    state=$(systemctl is-active "$unit" 2>/dev/null || true)
+    case $state in inactive|failed) ;; *) active=1 ;; esac
   done
   (( active == 0 ))
 }
@@ -988,18 +991,24 @@ EOF
 }
 
 upgrade_accept_step() {
-  local db=$1 backup=$2 release=$3 ids=$4 reason=$5 by=$6 tests accept_output accept_code check_output check_code
+  local db=$1 backup=$2 release=$3 ids=$4 reason=$5 by=$6 tests accept_output accept_code check_output check_code priv
+  # podium cannot open a file in the owner's private folder, so it reads a copy made by root.
+  priv=$(mktemp) && cp -- "$ids" "$priv" && chgrp podium "$priv" && chmod 640 "$priv" || {
+    rm -f "${priv:-}"
+    echo "Cannot copy the ids file $ids for the podium user, so this step stopped nothing. Fix the file, then run: $(upgrade_finish_command "$ids" "$reason" "$by")"
+    return 2
+  }
   if ! stop_upgrade_units; then
     upgrade_recovery_message "Could not stop all upgrade services." "$ids" "$reason" "$by"
-    return 2
+    rm -f "$priv"; return 2
   fi
   if ! upgrade_units_stopped; then
     upgrade_recovery_message "A unit is still active after it was stopped." "$ids" "$reason" "$by"
-    return 2
+    rm -f "$priv"; return 2
   fi
 
   tests=$(envval /etc/podium/server.env PODIUM_TESTS_DIR); tests=${tests:-/var/lib/podium/tests}
-  if accept_output=$(runuser -u podium -- podium-server accept-ai-drafts -db "$db" -ids "$ids" -reason "$reason" -by "$by" -migrate -tests "$tests" 2>&1); then
+  if accept_output=$(runuser -u podium -- podium-server accept-ai-drafts -db "$db" -ids "$priv" -reason "$reason" -by "$by" -migrate -tests "$tests" 2>&1); then
     accept_code=0
   else
     accept_code=$?
@@ -1010,10 +1019,10 @@ upgrade_accept_step() {
       accept_failure="The migration completed, but the post-migration database check failed. No acceptances were written."
     fi
     upgrade_recovery_message "$accept_failure" "$ids" "$reason" "$by" "$accept_output"
-    return 2
+    rm -f "$priv"; return 2
   fi
 
-  if check_output=$(runuser -u podium -- podium-server battle-ai-drafts -db "$db" -ids "$ids" 2>&1); then
+  if check_output=$(runuser -u podium -- podium-server battle-ai-drafts -db "$db" -ids "$priv" 2>&1); then
     check_code=0
   else
     check_code=$?
@@ -1021,15 +1030,16 @@ upgrade_accept_step() {
   if (( accept_code == 1 )); then
     upgrade_recovery_message "There were refusals after migration. Accepted problems are kept; fix the refused ids before continuing." "$ids" "$reason" "$by" "$accept_output
 $check_output"
-    return 2
+    rm -f "$priv"; return 2
   fi
   if (( check_code != 0 )); then
     upgrade_recovery_message "The battle pool check failed. The ids still not eligible are listed below." "$ids" "$reason" "$by" "$accept_output
 $check_output"
-    return 2
+    rm -f "$priv"; return 2
   fi
   [[ -z $accept_output ]] || printf '%s\n' "$accept_output"
   [[ -z $check_output ]] || printf '%s\n' "$check_output"
+  rm -f "$priv"
   finish_upgrade "$backup" "$release" resume "$ids" "$reason" "$by"
 }
 
