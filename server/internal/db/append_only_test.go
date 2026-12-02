@@ -34,6 +34,7 @@ var released = map[string]string{
 	"0017_v211_locked_code.sql":        "85810243e25d4089886dec4e1a449dcd36463d269e5fac0281f19ae7a576e444",
 	"0018_v220_battles.sql":            "e9df5d7e0193644e9ee644e6aba5cada181188b14ae8535628dc9892d011583b",
 	"0019_v220_points.sql":             "64e75d436543192c6d3c90d31e93603a3cfd4957b8ba50561a9e999e233226a7",
+	"0021_v225_unlimited.sql":          "1d811d3b61c0b1866d6ea2e35852c0da19a796222ddc79c0d33e755b9a12f0ea",
 }
 
 func TestMigrationsAreAppendOnly(t *testing.T) {

@@ -113,6 +113,21 @@ func (r *rig) importPack(t *testing.T, skip func(string) bool) *problems.Problem
 	return p
 }
 
+func (r *rig) importPackWithTitle(t *testing.T, title string) *problems.Problem {
+	t.Helper()
+	pk, err := problems.ReadPack(zipPack(t, "../../../problems/a-plus-b", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk.Problem.Title = title
+	pk.Problem.Slug = "a-plus-b-variant"
+	p, err := r.bank.Import(context.Background(), pk, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 // judgeNext claims the next job and reports a verdict per test (default
 // AC; "skip" omits a test), then closes it.
 func (r *rig) judgeNext(t *testing.T, kind string, verdicts map[int]string) judgeapi.Claim {
@@ -310,6 +325,46 @@ func TestSubmitScoresAndStreams(t *testing.T) {
 	list, _ := r.svc.Workspace(ctx, p.ID, 1, Scope{})
 	if len(list.Submissions) != 2 || list.Submissions[0].ID != w.ID {
 		t.Errorf("own submissions %+v", list.Submissions)
+	}
+}
+
+func TestUnlimitedWaitAcrossProblems(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	if _, err := r.svc.DB.Exec(`INSERT INTO contests (id, slug, title, starts_at, ends_at, created_at, updated_at) VALUES (1, 'wait-test', 'Wait test', 0, 60000, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	a, b := r.importPack(t, nil), r.importPackWithTitle(t, "A plus B variant")
+	scope := Scope{ContestID: 1, MinGap: 10 * time.Second, GapAcrossProblems: true}
+	if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: a.ID, UserID: 1, Scope: scope, Language: "cpp17", Source: "int main(){}", ClientKey: "unlimited-a"}); err != nil {
+		t.Fatal(err)
+	}
+	r.judgeNext(t, judgeapi.KindSubmit, nil)
+	r.clock.advance(time.Second)
+	var rate *RateError
+	if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: b.ID, UserID: 1, Scope: scope, Language: "cpp17", Source: "int main(){}", ClientKey: "unlimited-b-early"}); !errors.As(err, &rate) || !strings.Contains(rate.Message, "Try again in 9 s") {
+		t.Fatalf("submit to problem B inside contest wait: %v", err)
+	}
+	r.clock.advance(9 * time.Second)
+	if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: b.ID, UserID: 1, Scope: scope, Language: "cpp17", Source: "int main(){}", ClientKey: "unlimited-b-after"}); err != nil {
+		t.Fatalf("submit to problem B after contest wait: %v", err)
+	}
+}
+
+func TestCapWaitStaysPerProblem(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	if _, err := r.svc.DB.Exec(`INSERT INTO contests (id, slug, title, starts_at, ends_at, created_at, updated_at) VALUES (1, 'wait-test', 'Wait test', 0, 60000, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	a, b := r.importPack(t, nil), r.importPackWithTitle(t, "A plus B variant")
+	scope := Scope{ContestID: 1, MinGap: 30 * time.Second}
+	if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: a.ID, UserID: 1, Scope: scope, Language: "cpp17", Source: "int main(){}", ClientKey: "cap-a"}); err != nil {
+		t.Fatal(err)
+	}
+	r.judgeNext(t, judgeapi.KindSubmit, nil)
+	if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: b.ID, UserID: 1, Scope: scope, Language: "cpp17", Source: "int main(){}", ClientKey: "cap-b"}); err != nil {
+		t.Fatalf("submit to problem B with unlimited option off: %v", err)
 	}
 }
 
