@@ -307,6 +307,7 @@
       practice_after_end: c.practice_after_end,
       min_gap_s: c.min_gap_s,
       max_per_problem: c.max_per_problem,
+      unlimited_submissions: c.unlimited_submissions,
       languages: [...(c.languages ?? [])],
       honour_text: c.honour_text ?? '',
       hold_reveal: c.hold_reveal ?? false,

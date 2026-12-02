@@ -109,6 +109,7 @@ export function recordedText(
 export interface ContestRules extends ExamOptions {
   min_gap_s: number;
   max_per_problem: number;
+  unlimited_submissions: boolean;
   languages: string[];
   freeze_minutes: number;
 }
@@ -451,7 +452,11 @@ export function rulesSentences(c: Pick<Contest, 'starts_at' | 'ends_at' | 'rules
   const out: string[] = [`Everyone starts together and has ${lengthText(c)}.`, ...WORKSPACE_SENTENCES];
   out.push('Each problem adds up your best result on every subtask across your submissions.');
   out.push('Each submission shows which subtasks passed and a verdict for every test, never the hidden inputs or outputs.');
-  out.push(`You can submit up to ${r.max_per_problem} times per problem, at least ${r.min_gap_s} s apart.`);
+  if (r.unlimited_submissions) {
+    out.push(`You can submit as often as you like, one submission every ${r.min_gap_s} s across all problems.`);
+  } else {
+    out.push(`You can submit up to ${r.max_per_problem} times per problem, at least ${r.min_gap_s} s apart.`);
+  }
   const langs = allowedLanguages(r.languages).map((l) => l.label);
   if (langs.length > 0) out.push(`Languages: ${langs.join(', ')}.`);
   if (r.freeze_minutes > 0) {
@@ -530,6 +535,7 @@ export interface ContestSettings extends ExamOptions {
   practice_after_end: boolean;
   min_gap_s: number;
   max_per_problem: number;
+  unlimited_submissions: boolean;
   languages: string[];
   honour_text: string;
   /** Keep students on the frozen board after the end until an organiser reveals. */
@@ -971,6 +977,7 @@ export function defaultSettings(now: number): ContestSettings {
     practice_after_end: true,
     min_gap_s: 30,
     max_per_problem: 15,
+    unlimited_submissions: false,
     languages: LANGUAGES.map((l) => l.id),
     honour_text: '',
   };

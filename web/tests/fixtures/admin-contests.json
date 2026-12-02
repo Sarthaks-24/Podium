@@ -74,6 +74,7 @@
       "state": "frozen",
       "title": "mini",
       "unanswered": 0,
+      "unlimited_submissions": false,
       "updated_at": 1799996400000
     }
   ],

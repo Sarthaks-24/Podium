@@ -198,6 +198,7 @@ describe('score and usage lines, and the run announcement', () => {
 
   it('counts submissions used', () => {
     expect(usedText(3, 50)).toBe('3 of 50 submissions used');
+    expect(usedText(3, null)).toBe('3 submitted');
   });
 
   it('announces each stage of a run once', () => {

@@ -122,6 +122,8 @@ type Scope struct {
 	LockedCode string
 	// MinGap is the shortest time between two submits by one user to one problem.
 	MinGap time.Duration
+	// GapAcrossProblems measures the gap from the user's latest contest submit.
+	GapAcrossProblems bool
 	// MaxPerProblem caps submits per problem; 0 means no cap.
 	MaxPerProblem int
 	// Practice marks submissions made after the contest ended.
@@ -527,10 +529,15 @@ func (s *Service) Submit(ctx context.Context, r SubmitRequest) (v *SubmissionVie
 	if pending > 0 && !r.Scope.View.Hide {
 		return nil, false, &RateError{"Your last submission for this problem is still being judged. Wait for its result.", 5 * time.Second}
 	}
-	// The gap is per person and problem: finishing A never holds up B.
+	// The gap is per problem unless the contest option makes it span problems.
 	var last sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT max(created_at) FROM submissions WHERE user_id = ? AND problem_id = ? AND coalesce(contest_id, 0) = ? AND kind = 'submit'`,
-		r.UserID, r.ProblemID, r.Scope.ContestID).Scan(&last); err != nil {
+	query := `SELECT max(created_at) FROM submissions WHERE user_id = ? AND problem_id = ? AND coalesce(contest_id, 0) = ? AND kind = 'submit'`
+	args := []any{r.UserID, r.ProblemID, r.Scope.ContestID}
+	if r.Scope.GapAcrossProblems && r.Scope.ContestID > 0 {
+		query = `SELECT max(created_at) FROM submissions WHERE user_id = ? AND contest_id = ? AND kind = 'submit'`
+		args = []any{r.UserID, r.Scope.ContestID}
+	}
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&last); err != nil {
 		return nil, false, err
 	}
 	if last.Valid && r.Scope.MinGap > 0 {

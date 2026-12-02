@@ -366,8 +366,8 @@ export function problemScoreLine(s: Pick<Submission, 'state' | 'score' | 'hidden
 }
 
 /** "3 of 50 submissions used" beside Submit. */
-export function usedText(count: number, max: number): string {
-  return `${count} of ${max} submissions used`;
+export function usedText(count: number, max: number | null): string {
+  return max === null ? `${count} submitted` : `${count} of ${max} submissions used`;
 }
 
 /** True when a finished run stopped at the compiler: no input ran, and there is compiler output. */

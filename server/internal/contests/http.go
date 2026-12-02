@@ -37,11 +37,12 @@ type contestSummaryJSON struct {
 }
 
 type rulesJSON struct {
-	MinGapS       int      `json:"min_gap_s"`
-	MaxPerProblem int      `json:"max_per_problem"`
-	Languages     []string `json:"languages"`
-	FreezeMinutes int      `json:"freeze_minutes"`
-	Practice      bool     `json:"practice_after_end"`
+	MinGapS              int      `json:"min_gap_s"`
+	MaxPerProblem        int      `json:"max_per_problem"`
+	UnlimitedSubmissions bool     `json:"unlimited_submissions"`
+	Languages            []string `json:"languages"`
+	FreezeMinutes        int      `json:"freeze_minutes"`
+	Practice             bool     `json:"practice_after_end"`
 	// The exam options, so the workspace knows which measures are on and
 	// says so at the start.
 	ExamOptions
@@ -270,7 +271,7 @@ func (d *Handlers) contestDetail(ctx context.Context, c *Contest, u auth.User, a
 	out := &contestJSON{contestSummaryJSON: s, DescriptionMD: c.Description, HonourText: c.Honour(), Accepted: st.Accepted,
 		Organiser: organiser, Problems: []contestProblemJSON{},
 		Rules: rulesJSON{MinGapS: int(c.MinGap / time.Second),
-			MaxPerProblem: c.MaxPerProblem, Languages: c.Languages, FreezeMinutes: int(c.Schedule.Freeze / time.Minute),
+			MaxPerProblem: c.MaxPerProblem, UnlimitedSubmissions: c.UnlimitedSubmissions, Languages: c.Languages, FreezeMinutes: int(c.Schedule.Freeze / time.Minute),
 			Practice: c.PracticeAfterEnd, ExamOptions: c.Exam},
 		ServerNow: now.UnixMilli(), ID: c.ID}
 	if organiser || access == AccessView || c.ProblemsVisible(st, now) {
@@ -431,6 +432,10 @@ func (d *Handlers) contestProblem(w http.ResponseWriter, r *http.Request) (*cont
 		return nil, false
 	}
 	t.scope.MinGap, t.scope.MaxPerProblem, t.scope.View = c.MinGap, c.MaxPerProblem, c.ViewOptions(st)
+	if c.UnlimitedSubmissions {
+		t.scope.MaxPerProblem = 0
+		t.scope.GapAcrossProblems = true
+	}
 	t.scope.LockedCode = c.LockedCode
 	switch {
 	case t.problem.Deleted:

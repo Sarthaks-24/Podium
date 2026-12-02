@@ -70,6 +70,10 @@ export interface Options {
   endsInMs?: number;
   /** Whether the organiser's contest starts out published (default true: an unpublished contest past its start is a draft, C2-015). */
   published?: boolean;
+  /** Whether submissions are unlimited (D2-2). */
+  unlimitedSubmissions?: boolean;
+  /** Starting submission count for the workspace counter (D2-2). */
+  submissionCount?: number;
   /** GET of a problem's workspace answers 403 with this code and Go's sentence (contests.go contestError, C2-017). */
   problemRefusal?: 'not_started' | 'contest_over';
   /** Students saw this contest's hidden tests in practice (D115), so its problems stay. */
@@ -310,6 +314,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     rules: {
       min_gap_s: 30,
       max_per_problem: 15,
+      unlimited_submissions: options.unlimitedSubmissions ?? false,
       languages: ['cpp17', 'python3', 'java21'],
       freeze_minutes: 30,
       practice_after_end: true,
@@ -324,7 +329,7 @@ export async function mockApi(page: Page, options: Options = {}) {
             title: p.title,
             my_score: state.scores[p.label],
             max_score: p.max,
-            my_submission_count: state.submissions.filter((s) => s.problem_id === p.id).length,
+            my_submission_count: (options.submissionCount ?? 0) + state.submissions.filter((s) => s.problem_id === p.id).length,
             revision_id: 10 + p.id,
             ...(options.deletedB && p.label === 'B' ? { deleted: true } : {}),
             ...(state.who === 'organiser-view' ? { statement_md: STATEMENT } : {}),
@@ -418,6 +423,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     graded: options.graded ?? false,
     min_gap_s: 30,
     max_per_problem: 15,
+    unlimited_submissions: options.unlimitedSubmissions ?? false,
     languages: ['cpp17', 'python3'],
     honour_text: '',
     paused: state.paused,

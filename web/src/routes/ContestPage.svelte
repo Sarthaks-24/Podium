@@ -142,7 +142,9 @@
   const examText = $derived(examLine(exam));
   const startNow = $derived(contest ? startLine(contest, ticker.now) : { kind: 'before' as const, ms: 0 });
   const used = $derived(
-    contest && currentProblem && phase === 'during' ? { count: currentProblem.my_submission_count ?? 0, max: contest.rules.max_per_problem } : null,
+    contest && currentProblem && phase === 'during'
+      ? { count: currentProblem.my_submission_count ?? 0, max: contest.rules.unlimited_submissions ? null : contest.rules.max_per_problem }
+      : null,
   );
 
   $effect(() => {

@@ -3,6 +3,7 @@ package contests
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +11,36 @@ import (
 
 	"github.com/Sarthaks-24/podium/internal/db"
 )
+
+func TestUnlimitedNeedsWait(t *testing.T) {
+	r := newSvc(t)
+	ctx := context.Background()
+	e := Edit{Title: "Unlimited", StartsAt: t0, EndsAt: at(120), MinGapS: 5,
+		MaxPerProblem: 15, UnlimitedSubmissions: true, Languages: []string{"cpp17"}}
+	if _, err := r.svc.Create(ctx, e, 1, ""); err == nil {
+		t.Fatal("unlimited submissions with a 5 second wait were accepted")
+	} else {
+		var fields FieldErrors
+		if !errors.As(err, &fields) || fields["min_gap_s"] != "With unlimited submissions, set a wait of at least 10 seconds." {
+			t.Fatalf("5 second wait error = %v, want min_gap_s validation", err)
+		}
+	}
+	e.MinGapS = 10
+	c, err := r.svc.Create(ctx, e, 1, "")
+	if err != nil || !c.UnlimitedSubmissions {
+		t.Fatalf("create with a 10 second wait: contest %+v, error %v", c, err)
+	}
+	e.UnlimitedSubmissions = false
+	updated, err := r.svc.Update(ctx, c.ID, e, owner)
+	if err != nil || updated.UnlimitedSubmissions {
+		t.Fatalf("update unlimited off: contest %+v, error %v", updated, err)
+	}
+	e.UnlimitedSubmissions = true
+	updated, err = r.svc.Update(ctx, c.ID, e, owner)
+	if err != nil || !updated.UnlimitedSubmissions {
+		t.Fatalf("update unlimited on: contest %+v, error %v", updated, err)
+	}
+}
 
 type svcRig struct {
 	svc *Service

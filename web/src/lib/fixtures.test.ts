@@ -94,6 +94,7 @@ const LIST: Keys<ContestList> = { live: 'required', upcoming: 'required', past: 
 const RULES: Keys<ContestRules> = {
   min_gap_s: 'required',
   max_per_problem: 'required',
+  unlimited_submissions: 'required',
   languages: 'required',
   freeze_minutes: 'required',
   full_screen: 'optional',
@@ -225,6 +226,7 @@ const ADMIN_CONTEST: Keys<AdminContest> = {
   practice_after_end: 'required',
   min_gap_s: 'required',
   max_per_problem: 'required',
+  unlimited_submissions: 'required',
   languages: 'required',
   honour_text: 'required',
   hold_reveal: 'optional',

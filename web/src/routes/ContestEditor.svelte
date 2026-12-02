@@ -64,6 +64,7 @@
     | 'languages'
     | 'min_gap_s'
     | 'max_per_problem'
+    | 'unlimited_submissions'
     | 'practice_after_end'
     | 'hold_reveal'
     | 'audience'
@@ -83,6 +84,7 @@
     languages: string[];
     min_gap_s: number | string | null;
     max_per_problem: number | string | null;
+    unlimited_submissions: boolean;
     practice_after_end: boolean;
     hold_reveal: boolean;
     audience: Audience;
@@ -125,6 +127,7 @@
     'locked_code',
     'min_gap_s',
     'max_per_problem',
+    'unlimited_submissions',
     'practice_after_end',
     'hold_reveal',
     'full_screen',
@@ -325,6 +328,7 @@
       languages: [...(c.languages ?? [])],
       min_gap_s: c.min_gap_s,
       max_per_problem: c.max_per_problem,
+      unlimited_submissions: c.unlimited_submissions,
       practice_after_end: c.practice_after_end,
       hold_reveal: c.hold_reveal ?? false,
       audience: c.audience ?? 'everyone',
@@ -422,6 +426,7 @@
       case 'languages':
         return f.languages.length === 0 ? 'Allow at least one language.' : '';
       case 'min_gap_s':
+        if (f.unlimited_submissions && whole(f.min_gap_s) < 10) return 'With unlimited submissions, set a wait of at least 10 seconds.';
         return n(f.min_gap_s, 0, 3600) ? '' : 'Set a wait from 0 to 3600 seconds.';
       case 'max_per_problem':
         return n(f.max_per_problem, 1, 1000) ? '' : 'Allow from 1 to 1000 submissions per problem.';
@@ -864,7 +869,7 @@
       form.graded ? 'graded' : 'ungraded',
       ...(form.audience === 'invited' ? ['invited students only'] : []),
       `wait ${whole(form.min_gap_s) || 0} s between submissions`,
-      countOf(whole(form.max_per_problem) || 0, 'submission') + ' per problem',
+      form.unlimited_submissions ? 'unlimited submissions' : countOf(whole(form.max_per_problem) || 0, 'submission') + ' per problem',
       form.practice_after_end ? 'practice after the end' : 'no practice after the end',
       ...(form.hold_reveal ? ['results hidden until you reveal them'] : []),
       ...(form.locked_code !== 'shown' ? [`locked code ${form.locked_code}`] : []),
@@ -1244,7 +1249,7 @@
                   id="f-min_gap_s"
                   class="input mono"
                   type="number"
-                  min="0"
+                  min={form.unlimited_submissions ? 10 : 0}
                   inputmode="numeric"
                   bind:value={form.min_gap_s}
                   oninput={() => change(['min_gap_s'])}
@@ -1259,11 +1264,15 @@
                 <input
                   id="f-max_per_problem"
                   class="input mono"
-                  type="number"
+                  type={form.unlimited_submissions ? 'text' : 'number'}
                   min="1"
-                  inputmode="numeric"
-                  bind:value={form.max_per_problem}
-                  oninput={() => change(['max_per_problem'])}
+                  inputmode={form.unlimited_submissions ? undefined : 'numeric'}
+                  value={form.unlimited_submissions ? 'No limit' : form.max_per_problem ?? ''}
+                  disabled={form.unlimited_submissions}
+                  oninput={(e) => {
+                    if (form) form.max_per_problem = e.currentTarget.value;
+                    change(['max_per_problem']);
+                  }}
                   onchange={saveNow}
                   aria-invalid={fields.max_per_problem ? 'true' : undefined}
                   aria-describedby={fields.max_per_problem ? 'f-max_per_problem-error' : undefined}
@@ -1271,6 +1280,17 @@
                 {@render err('max_per_problem')}
               </div>
             </div>
+            <label class="choice">
+              <input
+                type="checkbox"
+                checked={form.unlimited_submissions}
+                onchange={(e) => {
+                  if (form) form.unlimited_submissions = e.currentTarget.checked;
+                  change(['unlimited_submissions'], true);
+                }}
+              />
+              Unlimited submissions
+            </label>
 
             <fieldset class="group">
               <legend>After the end</legend>

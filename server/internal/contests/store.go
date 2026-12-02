@@ -62,19 +62,21 @@ type Contest struct {
 	Slug string
 	// ArchivedSlug is the slug an archived contest had before archiving freed
 	// it; empty when the slug never moved.
-	ArchivedSlug       string
-	Title              string
-	Description        string
-	Schedule           Schedule
-	Published          bool
-	PracticeAfterEnd   bool
-	MinGap             time.Duration
-	MaxPerProblem      int
-	Languages          []string
-	HonourText         string
-	Editorial          string
-	EditorialPublished bool
-	Paused             bool
+	ArchivedSlug     string
+	Title            string
+	Description      string
+	Schedule         Schedule
+	Published        bool
+	PracticeAfterEnd bool
+	MinGap           time.Duration
+	MaxPerProblem    int
+	// UnlimitedSubmissions disables the per-problem cap and applies MinGap across problems.
+	UnlimitedSubmissions bool
+	Languages            []string
+	HonourText           string
+	Editorial            string
+	EditorialPublished   bool
+	Paused               bool
 	// HoldReveal keeps students on the frozen board after the end until
 	// an organiser reveals it (RevealedAt).
 	HoldReveal bool
@@ -180,9 +182,11 @@ type Edit struct {
 	PracticeAfterEnd         bool
 	HoldReveal               bool
 	MinGapS, MaxPerProblem   int
-	Languages                []string
-	HonourText               string
-	Exam                     ExamOptions
+	// UnlimitedSubmissions disables the per-problem cap and applies the wait across problems.
+	UnlimitedSubmissions bool
+	Languages            []string
+	HonourText           string
+	Exam                 ExamOptions
 	// Audience is AudienceEveryone (the default when empty) or
 	// AudienceInvited.
 	Audience string
@@ -299,6 +303,8 @@ func (e *Edit) check() FieldErrors {
 	}
 	if e.MinGapS < 0 || e.MinGapS > 3600 {
 		errs["min_gap_s"] = "Set a gap from 0 to 3600 seconds."
+	} else if e.UnlimitedSubmissions && e.MinGapS < 10 {
+		errs["min_gap_s"] = "With unlimited submissions, set a wait of at least 10 seconds."
 	}
 	if e.MaxPerProblem < 1 || e.MaxPerProblem > 1000 {
 		errs["max_per_problem"] = "Allow from 1 to 1000 submissions per problem."
@@ -367,11 +373,11 @@ func (s *Service) Create(ctx context.Context, e Edit, by int64, key string) (*Co
 		}
 		var id int64
 		err = tx.QueryRowContext(ctx, `INSERT INTO contests (slug, title, description_md, starts_at, ends_at,
-			freeze_minutes, published, practice_after_end, min_gap_s, max_per_problem, languages, honour_text, hold_reveal,
+			freeze_minutes, published, practice_after_end, min_gap_s, max_per_problem, unlimited_submissions, languages, honour_text, hold_reveal,
 			full_screen, count_focus, block_paste, block_copy, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 			slug, e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
-			e.FreezeMinutes, e.PracticeAfterEnd, e.MinGapS, e.MaxPerProblem, string(langs), e.HonourText, e.HoldReveal,
+			e.FreezeMinutes, e.PracticeAfterEnd, e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
 			e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy,
 			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded).Scan(&id)
 		if db.IsUnique(err) {
@@ -465,11 +471,11 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 	}
 	langs, _ := json.Marshal(e.Languages)
 	_, err = tx.ExecContext(ctx, `UPDATE contests SET title = ?, description_md = ?, starts_at = ?, ends_at = ?,
-		freeze_minutes = ?, published = ?, practice_after_end = ?, min_gap_s = ?, max_per_problem = ?, languages = ?, honour_text = ?,
+		freeze_minutes = ?, published = ?, practice_after_end = ?, min_gap_s = ?, max_per_problem = ?, unlimited_submissions = ?, languages = ?, honour_text = ?,
 		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, updated_at = ? WHERE id = ?`,
 		e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 		e.FreezeMinutes, e.Published, e.PracticeAfterEnd,
-		e.MinGapS, e.MaxPerProblem, string(langs), e.HonourText, e.HoldReveal,
+		e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
 		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, s.now().UnixMilli(), id)
 	if err != nil {
 		return nil, err
@@ -521,7 +527,7 @@ func (s *Service) repeated(ctx context.Context, byKey string, by int64, key stri
 }
 
 const contestColumns = `id, slug, title, description_md, starts_at, ends_at, freeze_minutes,
-	published, practice_after_end, min_gap_s, max_per_problem,
+	published, practice_after_end, min_gap_s, max_per_problem, unlimited_submissions,
 	languages, honour_text, editorial_md, editorial_published, paused, extended_minutes, hold_reveal, coalesce(revealed_at, 0),
 	full_screen, count_focus, block_paste, block_copy, archived,
 	coalesce(created_by, 0), created_at, updated_at,
@@ -534,7 +540,7 @@ func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	var langs string
 	err := sc.Scan(&c.ID, &c.Slug, &c.Title, &c.Description, &starts, &ends, &freeze,
 		&c.Published, &c.PracticeAfterEnd, &gap,
-		&c.MaxPerProblem, &langs, &c.HonourText, &c.Editorial, &c.EditorialPublished, &c.Paused, &extended, &c.HoldReveal, &revealed,
+		&c.MaxPerProblem, &c.UnlimitedSubmissions, &langs, &c.HonourText, &c.Editorial, &c.EditorialPublished, &c.Paused, &extended, &c.HoldReveal, &revealed,
 		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound

@@ -57,6 +57,7 @@ function contest(over: Partial<Contest> = {}): Contest {
     rules: {
       min_gap_s: 30,
       max_per_problem: 15,
+      unlimited_submissions: false,
       languages: ['cpp17', 'python3'],
       freeze_minutes: 30,
     },
@@ -250,6 +251,11 @@ describe('student phase and window maths', () => {
     expect(lines.at(-1)).toBe('The standings freeze 30 min before the end; later results appear after the contest.');
     const open = rulesSentences(contest({ rules: { ...contest().rules, freeze_minutes: 0 } }));
     expect(open.join(' ')).not.toContain('freeze');
+  });
+
+  it('says unlimited submissions use the wait across problems', () => {
+    const lines = rulesSentences(contest({ rules: { ...contest().rules, unlimited_submissions: true } }));
+    expect(lines).toContain('You can submit as often as you like, one submission every 30 s across all problems.');
   });
 
   it('teaches Run and Submit right after the timing', () => {
