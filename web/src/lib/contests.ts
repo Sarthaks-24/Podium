@@ -453,7 +453,7 @@ export function rulesSentences(c: Pick<Contest, 'starts_at' | 'ends_at' | 'rules
   out.push('Each problem adds up your best result on every subtask across your submissions.');
   out.push('Each submission shows which subtasks passed and a verdict for every test, never the hidden inputs or outputs.');
   if (r.unlimited_submissions) {
-    out.push(`You can submit as often as you like, one submission every ${r.min_gap_s} s across all problems`);
+    out.push(`You can submit as often as you like, one submission every ${r.min_gap_s} s across all problems.`);
   } else {
     out.push(`You can submit up to ${r.max_per_problem} times per problem, at least ${r.min_gap_s} s apart.`);
   }

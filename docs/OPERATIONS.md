@@ -446,8 +446,8 @@ Checked by the server before anything is queued. Every refusal is `429` with the
 |---|---|---|
 | Pending submissions | one per user per problem (a queued rejudge does not count) | Submit |
 | Heavy reads | 10 a second per user, bursts of 20 | the contest list and page, the contest workspace, the standings, the organisers' workspace, the integrity pages and the account lookup |
-| Gap between submits | per user and problem: 5 s for organisers trying a problem; in a contest, its `min_gap_s` (default 30 s) | Submit |
-| Submissions per problem | the contest's `max_per_problem` (default 15); none for practice | Submit in a contest (`400`) |
+| Gap between submits | per user and problem: 5 s for organisers trying a problem; in a contest, its `min_gap_s` (default 30 s); with `unlimited_submissions` on, across all problems and at least 10 s | Submit |
+| Submissions per problem | the contest's `max_per_problem` (default 15); none when `unlimited_submissions` is on; none for practice | Submit in a contest (`400`) |
 | Pending runs | one per user, across problems | Run |
 | Gap between runs | 2 s per user | Run |
 | After a compile that ran out of time or memory | that user's Run and Submit in the same contest are refused for 60 s; kept in memory, so a restart forgets it. The judge does not cache that compile, so the same code compiles again after the 60 s. Rejudges do not count | Run, Submit |

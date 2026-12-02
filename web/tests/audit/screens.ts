@@ -371,7 +371,7 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     ready: contestWorkspaceLoaded,
     steps: async (p) => {
       await p.getByRole('button', { name: 'Help' }).click();
-      await expect(p.getByText('You can submit as often as you like, one submission every 30 s across all problems')).toBeVisible();
+      await expect(p.getByText('You can submit as often as you like, one submission every 30 s across all problems.')).toBeVisible();
     },
   },
   {

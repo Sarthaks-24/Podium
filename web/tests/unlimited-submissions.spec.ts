@@ -24,7 +24,7 @@ test('student sees unlimited rules and a counter without a maximum', async ({ pa
   await mockApi(page, { phase: 'during', unlimitedSubmissions: true, submissionCount: 3 });
   await page.goto('/contests/week-6/problems/A');
   await page.getByRole('button', { name: 'Help' }).click();
-  await expect(page.getByText('You can submit as often as you like, one submission every 30 s across all problems')).toBeVisible();
+  await expect(page.getByText('You can submit as often as you like, one submission every 30 s across all problems.')).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('#ws-submit-status')).toContainText('3 submitted');
   await expect(page.locator('#ws-submit-status')).not.toContainText('of 15');

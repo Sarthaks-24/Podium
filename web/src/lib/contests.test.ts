@@ -255,7 +255,7 @@ describe('student phase and window maths', () => {
 
   it('says unlimited submissions use the wait across problems', () => {
     const lines = rulesSentences(contest({ rules: { ...contest().rules, unlimited_submissions: true } }));
-    expect(lines).toContain('You can submit as often as you like, one submission every 30 s across all problems');
+    expect(lines).toContain('You can submit as often as you like, one submission every 30 s across all problems.');
   });
 
   it('teaches Run and Submit right after the timing', () => {
