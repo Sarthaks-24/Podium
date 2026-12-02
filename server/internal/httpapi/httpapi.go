@@ -176,6 +176,7 @@ func New(d Deps) http.Handler {
 	}
 	mux.HandleFunc("GET /api/admin/problems", organiser(bank.ListProblems))
 	mux.HandleFunc("POST /api/admin/problems/accept", admin(bank.AcceptProblems))
+	mux.HandleFunc("POST /api/admin/problems/tags/remove", organiser(bank.RemoveProblemTag))
 	mux.HandleFunc("POST /api/admin/problems/{id}/accept/withdraw", admin(bank.WithdrawAcceptance))
 	mux.HandleFunc("POST /api/admin/problems", organiser(bank.CreateProblem))
 	mux.HandleFunc("POST /api/admin/problems/import", organiser(slowBody(bank.ImportProblem)))

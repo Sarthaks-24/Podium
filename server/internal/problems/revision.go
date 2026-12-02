@@ -27,6 +27,7 @@ const MaxReason = 500
 type RevisionNote struct {
 	By     int64
 	Reason string
+	Force  bool
 }
 
 // RevisionSubtask is a subtask as a revision records it. GeneratorArgs is nil
@@ -226,7 +227,7 @@ func writeRevision(ctx context.Context, tx *sql.Tx, blobs Blobs, p *Problem, not
 		return nil, false, err
 	}
 	r := revisionOf(p)
-	if latest != nil && sameRevision(*latest, r) {
+	if latest != nil && sameRevision(*latest, r) && !note.Force {
 		return latest, false, nil
 	}
 	r.Rev = 1

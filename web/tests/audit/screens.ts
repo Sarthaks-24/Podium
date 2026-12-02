@@ -53,6 +53,10 @@ const acceptDialog = async (page: Page) => {
   await page.getByRole('button', { name: 'Accept without review' }).click();
   await expect(page.getByRole('dialog', { name: 'Accept AI drafts without review' })).toBeVisible();
 };
+const bankTagRemoval = async (page: Page) => {
+  await page.getByRole('checkbox', { name: 'Select A plus B' }).check();
+  await page.getByLabel('Tag to remove').selectOption({ label: 'math' });
+};
 const contestsLoaded = (page: Page) => expect(page.getByRole('link', { name: 'Week 7 contest', exact: true })).toBeVisible();
 const editorLoaded = (page: Page) => expect(page.getByLabel('Title', { exact: true })).toHaveValue('Week 6 contest');
 const contestWorkspaceLoaded = (page: Page) => expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
@@ -262,6 +266,7 @@ export const AUDIT_SCREENS: AuditScreen[] = [
 
   // Problem bank, archive and restore.
   { name: 'bank', path: '/admin/problems', mock: bank, ready: bankLoaded },
+  { name: 'bank-tag-removal', path: '/admin/problems', mock: bank, ready: bankLoaded, steps: bankTagRemoval },
   { name: 'bank-accept-dialog', path: '/admin/problems', mock: bankAccept, ready: bankLoaded, steps: acceptDialog },
   { name: 'bank-archived', path: '/admin/problems?archived=1', mock: bank, ready: (p) => expect(p.getByRole('button', { name: 'Restore Old sorting' })).toBeVisible() },
   {

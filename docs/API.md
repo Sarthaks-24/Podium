@@ -313,6 +313,7 @@ Every route here needs the organiser role, except the three delete routes (`dele
 | Route | Request | Success |
 |---|---|---|
 | `GET /api/admin/problems` | `?archived=1` to include archived problems | 200 `{"problems":[ProblemSummary]}`, most recently changed first |
+| `POST /api/admin/problems/tags/remove` | `{"ids":[1,2,3],"tag":"math"}`; 1 to 500 ids | 200 `{"changed":[1,2]}`; 400 for invalid ids or an empty tag; 422 `ai_draft_tag` when the tag is the AI draft marker |
 | `POST /api/admin/problems/accept` | `{"ids":[1,2,3],"reason":"Reviewed generated problems"}`; 1 to 500 ids | 200 `{"accepted":[1,2],"refused":[{"id":3,"code":"not_ai"}]}`; 422 `reason`; 403 |
 | `POST /api/admin/problems/{id}/accept/withdraw` | `{"reason":"No longer approved"}` | 204; 409 `not_accepted`; 422 `reason`; 403 |
 | `POST /api/admin/problems` | `{"title":"Two sum","client_key"}` | 201 `Problem` with a starter statement and C++ reference; the slug is made from the title (`two-sum`, then `two-sum-2` when taken). A repeated `client_key` (v1.3) answers 201 with the problem the first request made |

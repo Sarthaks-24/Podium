@@ -95,6 +95,7 @@ var routeRoles = map[string]string{
 	"GET /api/admin/problems/{id}":                                  "organiser",
 	"PUT /api/admin/problems/{id}":                                  "organiser",
 	"DELETE /api/admin/problems/{id}":                               "organiser",
+	"POST /api/admin/problems/tags/remove":                          "organiser",
 	"POST /api/admin/problems/{id}/restore":                         "organiser",
 	"GET /api/admin/problems/deleted":                               "admin",
 	"GET /api/admin/problems/{id}/delete-info":                      "admin",

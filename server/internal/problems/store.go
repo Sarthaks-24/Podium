@@ -953,3 +953,70 @@ func checkLanguagesKept(ctx context.Context, tx *sql.Tx, p *Problem, mode, botto
 	}
 	return nil
 }
+
+// ErrAIDraftTag refuses removal of the AI draft marker.
+var ErrAIDraftTag = errors.New("cannot remove the AI draft tag")
+
+// RemoveTag removes tag from each listed problem. It returns only problems
+// whose tags changed.
+func (s *Service) RemoveTag(ctx context.Context, ids []int64, tag string, by int64) ([]int64, error) {
+	if len(ids) == 0 || len(ids) > 500 {
+		return nil, FieldErrors{"ids": "Send between 1 and 500 problem ids."}
+	}
+	if strings.TrimSpace(tag) == "" {
+		return nil, FieldErrors{"tag": "Choose a tag to remove."}
+	}
+	if isAIDraftTag(tag) {
+		return nil, ErrAIDraftTag
+	}
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, FieldErrors{"ids": "Problem ids must be positive."}
+		}
+	}
+
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	now := s.now()
+	changed := make([]int64, 0, len(ids))
+	seen := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		p, err := load(ctx, tx, id)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if p.Deleted {
+			continue
+		}
+		tags := slices.DeleteFunc(p.Tags, func(existing string) bool { return existing == tag })
+		if len(tags) == len(p.Tags) {
+			continue
+		}
+		p.Tags = tags
+		p.UpdatedAt = now
+		if err := s.save(ctx, tx, p, RevisionNote{By: by, Reason: "Removed tag " + tag, Force: true}); err != nil {
+			return nil, err
+		}
+		changed = append(changed, id)
+	}
+	if len(changed) > 0 {
+		if err := auth.RecordSite(ctx, tx, now, auth.AuditProblemTagsRemoved, "", map[string]any{"ids": changed, "tag": tag}); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return changed, nil
+}

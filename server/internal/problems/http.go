@@ -1214,3 +1214,48 @@ func (d *Handlers) CheckLanguage(w http.ResponseWriter, r *http.Request) {
 	d.Log.Info("language check queued", "by", by, "problem_id", id, "language", lang)
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"state": "checking", "language": lang, "server_now": time.Now().UnixMilli()})
 }
+
+// RemoveProblemTag removes one tag from multiple problems.
+func (d *Handlers) RemoveProblemTag(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []int64 `json:"ids"`
+		Tag string  `json:"tag"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.IDs) == 0 || len(req.IDs) > 500 {
+		httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Send between 1 and 500 problem ids.")
+		return
+	}
+	for _, id := range req.IDs {
+		if id <= 0 {
+			httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Problem ids must be positive.")
+			return
+		}
+	}
+	if strings.TrimSpace(req.Tag) == "" {
+		httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Choose a tag to remove.")
+		return
+	}
+	changed, err := d.Problems.RemoveTag(r.Context(), req.IDs, req.Tag, auth.UserFrom(r.Context()).ID)
+	if err != nil {
+		if errors.Is(err, ErrAIDraftTag) {
+			httpx.WriteError(w, http.StatusUnprocessableEntity, "ai_draft_tag", "The AI draft tag cannot be removed.")
+			return
+		}
+		var fields FieldErrors
+		if errors.As(err, &fields) {
+			httpx.WriteJSON(w, http.StatusBadRequest, map[string]httpx.APIError{"error": {
+				Code: "bad_request", Message: fields["ids"], Fields: fields,
+			}})
+			return
+		}
+		d.internalError(w, r, err)
+		return
+	}
+	if changed == nil {
+		changed = []int64{}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"changed": changed})
+}

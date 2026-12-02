@@ -120,6 +120,10 @@ import type { AdminContestSummary } from '../lib/contests';
     return !p.archived && canAcceptWithoutReview(p);
   }
 
+  function taggable(p: ProblemSummary): boolean {
+    return !p.archived && p.tags.some((tag) => !isAIDraft([tag]));
+  }
+
   let picked = $state<ReadonlySet<number>>(new Set());
   let addContests = $state<AdminContestSummary[] | null>(null);
   let addContestsError = $state(false);
@@ -128,6 +132,10 @@ import type { AdminContestSummary } from '../lib/contests';
   let addConfirm = $state(false);
   let addError = $state('');
   let addResult = $state<{ contest: AdminContestSummary; note: string; added: { title: string; label: string }[]; refused: { id: number; title: string; reason: string }[] } | null>(null);
+  let removeTag = $state('');
+  let removeTagBusy = $state(false);
+  let removeTagError = $state('');
+  let removeTagResult = $state('');
   let acceptDialogOpen = $state(false);
   let acceptBusy = $state(false);
   let acceptReason = $state('');
@@ -136,8 +144,12 @@ import type { AdminContestSummary } from '../lib/contests';
 
   const pickedIds = $derived(sorted.filter((p) => picked.has(p.id) && addable(p)).map((p) => p.id));
   const acceptablePickedIds = $derived(sorted.filter((p) => picked.has(p.id) && acceptable(p)).map((p) => p.id));
+  const pickedProblemIds = $derived(sorted.filter((p) => picked.has(p.id)).map((p) => p.id));
+  const removeTagOptions = $derived([...new Set(sorted.filter((p) => picked.has(p.id) && !p.archived)
+    .flatMap((p) => p.tags.filter((tag) => !isAIDraft([tag]))))].sort((a, b) => a.localeCompare(b)));
   const anyAddable = $derived(problems.some(addable));
   const canAccept = $derived(administers(session.user?.role));
+  const canRemoveTags = $derived(organises(session.user?.role));
   const anyAcceptable = $derived(canAccept && problems.some(acceptable));
   const addTarget = $derived(addContests?.find((c) => String(c.id) === addTo) ?? null);
 
@@ -149,7 +161,31 @@ import type { AdminContestSummary } from '../lib/contests';
   function togglePick(id: number, on: boolean) {
     picked = new Set(on ? [...picked, id] : [...picked].filter((x) => x !== id));
     addResult = null;
+    removeTagError = '';
+    removeTagResult = '';
+    removeTag = '';
     if (on && problems.some((p) => p.id === id && addable(p)) && addContests === null && !addContestsError) void loadAddContests();
+  }
+
+  async function runRemoveTag() {
+    const tag = removeTag;
+    if (!canRemoveTags || tag === '' || pickedProblemIds.length === 0 || removeTagBusy) return;
+    removeTagBusy = true;
+    removeTagError = '';
+    removeTagResult = '';
+    try {
+      const out = await sendJSON<{ changed: number[] }>('POST', '/api/admin/problems/tags/remove', { ids: pickedProblemIds, tag });
+      const changed = new Set(out.changed);
+      problems = problems.map((p) => changed.has(p.id) ? { ...p, tags: p.tags.filter((existing) => existing !== tag) } : p);
+      removeTagResult = out.changed.length === 0
+        ? 'No selected problems had that tag.'
+        : `Removed tag "${tag}" from ${out.changed.length} ${out.changed.length === 1 ? 'problem' : 'problems'}.`;
+      removeTag = '';
+    } catch (err) {
+      if (!handleAuth(err)) removeTagError = errorText(err);
+    } finally {
+      removeTagBusy = false;
+    }
   }
 
   function startAccept() {
@@ -635,10 +671,20 @@ import type { AdminContestSummary } from '../lib/contests';
     {#if shown.length === 0}
       <p class="lead muted" role="status">No problem matches "{filter.trim()}". Try another word.</p>
     {:else}
-      {#if pickedIds.length > 0 || acceptablePickedIds.length > 0}
-        <div class="add-bar" role="group" aria-label="Add the selected problems to a contest">
-          <span class="add-count" role="status">{pickedIds.length + acceptablePickedIds.filter((id) => !pickedIds.includes(id)).length} selected</span>
+      {#if pickedProblemIds.length > 0}
+        <div class="add-bar" role="group" aria-label="Actions for selected problems">
+          <span class="add-count" role="status">{pickedProblemIds.length} selected</span>
           {#if canAccept && acceptablePickedIds.length > 0}<button type="button" class="btn btn-secondary" disabled={acceptBusy} onclick={startAccept}>Accept without review</button>{/if}
+          {#if canRemoveTags && removeTagOptions.length > 0}
+            <div class="field add-contest">
+              <label for="remove-tag-select">Tag</label>
+              <select id="remove-tag-select" class="select" aria-label="Tag to remove" bind:value={removeTag}>
+                <option value="" disabled>Choose a tag</option>
+                {#each removeTagOptions as tag (tag)}<option value={tag}>{tag}</option>{/each}
+              </select>
+            </div>
+            <button type="button" class="btn btn-secondary" disabled={removeTagBusy || removeTag === ''} onclick={runRemoveTag}>Remove tag</button>
+          {/if}
           {#if pickedIds.length > 0 && addContestsError}
             <p class="field-error" role="alert">Contests did not load. <button type="button" class="btn btn-link btn-compact" onclick={loadAddContests}>Retry</button></p>
           {:else if pickedIds.length > 0 && addContests === null}
@@ -658,6 +704,8 @@ import type { AdminContestSummary } from '../lib/contests';
         </div>
       {/if}
       {#if addError}<p class="field-error add-note" role="alert">{addError}</p>{/if}
+      {#if removeTagError}<p class="field-error add-note" role="alert">{removeTagError}</p>{/if}
+      {#if removeTagResult}<p class="add-note" role="status">{removeTagResult}</p>{/if}
       {#if addResult}
         <div class="add-note" role="status">
           {#if addResult.added.length > 0}
@@ -702,7 +750,7 @@ import type { AdminContestSummary } from '../lib/contests';
               {@const word = statusOf(p)}
               <tr data-focus-row="problem-{p.id}">
                 <th scope="row" class="title">
-                  {#if anyAddable || anyAcceptable}<label class="pick">{#if addable(p) || (canAccept && acceptable(p))}<input type="checkbox" aria-label="Select {name}" checked={picked.has(p.id)} onchange={(e) => togglePick(p.id, e.currentTarget.checked)} />{/if}</label>{/if}<a class="row-link" data-focus-title href="/admin/problems/{p.id}">{name}</a>{#if p.archived && p.archived_slug}<span class="orig-slug mono">{p.archived_slug}</span>{/if}{#if isAIDraft(p.tags)}<span class="ai-draft"><Badge tone="wait" text={p.accepted ? 'AI draft, accepted without review' : 'AI draft'} /></span>{/if}{#if p.shown_in_practice}<span class="ai-draft"><Badge text="Hidden tests shown in practice" /></span>{/if}
+                  {#if anyAddable || anyAcceptable || (canRemoveTags && problems.some(taggable))}<label class="pick">{#if addable(p) || (canAccept && acceptable(p)) || (canRemoveTags && taggable(p))}<input type="checkbox" aria-label="Select {name}" checked={picked.has(p.id)} onchange={(e) => togglePick(p.id, e.currentTarget.checked)} />{/if}</label>{/if}<a class="row-link" data-focus-title href="/admin/problems/{p.id}">{name}</a>{#if p.archived && p.archived_slug}<span class="orig-slug mono">{p.archived_slug}</span>{/if}{#if isAIDraft(p.tags)}<span class="ai-draft"><Badge tone="wait" text={p.accepted ? 'AI draft, accepted without review' : 'AI draft'} /></span>{/if}{#if p.shown_in_practice}<span class="ai-draft"><Badge text="Hidden tests shown in practice" /></span>{/if}
                 </th>
                 <td class="difficulty">{difficultyLabel(p.difficulty)}</td>
                 <td class="tags">{withoutAIDraft(p.tags).join(', ')}</td>

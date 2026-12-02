@@ -48,7 +48,7 @@ test('only validated, unarchived problems get a checkbox', async ({ page }) => {
   // Average speed has not passed validation, so it cannot be added yet.
   await expect(page.getByRole('link', { name: 'Average speed', exact: true })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Select Average speed' })).toHaveCount(0);
-  await expect(page.getByRole('group', { name: 'Add the selected problems to a contest' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Actions for selected problems' })).toHaveCount(0);
 });
 
 test('an add shows what went in and why the rest did not, by title', async ({ page }) => {
@@ -59,7 +59,7 @@ test('an add shows what went in and why the rest did not, by title', async ({ pa
   );
   await page.getByRole('checkbox', { name: 'Select A plus B' }).check();
   await page.getByRole('checkbox', { name: 'Select Interval covering' }).check();
-  const bar = page.getByRole('group', { name: 'Add the selected problems to a contest' });
+  const bar = page.getByRole('group', { name: 'Actions for selected problems' });
   await expect(bar.getByText('2 selected')).toBeVisible();
   await expect(bar.getByLabel('Contest', { exact: true })).toHaveValue('8');
   await bar.getByRole('button', { name: 'Add to contest' }).click();
