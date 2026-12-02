@@ -480,7 +480,7 @@ upgrade_finish_command() {
   else
     ids=${UPGRADE_ACCEPT_IDS:-} reason=${UPGRADE_ACCEPT_REASON:-} by=${UPGRADE_ACCEPT_BY:-}
   fi
-  printf -v resume 'sudo %q upgrade-finish' "$LIB/install.sh"
+  printf -v resume 'cd %q && sudo ./install.sh upgrade-finish' "$HERE"
   if [[ -n $ids && -n $reason && -n $by ]]; then
     printf -v resume '%s --accept-ai-drafts %q --accept-reason %q --accept-by %q' "$resume" "$ids" "$reason" "$by"
   fi

@@ -26,8 +26,12 @@ run_check() {
     PREVIOUS=$tmp/previous
     # shellcheck disable=SC2034
     MANIFEST=$tmp/MANIFEST
+    # shellcheck disable=SC2034
+    HERE=$tmp/unpacked-release
+    mkdir -p "$HERE"
     die() { printf '%s\n' "$*"; exit 1; }
     eval "$(grep '^manifest_get()' "$script")"
+    eval "$(fn upgrade_finish_command)"
     eval "$(fn check_unfinished_upgrade)"
     check_unfinished_upgrade "$1" "$tmp/podium-server"
   )
@@ -49,8 +53,8 @@ printf 'release=podium-v1.0.0\nupgraded_to=podium-v1.1.0\n' > "$tmp/previous/MAN
 printf 'new binary\n' > "$tmp/podium-server"
 if out=$(run_check podium-v1.1.0); then
   fail "a rerun after step 7 failed was not refused"
-elif [[ $out == *"did not finish"*"rollback"* ]]; then
-  pass "a rerun after step 7 failed is refused and names rollback"
+elif [[ $out == *"did not finish"*"cd $tmp/unpacked-release && sudo ./install.sh upgrade-finish"*"rollback"* ]]; then
+  pass "a rerun after step 7 failed names the unpacked recovery command and rollback"
 else
   fail "unexpected refusal: $out"
 fi
@@ -59,8 +63,8 @@ reset
 printf 'release=podium-v1.0.0\nupgraded_to=podium-v1.1.0\n' > "$tmp/previous/MANIFEST"
 if out=$(run_check podium-v1.1.0); then
   fail "a second run of a finished upgrade was not refused"
-elif [[ $out == *"already installed"* ]]; then
-  pass "a second run of a finished upgrade is refused"
+elif [[ $out == *"already installed"*"cd $tmp/unpacked-release && sudo ./install.sh upgrade-finish"* ]]; then
+  pass "a second run of a finished upgrade names the unpacked recovery command"
 else
   fail "unexpected refusal: $out"
 fi
@@ -672,11 +676,48 @@ else
   fail "rollback must restart the backup timer after Litestream"
 fi
 
+run_printed_upgrade_finish() (
+  local calls="$tmp/c4-printed-resume.calls"
+  : > "$calls"
+  export CALLS="$calls"
+  export LIB="$tmp/lib"
+  export PREVIOUS="$tmp/previous-printed-resume"
+  mkdir -p "$PREVIOUS" "$tmp/test-release"
+  printf 'upgraded_to=test-release\n' > "$PREVIOUS/MANIFEST"
+  HERE="$tmp/test-release"
+  systemctl() { printf 'systemctl %s\n' "$*" >> "$CALLS"; [[ $1 != is-active ]]; }
+  runuser() { [[ $1 == -u && $2 == podium && $3 == -- ]] || return 99; shift 3; "$@"; }
+  envval() { :; }
+  db_path() { printf '%s\n' "$tmp/podium.db"; }
+  release_name() { basename "$HERE"; }
+  manifest_get() { sed -n "s/^$2=//p" "$1" | head -n1; }
+  podium-server() { printf 'podium-server %s\n' "$*" >> "$CALLS"; }
+  finish_upgrade() { printf 'finish_upgrade %s\n' "$*" >> "$CALLS"; }
+  sudo() {
+    [[ $1 == ./install.sh && $2 == upgrade-finish ]] || return 99
+    HERE=$PWD
+    shift 2
+    cmd_upgrade_finish "$@"
+  }
+  eval "$(fn parse_accept_flags)"
+  eval "$(fn cmd_upgrade_finish)"
+  eval "$(fn stop_upgrade_units)"
+  eval "$(fn upgrade_units_stopped)"
+  eval "$(fn upgrade_accept_step)"
+  eval "$(fn upgrade_recovery_message)"
+  eval "$(fn release_name)"
+  if eval "$1"; then code=0; else code=$?; fi
+  cat "$CALLS"
+  return "$code"
+)
+
 run_upgrade_accept_lock_refused() (
   local calls="$tmp/c4-lock-refused.calls"
   : > "$calls"
   export CALLS="$calls"
   export LIB="$tmp/lib"
+  export HERE="$tmp/test-release"
+  mkdir -p "$HERE"
   systemctl() { printf 'systemctl %s\n' "$*" >> "$CALLS"; [[ $1 != is-active ]]; }
   runuser() { [[ $1 == -u && $2 == podium && $3 == -- ]] || return 99; shift 3; "$@"; }
   envval() { :; }
@@ -691,8 +732,17 @@ run_upgrade_accept_lock_refused() (
 )
 if out=$(run_upgrade_accept_lock_refused); then
   state='Stopped now: podium-server, podium-judge, podium-litestream (backups to B2 are paused), podium-backup.timer. The site is down.'
-  resume="To finish: sudo $tmp/lib/install.sh upgrade-finish --accept-ai-drafts $tmp/ids.txt --accept-reason Reviewed\\ for\\ next\\ season --accept-by owner@college.edu"
-  if [[ $out == "$state"* && $out == *"$resume"* && $out == *"result=2"* ]]; then pass "a refused accept prints stopped units and the exact recovery command"; else fail "a refused accept recovery message was: $out"; fi
+  resume=$(sed -n 's/^To finish: //p' <<<"$out")
+  if [[ $out == "$state"* && $out == *"result=2"* && $resume == "cd $tmp/test-release && sudo ./install.sh upgrade-finish "* ]]; then
+    calls=$(run_printed_upgrade_finish "$resume") || calls=
+    if [[ $calls == *"podium-server accept-ai-drafts"* && $calls == *"-ids $tmp/ids.txt"* && $calls == *"-reason Reviewed for next season"* && $calls == *"-by owner@college.edu"* && $calls != *"upgrade-finish is only for the unpacked release recorded"* ]]; then
+      pass "a refused accept prints and runs the exact unpacked-release recovery command"
+    else
+      fail "the printed recovery command did not reach accept-ai-drafts: $calls"
+    fi
+  else
+    fail "a refused accept recovery message was: $out"
+  fi
 else
   fail "the lock-refusal harness failed: $out"
 fi
