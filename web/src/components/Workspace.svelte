@@ -73,7 +73,7 @@
     context?: string;
     locked?: string;
     problemScore?: { score: number | null; max: number } | null;
-    used?: { count: number; max: number } | null;
+    used?: { count: number; max: number | null } | null;
     minGapS?: number;
     statementKey?: number;
     exam?: ExamOptions | null;

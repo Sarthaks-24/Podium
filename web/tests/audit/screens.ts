@@ -55,6 +55,7 @@ const acceptDialog = async (page: Page) => {
 };
 const contestsLoaded = (page: Page) => expect(page.getByRole('link', { name: 'Week 7 contest', exact: true })).toBeVisible();
 const editorLoaded = (page: Page) => expect(page.getByLabel('Title', { exact: true })).toHaveValue('Week 6 contest');
+const contestWorkspaceLoaded = (page: Page) => expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
 
 /** Opens "Theme and colours" from the account menu (the Menu panel under 768 px). */
 async function themeDialog(page: Page) {
@@ -353,6 +354,26 @@ export const AUDIT_SCREENS: AuditScreen[] = [
   { name: 'contests-restore-slug', path: '/admin/contests', mock: organiser, ready: contestsLoaded, steps: (p) => contestsRestore(p, true) },
   { name: 'contest-editor-restore-confirm', path: '/admin/contests/4', mock: organiser, ready: editorLoaded, steps: (p) => editorRestore(p, false) },
   { name: 'contest-editor-restore-slug', path: '/admin/contests/4', mock: organiser, ready: editorLoaded, steps: (p) => editorRestore(p, true) },
+  {
+    name: 'contest-editor-unlimited-submissions',
+    path: '/admin/contests/4',
+    mock: contestsAs({ who: 'organiser', unlimitedSubmissions: true }),
+    ready: editorLoaded,
+    steps: async (p) => {
+      await p.locator('#advanced summary').click();
+      await expect(p.getByLabel('Submissions per problem')).toHaveValue('No limit');
+    },
+  },
+  {
+    name: 'contest-unlimited-submissions',
+    path: '/contests/week-6/problems/A',
+    mock: contestsAs({ phase: 'during', unlimitedSubmissions: true, submissionCount: 3 }),
+    ready: contestWorkspaceLoaded,
+    steps: async (p) => {
+      await p.getByRole('button', { name: 'Help' }).click();
+      await expect(p.getByText('You can submit as often as you like, one submission every 30 s across all problems')).toBeVisible();
+    },
+  },
   {
     name: 'contest-new-graded-error',
     path: '/admin/contests',

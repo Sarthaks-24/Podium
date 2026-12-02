@@ -14,7 +14,7 @@
 
   interface Props {
     pace: string;
-    used: { count: number; max: number } | null;
+    used: { count: number; max: number | null } | null;
     saveState: SaveState;
     cursor: { line: number; col: number };
   }
