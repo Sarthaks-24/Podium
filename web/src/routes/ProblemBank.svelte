@@ -163,6 +163,10 @@ import type { AdminContestSummary } from '../lib/contests';
   async function runAccept(event: SubmitEvent) {
     event.preventDefault();
     if (!canAccept || acceptablePickedIds.length === 0) return;
+    if (acceptReason.trim().length < 10) {
+      acceptError = 'Enter a reason with at least 10 characters.';
+      return;
+    }
     acceptBusy = true;
     acceptError = '';
     try {
@@ -759,7 +763,7 @@ import type { AdminContestSummary } from '../lib/contests';
     <form class="form" novalidate onsubmit={runAccept}>
       <div class="field">
         <label for="accept-reason">Reason</label>
-        <textarea id="accept-reason" class="input" rows="4" bind:value={acceptReason} aria-invalid={acceptError ? 'true' : undefined} aria-describedby={acceptError ? 'accept-error' : undefined}></textarea>
+        <textarea id="accept-reason" class="input" rows="4" maxlength="500" bind:value={acceptReason} aria-invalid={acceptError ? 'true' : undefined} aria-describedby={acceptError ? 'accept-error' : undefined}></textarea>
       </div>
       {#if acceptError}<p id="accept-error" class="field-error" role="alert">{acceptError}</p>{/if}
       <div class="create-actions">

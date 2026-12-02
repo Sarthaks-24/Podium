@@ -31,11 +31,13 @@ test('accepts eligible AI drafts with a reason, shows refusals and updates the b
     accepted: false,
   }));
   let acceptedIds: number[] = [];
+  let acceptRequests = 0;
   await page.route('**/api/admin/problems', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     return json(route, 200, { problems: problems.map((p) => ({ ...p, accepted: acceptedIds.includes(Number(p.id)) })) });
   });
   await page.route('**/api/admin/problems/accept', (route) => {
+    acceptRequests++;
     const body = route.request().postDataJSON() as { ids: number[]; reason: string };
     if (body.reason.trim().length < 10) return json(route, 422, { error: { code: 'reason', message: 'Use a reason between 10 and 500 characters.', fields: { reason: 'Use a reason between 10 and 500 characters.' } } });
     acceptedIds = [1];
@@ -52,10 +54,12 @@ test('accepts eligible AI drafts with a reason, shows refusals and updates the b
   const dialog = page.getByRole('dialog', { name: 'Accept AI drafts without review' });
   await dialog.getByLabel('Reason').fill('too short');
   await dialog.getByRole('button', { name: 'Accept without review' }).click();
-  await expect(dialog.getByText('Use a reason between 10 and 500 characters.')).toBeVisible();
+  await expect(dialog.getByText('Enter a reason with at least 10 characters.')).toBeVisible();
+  expect(acceptRequests).toBe(0);
 
   await dialog.getByLabel('Reason').fill('Reviewed generated tests');
   await dialog.getByRole('button', { name: 'Accept without review' }).click();
+  expect(acceptRequests).toBe(1);
   await expect(dialog.getByText('Accepted', { exact: true })).toBeVisible();
   await expect(dialog.getByText('A plus B', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Refused', { exact: true })).toBeVisible();
