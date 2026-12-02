@@ -68,7 +68,8 @@
     ],
     "max_per_problem": 15,
     "min_gap_s": 0,
-    "practice_after_end": true
+    "practice_after_end": true,
+    "unlimited_submissions": false
   },
   "server_now": 1800006660000,
   "slug": "mini",

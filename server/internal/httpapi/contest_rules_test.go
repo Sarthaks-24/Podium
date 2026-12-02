@@ -182,7 +182,8 @@ func TestContestViewerAccessAndCloneOrganisers(t *testing.T) {
 	viewer := s.signedIn("viewer@college.edu", "Viewer")
 	problem := s.importProblem(owner, "viewer-problem")
 	start := time.Now().Add(-time.Hour).Truncate(time.Minute)
-	id := s.createContest(owner, "viewer-contest", start, map[string]int64{"A": problem}, nil)
+	id := s.createContest(owner, "viewer-contest", start, map[string]int64{"A": problem},
+		map[string]any{"min_gap_s": 10, "unlimited_submissions": true})
 	if _, err := s.db.Exec("INSERT INTO contest_organisers (contest_id, user_id, added_by, added_at) VALUES (?, ?, ?, ?)", id, listed.userID(), owner.userID(), s.clock.now().UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
@@ -217,6 +218,9 @@ func TestContestViewerAccessAndCloneOrganisers(t *testing.T) {
 		"title": "viewer clone", "starts_at": start.Add(48 * time.Hour).UnixMilli(), "ends_at": start.Add(50 * time.Hour).UnixMilli()}, s.srv.URL)
 	if code != 201 {
 		t.Fatalf("clone as listed organiser: %d %v", code, cloned)
+	}
+	if cloned["unlimited_submissions"] != true {
+		t.Errorf("clone unlimited submissions = %v, want true", cloned["unlimited_submissions"])
 	}
 	var members int
 	if err := s.db.QueryRow("SELECT count(*) FROM contest_organisers WHERE contest_id = ?", int64(cloned["id"].(float64))).Scan(&members); err != nil || members != 3 {
@@ -389,6 +393,61 @@ func TestLimitsAndPractice(t *testing.T) {
 	_, detail := asha.do("GET", "/api/contests/lim", nil, "")
 	if detail["state"] != "practice" {
 		t.Errorf("state after the end: %v", detail["state"])
+	}
+}
+
+func TestUnlimitedIgnoresCap(t *testing.T) {
+	s := newSite(t)
+	owner := s.signedIn("owner@college.edu", "Owner")
+	pa := s.importProblem(owner, "unlimited-a")
+	pb := s.importProblem(owner, "unlimited-b")
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+	badBody := map[string]any{"title": "unlimited-short-gap", "starts_at": start.UnixMilli(), "ends_at": start.Add(time.Hour).UnixMilli(),
+		"min_gap_s": 5, "max_per_problem": 2, "unlimited_submissions": true}
+	code, bad := owner.do("POST", "/api/admin/contests", badBody, s.srv.URL)
+	errObj, _ := bad["error"].(map[string]any)
+	fields, _ := errObj["fields"].(map[string]any)
+	if code != 422 || fields["min_gap_s"] != "With unlimited submissions, set a wait of at least 10 seconds." {
+		t.Fatalf("unlimited contest with 5 second wait: %d %v", code, bad)
+	}
+	id := s.createContest(owner, "unlimited", start, map[string]int64{"A": pa, "B": pb},
+		map[string]any{"min_gap_s": 10, "max_per_problem": 2, "unlimited_submissions": true})
+	adminPath := fmt.Sprintf("/api/admin/contests/%d", id)
+	if code, admin := owner.do("GET", adminPath, nil, ""); code != 200 || admin["unlimited_submissions"] != true {
+		t.Fatalf("admin contest payload: %d %v", code, admin)
+	}
+	if code, admin := owner.do("PUT", adminPath, map[string]any{"unlimited_submissions": false}, s.srv.URL); code != 200 || admin["unlimited_submissions"] != false {
+		t.Fatalf("turn unlimited off: %d %v", code, admin)
+	}
+	if code, admin := owner.do("PUT", adminPath, map[string]any{"unlimited_submissions": true}, s.srv.URL); code != 200 || admin["unlimited_submissions"] != true {
+		t.Fatalf("turn unlimited on: %d %v", code, admin)
+	}
+	asha := s.signedIn("asha@college.edu", "Asha")
+	s.at(start, 5)
+	asha.do("POST", "/api/contests/unlimited/start", map[string]any{"accept_honour": true}, s.srv.URL)
+	if code, page := asha.do("GET", "/api/contests/unlimited", nil, ""); code != 200 || page["rules"].(map[string]any)["unlimited_submissions"] != true {
+		t.Fatalf("student rules: %d %v", code, page)
+	}
+	if code, out := s.submit(asha, "unlimited", "A", "correct"); code != 202 {
+		t.Fatalf("first submit: %d %v", code, out)
+	}
+	if code, out := s.submit(asha, "unlimited", "B", "correct"); code != 429 || !strings.Contains(fmt.Sprint(out), "Try again in 10 s") {
+		t.Fatalf("submit to another problem during the wait: %d %v", code, out)
+	}
+	clock := s.clock.now().Add(11 * time.Second)
+	s.clock.set(clock)
+	if code, out := s.submit(asha, "unlimited", "B", "correct"); code != 202 {
+		t.Fatalf("submit to another problem after the wait: %d %v", code, out)
+	}
+	clock = s.clock.now().Add(11 * time.Second)
+	s.clock.set(clock)
+	if code, out := s.submit(asha, "unlimited", "A", "correct"); code != 202 {
+		t.Fatalf("second submit to A: %d %v", code, out)
+	}
+	clock = s.clock.now().Add(11 * time.Second)
+	s.clock.set(clock)
+	if code, out := s.submit(asha, "unlimited", "A", "correct"); code != 202 {
+		t.Fatalf("third submit to A beyond its cap: %d %v", code, out)
 	}
 }
 

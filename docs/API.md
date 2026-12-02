@@ -930,7 +930,7 @@ Every route needs a signed-in user. A published, unarchived contest is open to s
 ```json
 { "id": 4, "description_md": "...", "honour_text": "This contest counts. ...", "accepted": true, "organiser": false,
   "organised_by": ["Priya Sharma", "Ravi Kumar"], "contact_email": "week6@college.edu",
-  "rules": { "min_gap_s": 30, "max_per_problem": 15, "languages": ["cpp17", "python3"], "freeze_minutes": 30,
+  "rules": { "min_gap_s": 30, "max_per_problem": 15, "unlimited_submissions": false, "languages": ["cpp17", "python3"], "freeze_minutes": 30,
              "practice_after_end": true, "full_screen": false, "count_focus": false, "block_paste": false, "block_copy": false },
   "problems": [ { "label": "A", "title": "A plus B", "my_score": 40, "max_score": 100, "my_submission_count": 3, "revision_id": 14 } ],
   "announcements": [ { "id": 3, "body_md": "...", "created_at": 1792311000000 } ],
@@ -939,7 +939,7 @@ Every route needs a signed-in user. A published, unarchived contest is open to s
 
 - `id` is the contest id, sent to every viewer (v2.2.0; before, organisers only). The browser keys its copy of each draft by it (`contest:<id>:<label>`), so a new contest on a reused slug never opens with an old contest's code.
 - `problems` is empty until the student has accepted the rules and the contest has started; after their time is over it lists the problems again. `revision_id` is the pinned revision students are served.
-- `rules` carries the four exam options, so the workspace knows which measures are on and says so before Start and in Help.
+- `rules` carries the four exam options and `unlimited_submissions`. When unlimited submissions is on, there is no per-problem cap and the wait applies across all problems.
 - `honour_text` is the contest's own honour code, or the default.
 - `organised_by` names the contest's listed organisers who are still enabled staff, in the order they were added (the creator first), each by name. Staff (who see the page as Student view) get the account email for an organiser with no name; students never do, and an organiser with no name is left out of their list, so it can be empty. The page shows it below the start button.
 - `graded` (v2.2.0) is true when the contest's results earn contest points. Students see it before they start, so the page can say so ("Points appear when the contest is over for everyone and results are shown"). Taking part means at least one Submit outside practice; Run and practice do not count.
@@ -1038,7 +1038,7 @@ Every route here needs the organiser role and manage access to the contest. List
 
 ### `ContestEdit` and `AdminContest`
 
-`ContestEdit` holds the form's fields: `title`, `description_md`, `starts_at`, `ends_at`, `freeze_minutes`, `published`, `practice_after_end`, `min_gap_s` (0 to 3600), `max_per_problem` (1 to 1000), `languages`, `honour_text` (empty for the default), `hold_reveal`, `contact_email` (empty for none, else one email address of at most 254 characters, trimmed and lower-cased, checked like the site contact; a bad value is `400` with a `contact_email` field message; shown on the contest page to everyone who can open it, and cloned with the contest), `audience` (`everyone`, the default, or `invited`: only invited students take part, checked on every request and in the event stream; staff keep their levels; changing `everyone` to `invited` is `400` once any student has started), and the four exam options, each false unless set:
+`ContestEdit` holds the form's fields: `title`, `description_md`, `starts_at`, `ends_at`, `freeze_minutes`, `published`, `practice_after_end`, `min_gap_s` (0 to 3600), `max_per_problem` (1 to 1000), `unlimited_submissions` (false unless set), `languages`, `honour_text` (empty for the default), `hold_reveal`, `contact_email` (empty for none, else one email address of at most 254 characters, trimmed and lower-cased, checked like the site contact; a bad value is `400` with a `contact_email` field message; shown on the contest page to everyone who can open it, and cloned with the contest), `audience` (`everyone`, the default, or `invited`: only invited students take part, checked on every request and in the event stream; staff keep their levels; changing `everyone` to `invited` is `400` once any student has started), and the four exam options, each false unless set:
 
 | Option | What it does |
 |---|---|
@@ -1052,7 +1052,8 @@ The measures apply only during a student's own contest time. Blocking happens in
 - The address (`slug`) is made from the title when the contest is created, numbered when taken (`week-6-2`), and never changes, so links keep working. `slug` is accepted in the body and ignored.
 - `locked_code` (v2.1.1) is `shown`, `folded` or `hidden`, and applies to function problems only. A missing or empty value is `shown` on create and keeps the stored value on update; anything else is `400 bad_request` with a `locked_code` field message ("Choose shown, folded or hidden."). It is in `AdminContest`, is audited with the other settings, and is copied by clone. It is not in the student contest JSON.
 - `graded` (v2.2.0) says whether the contest's results earn contest points (see "Contest points"). It is chosen at creation: a create that leaves it out makes an ungraded contest, so existing callers keep working, and a save that leaves it out keeps the stored value. It may change until the contest starts and is locked from then on: a change after the start is `400 bad_request` with a `graded` field message ("Graded can't change after the contest starts."); sending the stored value again is fine. Every contest that started before v2.2.0 is ungraded and stays so. It is in `AdminContest` and in the student `Contest`, is audited with the other settings, and is copied by clone.
-- Defaults on create: practice after the end, a 30 s gap, 15 submissions per problem, all four languages, no freeze, no exam options.
+- `unlimited_submissions` (v2.2.5) removes the per-problem cap and makes `min_gap_s` apply across problems. It requires a wait of at least 10 seconds; a shorter wait is `422 bad_request` with `fields.min_gap_s` set to "With unlimited submissions, set a wait of at least 10 seconds." It is included in `AdminContest` and student `rules`, audited with the other settings, and copied by clone. `max_per_problem` remains required and within 1 to 1000, but is ignored while unlimited submissions is on.
+- Defaults on create: practice after the end, a 30 s gap, 15 submissions per problem, unlimited submissions off, all four languages, no freeze, no exam options.
 - Field rules: a title of 1 to 120 characters; an end after the start and at most 14 days later; a freeze shorter than the contest; at least one language from the list; a description up to 32 KB and an honour code up to 8 KB. Invalid fields are `400 bad_request` with `fields`.
 - Publishing needs at least one problem, and every problem must still be the validated version that was added ("Problem B changed or lost its validation since it was added. Validate it and add it again.").
 

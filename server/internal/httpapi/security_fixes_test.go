@@ -67,7 +67,7 @@ func TestOrganiserActionsAreAudited(t *testing.T) {
 			t.Fatalf("%d %v", code, out)
 		}
 	}
-	ok(c.owner.do("PUT", c.admin(""), map[string]any{"min_gap_s": 45, "title": "Audited"}, o))
+	ok(c.owner.do("PUT", c.admin(""), map[string]any{"min_gap_s": 45, "title": "Audited", "unlimited_submissions": true}, o))
 	ok(c.owner.do("PUT", c.admin(""), map[string]any{"description_md": "Read the rules."}, o))
 	c.at(c.start, 5)
 	c.asha.do("POST", "/api/contests/s9/start", map[string]any{"accept_honour": true}, o)
@@ -106,6 +106,12 @@ func TestOrganiserActionsAreAudited(t *testing.T) {
 	c.db.QueryRow("SELECT details FROM contest_audit WHERE contest_id = ? AND action = 'settings' AND details LIKE '%min_gap_s%'", c.id).Scan(&details)
 	if !strings.Contains(details, `"min_gap_s":{"from":0,"to":45}`) {
 		t.Errorf("settings change details: %s", details)
+	}
+	if err := c.db.QueryRow("SELECT details FROM contest_audit WHERE contest_id = ? AND action = 'settings' AND details LIKE '%unlimited_submissions%'", c.id).Scan(&details); err != nil {
+		t.Fatalf("unlimited submission audit details: %v", err)
+	}
+	if !strings.Contains(details, `"unlimited_submissions":{"from":false,"to":true}`) {
+		t.Errorf("unlimited submission audit change: %s", details)
 	}
 	// Append only: nothing can rewrite or remove a row.
 	if _, err := c.db.Exec("UPDATE contest_audit SET action = 'x' WHERE contest_id = ?", c.id); err == nil || !strings.Contains(err.Error(), "append only") {
