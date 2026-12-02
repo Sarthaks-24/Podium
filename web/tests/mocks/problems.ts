@@ -296,7 +296,7 @@ export function apiError(route: Route, status: number, code: string, message: st
 
 export function summaryOf(p: Json): Json {
   const keys = ['id', 'slug', 'title', 'difficulty', 'tags', 'origin', 'archived', 'test_count', 'points', 'validated', 'validated_at', 'updated_at'];
-  return { ...Object.fromEntries(keys.map((k) => [k, p[k]])), battle_allowed: p.battle_allowed ?? false, battle_topics: p.battle_topics ?? [] };
+  return { ...Object.fromEntries(keys.map((k) => [k, p[k]])), accepted: p.accepted ?? false, battle_allowed: p.battle_allowed ?? false, battle_topics: p.battle_topics ?? [] };
 }
 
 /** Installs the API mock for one page and returns its mutable state. */

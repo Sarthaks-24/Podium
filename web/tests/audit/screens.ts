@@ -30,6 +30,14 @@ export interface AuditScreen {
 type Json = Record<string, unknown>;
 
 const bank = async (page: Page) => problems.mockApi(page);
+const bankAccept = async (page: Page) => {
+  const state = await problems.mockApi(page);
+  state.problems[1].tags = ['AI draft'];
+  state.problems[1].origin = 'ai';
+  state.problems[1].validated = true;
+  state.problems[1].validated_at = problems.T0;
+  await page.route('**/api/me', (route) => json(route, 200, { ...problems.ADMIN, role: 'admin' }));
+};
 const bankRestoreTaken = async (page: Page) => {
   const state = await problems.mockApi(page);
   state.restoreTaken = true;
@@ -40,6 +48,11 @@ const organiser = contestsAs({ who: 'organiser', phase: 'during' });
 const json = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json; charset=utf-8', body: JSON.stringify(body) });
 
 const bankLoaded = (page: Page) => expect(page.getByRole('link', { name: 'Interval covering', exact: true })).toBeVisible();
+const acceptDialog = async (page: Page) => {
+  await page.getByRole('checkbox', { name: 'Select A plus B' }).check();
+  await page.getByRole('button', { name: 'Accept without review' }).click();
+  await expect(page.getByRole('dialog', { name: 'Accept AI drafts without review' })).toBeVisible();
+};
 const contestsLoaded = (page: Page) => expect(page.getByRole('link', { name: 'Week 7 contest', exact: true })).toBeVisible();
 const editorLoaded = (page: Page) => expect(page.getByLabel('Title', { exact: true })).toHaveValue('Week 6 contest');
 
@@ -246,6 +259,7 @@ export const AUDIT_SCREENS: AuditScreen[] = [
 
   // Problem bank, archive and restore.
   { name: 'bank', path: '/admin/problems', mock: bank, ready: bankLoaded },
+  { name: 'bank-accept-dialog', path: '/admin/problems', mock: bankAccept, ready: bankLoaded, steps: acceptDialog },
   { name: 'bank-archived', path: '/admin/problems?archived=1', mock: bank, ready: (p) => expect(p.getByRole('button', { name: 'Restore Old sorting' })).toBeVisible() },
   {
     name: 'bank-archive-dialog',
