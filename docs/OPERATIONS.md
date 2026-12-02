@@ -987,6 +987,55 @@ The judge now asks the server to hold an empty claim for up to 20 seconds, so a 
 - **Stopping.** `systemctl stop podium-server` ends held claims at once (they answer "no job") and does not use up the 10 s the web server gets to finish requests. Stopping the judge cuts a held claim one second after the stop, so a drain is not slowed; a job that was being handed out in that second is requeued when its 60 s lease runs out, as after a crash.
 - **If it misbehaves,** nothing needs configuring: a held claim also looks at the queue every 2 seconds, so the worst case is what polling cost before. At most 64 claims are held at once; any more are answered "no job" at once and the judge waits its normal 2 to 3 seconds.
 
+## Upgrading to v2.2.5
+
+v2.2.5 adds migration `0020_v225_acceptance`. A normal `sudo ./install.sh upgrade` follows the existing upgrade flow. To accept reviewed AI drafts into the battle pool during the upgrade, pass all three options together:
+
+```sh
+sudo ./install.sh upgrade \
+  --accept-ai-drafts /var/tmp/accept-ids.txt \
+  --accept-reason "Reviewed for the next battle season" \
+  --accept-by owner@college.edu
+```
+
+The id file has one problem id per line. Before using it, review the list with `sudo -u podium /usr/local/bin/podium-server battle-ai-drafts -db /var/lib/podium/db/podium.db -ids /var/tmp/accept-ids.txt`. The installer takes its normal pre-upgrade backup and installs the release, then stops `podium-backup.timer`, Litestream and the server. It checks that `podium-server`, `podium-litestream` and `podium-backup.service` are inactive before it runs `accept-ai-drafts` and checks the listed ids against the battle pool. The judge is already stopped. During this window Litestream and the nightly backup timer are paused.
+
+On success the installer starts the server and waits for health, starts the judge, starts Litestream when configured, starts the backup timer, fixes database group permissions, writes the installed manifest and verifies the installation. Litestream starts a new B2 history from the offline database writes. Point-in-time restore across this upgrade window is unavailable. A `podium-check` alert that Litestream is inactive during the window is expected. After the upgrade, the next `sudo /usr/local/lib/podium/podium-check restore-proof` checks the new B2 snapshot.
+
+If the installer stops after step 5 or while accepting the ids, use the exact `upgrade-finish` command it prints. It includes the file, reason and owner values from the upgrade command. For example:
+
+```sh
+sudo ./install.sh upgrade-finish \
+  --accept-ai-drafts /var/tmp/accept-ids.txt \
+  --accept-reason "Reviewed for the next battle season" \
+  --accept-by owner@college.edu
+```
+
+`upgrade-finish` only runs for the unpacked release recorded in `/usr/local/lib/podium/previous/MANIFEST`. Stop `podium-server` before running it. Every step 6 recovery message starts with:
+
+> Stopped now: podium-server, podium-judge, podium-litestream (backups to B2 are paused), podium-backup.timer. The site is down.
+
+| Failure point | Database | What to do |
+| --- | --- | --- |
+| A unit is still active, or the exclusive database lock is refused | Old schema, untouched | Check `sudo systemctl status podium-server podium-litestream podium-backup`. Rerun the printed `upgrade-finish` command, or start the old release with `sudo systemctl start podium-server podium-judge podium-litestream podium-backup.timer`. |
+| The ids, reason or owner cannot be used before migration | Old schema, untouched | Fix the input, rerun the printed command, or start the old release with the command above. |
+| Migration, database check or acceptance returns exit 2 after it starts | The migration may be applied; acceptance did not complete | Read the printed error, fix the cause and rerun the printed `upgrade-finish` command. If the upgrade cannot be completed, roll back. |
+| Some ids are refused after migration | Migrated; accepted problems are kept | Fix the refused ids and rerun the printed `upgrade-finish` command. A rollback is also available. |
+| The battle pool check fails | Migrated; accepted problems are kept | Use the listed ids to correct the problem or id file, then rerun `upgrade-finish`; otherwise roll back. |
+| The server health check or final verification fails | Migrated; accepted problems are kept | Read `sudo journalctl -u podium-server -n 50`, fix the cause and finish the upgrade, or run `sudo ./install.sh rollback`. |
+
+Rollback restores the step 3 pre-upgrade backup. It removes the acceptances and every other write made since that backup. Rolling back only the binaries does not work.
+
+### Reviewing AI drafts for the battle pool
+
+Run the v2.2.5 ship script without acceptance options first. It rehearses the migration on a copy of the newest backup and writes the eligible draft list to `cache/v2.2.5/battle-ai-drafts.txt`. Review that output, then put one problem id per line in `cache/v2.2.5/accept-ids.txt`. Do not add ids that are not in the reviewed list.
+
+Set `PODIUM_OWNER_EMAIL` in the shell that runs the ship script. Rerun it with `-AcceptIds cache/v2.2.5/accept-ids.txt -AcceptReason "<review reason>"`. The script copies the ids file to the server and passes the owner email as `--accept-by`. Without both options, the upgrade follows the normal path and writes no acceptances.
+
+During the acceptance window, `podium-backup.timer`, Litestream and `podium-server` are stopped. The nightly backup and Litestream replication are paused while the database is migrated and updated. A `podium-check` alert that Litestream is inactive during this window is expected. After the server starts, Litestream begins a new B2 history; run `sudo /usr/local/lib/podium/podium-check restore-proof` to check the new snapshot.
+
+Use the failure table above if step 6 stops. It names the stopped units and prints the matching `upgrade-finish` command with the requested ids, reason and owner. A rollback restores the pre-upgrade backup and loses everything since it, including accepted drafts.
+
 ## Upgrading to v2.2.0
 
 v2.2.0 adds battles and contest points. It adds migrations `0018_v220_battles` and `0019_v220_points` and keeps judge protocol 4 and the job kinds a v2.1.1 judge claims, so a judge that keeps running for a moment during the upgrade still works. Upgrade with `sudo ./install.sh upgrade` as in "Upgrade", then check that `/healthz` shows version v2.2.0 and schema `0019_v220_points` and that `podium-judge selftest` passes as for v2.1.1.

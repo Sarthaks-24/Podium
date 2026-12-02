@@ -153,6 +153,20 @@ func TestSetProblemBattleFlag(t *testing.T) {
 	}
 }
 
+func TestSetBattleRefusesUnacceptedAIDraft(t *testing.T) {
+	s := newSite(t)
+	r := newBattleRoles(s)
+	pid := s.importProblem(r.owner, "unaccepted-ai-draft")
+	if _, err := s.db.Exec(`UPDATE problems SET tags = '["ai draft"]', solution_by_person = 1 WHERE id = ?`, pid); err != nil {
+		t.Fatal(err)
+	}
+	code, out := r.organiser.do("PUT", fmt.Sprintf("/api/admin/problems/%d/battle", pid), map[string]any{"allowed": true, "topics": []string{"arrays"}}, s.srv.URL)
+	e, _ := out["error"].(map[string]any)
+	if code != 422 || e["code"] != "ai_draft" || e["message"] != "This problem is an AI draft that nobody has reviewed or accepted. Review it, or accept it without review, before allowing it in battles." {
+		t.Fatalf("response = %d %v, want 422 ai_draft with the eligibility message", code, out)
+	}
+}
+
 func poolTopic(t *testing.T, out map[string]any, id string) map[string]any {
 	t.Helper()
 	for _, x := range out["topics"].([]any) {

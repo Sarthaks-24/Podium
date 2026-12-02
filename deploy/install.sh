@@ -473,16 +473,32 @@ check_upgrade_path() {
 # release, so a rerun would keep the new binaries as "previous" and record
 # the migrated schema as the one before the upgrade (council C1-005). A
 # second run of a finished upgrade to the same release would do the same.
+upgrade_finish_command() {
+  local ids reason by resume
+  if (($# == 3)); then
+    ids=$1 reason=$2 by=$3
+  else
+    ids=${UPGRADE_ACCEPT_IDS:-} reason=${UPGRADE_ACCEPT_REASON:-} by=${UPGRADE_ACCEPT_BY:-}
+  fi
+  printf -v resume 'cd %q && sudo ./install.sh upgrade-finish' "$HERE"
+  if [[ -n $ids && -n $reason && -n $by ]]; then
+    printf -v resume '%s --accept-ai-drafts %q --accept-reason %q --accept-by %q' "$resume" "$ids" "$reason" "$by"
+  fi
+  printf '%s' "$resume"
+}
+
 check_unfinished_upgrade() {
   local release=$1 bin=$2 want have prev_to
+  local resume
+  resume=$(upgrade_finish_command)
   prev_to=$(manifest_get "$PREVIOUS/MANIFEST" upgraded_to)
   want=$(manifest_get "$MANIFEST" podium_server_sha256)
   if [[ -n $want && -f $bin ]]; then
     have=$(sha256sum "$bin" | cut -d' ' -f1)
-    [[ $have == "$want" ]] || die "an upgrade${prev_to:+ to $prev_to} did not finish: $bin is not the binary $MANIFEST names. Nothing changed; run: sudo $LIB/install.sh rollback"
+    [[ $have == "$want" ]] || die "an upgrade${prev_to:+ to $prev_to} did not finish: $bin is not the binary $MANIFEST names. Nothing changed; run: $resume (or roll back with sudo $LIB/install.sh rollback)"
   fi
   if [[ -n $prev_to && $prev_to == "$release" ]]; then
-    die "$release is already installed by an upgrade; running it again would replace the release kept for rollback in $PREVIOUS. Nothing changed; to go back run: sudo $LIB/install.sh rollback"
+    die "$release is already installed by an upgrade; running it again would replace the release kept for rollback in $PREVIOUS. Nothing changed; finish it with $resume or roll back with sudo $LIB/install.sh rollback"
   fi
   return 0
 }
@@ -817,8 +833,218 @@ keep_previous_reset() {
   return 0
 }
 
+parse_accept_flags() {
+  UPGRADE_ACCEPT_IDS=
+  UPGRADE_ACCEPT_REASON=
+  UPGRADE_ACCEPT_BY=
+  while (($#)); do
+    case $1 in
+      --accept-ai-drafts)
+        (($# >= 2)) || die "upgrade: --accept-ai-drafts needs a file"
+        UPGRADE_ACCEPT_IDS=$2
+        shift 2
+        ;;
+      --accept-reason)
+        (($# >= 2)) || die "upgrade: --accept-reason needs text"
+        UPGRADE_ACCEPT_REASON=$2
+        shift 2
+        ;;
+      --accept-by)
+        (($# >= 2)) || die "upgrade: --accept-by needs an email"
+        UPGRADE_ACCEPT_BY=$2
+        shift 2
+        ;;
+      *) die "upgrade: unknown argument '$1' (usage: sudo ./install.sh upgrade [--accept-ai-drafts FILE --accept-reason TEXT --accept-by EMAIL])" ;;
+    esac
+  done
+  if [[ -n $UPGRADE_ACCEPT_IDS || -n $UPGRADE_ACCEPT_REASON || -n $UPGRADE_ACCEPT_BY ]]; then
+    [[ -n $UPGRADE_ACCEPT_IDS && -n $UPGRADE_ACCEPT_REASON && -n $UPGRADE_ACCEPT_BY ]] \
+      || die "upgrade: provide --accept-ai-drafts, --accept-reason and --accept-by together"
+    [[ -f $UPGRADE_ACCEPT_IDS && -r $UPGRADE_ACCEPT_IDS ]]       || die "upgrade: cannot read the ids file $UPGRADE_ACCEPT_IDS. Nothing changed."
+  fi
+}
+
+upgrade_recovery_message() {
+  local detail=$1 ids=${2:-} reason=${3:-} by=${4:-} evidence=${5:-} resume
+  printf 'Stopped now: podium-server, podium-judge, podium-litestream (backups to B2 are paused), podium-backup.timer. The site is down.\n'
+  printf '%s\n' "$detail"
+  [[ -z $evidence ]] || printf '%s\n' "$evidence"
+  printf 'Find what holds a unit with: sudo systemctl status podium-server podium-litestream podium-backup\n'
+  resume=$(upgrade_finish_command "$ids" "$reason" "$by")
+  printf 'To finish: %s\n' "$resume"
+  printf 'Or start the old release: sudo systemctl start podium-server podium-judge podium-litestream podium-backup.timer\n'
+  printf 'To roll back: sudo %s/install.sh rollback\n' "$LIB"
+}
+
+stop_upgrade_units() {
+  local failed=0
+  systemctl stop podium-backup.timer >/dev/null 2>&1 || failed=1
+  systemctl stop podium-litestream.service podium-server.service >/dev/null 2>&1 || failed=1
+  return "$failed"
+}
+
+upgrade_units_stopped() {
+  local unit state active=0
+  for unit in podium-server.service podium-litestream.service podium-backup.service; do
+    # A running oneshot backup reports activating, so only inactive and failed count as stopped.
+    state=$(systemctl is-active "$unit" 2>/dev/null || true)
+    case $state in inactive|failed) ;; *) active=1 ;; esac
+  done
+  (( active == 0 ))
+}
+
+litestream_configured() {
+  [[ -f /etc/podium/litestream.env && -z $(placeholders /etc/podium/litestream.env) ]]
+}
+
+stop_failed_finish() {
+  systemctl stop podium-backup.timer >/dev/null 2>&1 || true
+  systemctl stop podium-judge.service >/dev/null 2>&1 || true
+  systemctl stop podium-litestream.service podium-server.service >/dev/null 2>&1 || true
+}
+
+finish_upgrade() {
+  local backup=$1 release=$2 mode=${3:-normal} ids=${4:-} reason=${5:-} by=${6:-} verify_output operation_output
+  local vcode=0
+
+  if [[ $mode == resume ]]; then
+    log "6/7 start: server, health, judge and backups"
+    if operation_output=$(systemctl start podium-server.service 2>&1); then
+      :
+    else
+      stop_failed_finish
+      upgrade_recovery_message "The upgraded podium-server did not start." "$ids" "$reason" "$by" "$operation_output"
+      return 2
+    fi
+  else
+    log "6/7 start: server (migrations run now), then the judge"
+    systemctl restart podium-server.service
+  fi
+  if ! wait_healthz; then
+    if [[ $mode == resume ]]; then
+      stop_failed_finish
+      upgrade_recovery_message "podium-server did not answer /healthz within 60 s (journalctl -u podium-server -n 50)." "$ids" "$reason" "$by"
+      return 2
+    fi
+    die "podium-server did not answer /healthz within 60 s (journalctl -u podium-server -n 50). Roll back with: sudo $LIB/install.sh rollback"
+  fi
+  if [[ $mode == resume ]]; then
+    if operation_output=$(systemctl start podium-judge.service 2>&1); then
+      :
+    else
+      stop_failed_finish
+      upgrade_recovery_message "podium-judge did not start." "$ids" "$reason" "$by" "$operation_output"
+      return 2
+    fi
+    if litestream_configured; then systemctl start podium-litestream.service >/dev/null 2>&1 || true; fi
+    if operation_output=$(systemctl start podium-backup.timer 2>&1); then
+      :
+    else
+      stop_failed_finish
+      upgrade_recovery_message "podium-backup.timer did not start." "$ids" "$reason" "$by" "$operation_output"
+      return 2
+    fi
+  else
+    systemctl start podium-judge.service
+  fi
+
+  if [[ $mode == resume ]]; then
+    if operation_output=$(db_group_rw 2>&1); then
+      :
+    else
+      stop_failed_finish
+      upgrade_recovery_message "Could not set the database permissions for Litestream." "$ids" "$reason" "$by" "$operation_output"
+      return 2
+    fi
+    if operation_output=$(write_manifest 2>&1); then
+      :
+    else
+      stop_failed_finish
+      upgrade_recovery_message "Could not write the installed release manifest." "$ids" "$reason" "$by" "$operation_output"
+      return 2
+    fi
+  else
+    db_group_rw
+    write_manifest
+  fi
+
+  log "7/7 verify"
+  if [[ $mode == resume ]]; then
+    if verify_output=$(cmd_verify 2>&1); then
+      [[ -z $verify_output ]] || printf '%s\n' "$verify_output"
+    else
+      stop_failed_finish
+      upgrade_recovery_message "Verify found problems; see the journal or roll back." "$ids" "$reason" "$by" "$verify_output"
+      return 2
+    fi
+  else
+    cmd_verify || vcode=$?
+  fi
+  cat <<EOF
+
+Upgraded to $release.
+  Backup taken before the upgrade: $backup
+  Previous release kept in:        $PREVIOUS
+  To go back:                      sudo $LIB/install.sh rollback
+EOF
+  (( vcode == 0 )) || die "verify found problems (above); fix them or roll back"
+}
+
+upgrade_accept_step() {
+  local db=$1 backup=$2 release=$3 ids=$4 reason=$5 by=$6 tests accept_output accept_code check_output check_code priv
+  # podium cannot open a file in the owner's private folder, so it reads a copy made by root.
+  priv=$(mktemp) && cp -- "$ids" "$priv" && chgrp podium "$priv" && chmod 640 "$priv" || {
+    rm -f "${priv:-}"
+    echo "Cannot copy the ids file $ids for the podium user, so this step stopped nothing. Fix the file, then run: $(upgrade_finish_command "$ids" "$reason" "$by")"
+    return 2
+  }
+  if ! stop_upgrade_units; then
+    upgrade_recovery_message "Could not stop all upgrade services." "$ids" "$reason" "$by"
+    rm -f "$priv"; return 2
+  fi
+  if ! upgrade_units_stopped; then
+    upgrade_recovery_message "A unit is still active after it was stopped." "$ids" "$reason" "$by"
+    rm -f "$priv"; return 2
+  fi
+
+  tests=$(envval /etc/podium/server.env PODIUM_TESTS_DIR); tests=${tests:-/var/lib/podium/tests}
+  if accept_output=$(runuser -u podium -- podium-server accept-ai-drafts -db "$db" -ids "$priv" -reason "$reason" -by "$by" -migrate -tests "$tests" 2>&1); then
+    accept_code=0
+  else
+    accept_code=$?
+  fi
+  if (( accept_code == 2 )); then
+    local accept_failure="accept-ai-drafts could not complete (exit 2). The migration may have applied; check the error above."
+    if [[ $accept_output == *"database check failed"* ]]; then
+      accept_failure="The migration completed, but the post-migration database check failed. No acceptances were written."
+    fi
+    upgrade_recovery_message "$accept_failure" "$ids" "$reason" "$by" "$accept_output"
+    rm -f "$priv"; return 2
+  fi
+
+  if check_output=$(runuser -u podium -- podium-server battle-ai-drafts -db "$db" -ids "$priv" 2>&1); then
+    check_code=0
+  else
+    check_code=$?
+  fi
+  if (( accept_code == 1 )); then
+    upgrade_recovery_message "There were refusals after migration. Accepted problems are kept; fix the refused ids before continuing." "$ids" "$reason" "$by" "$accept_output
+$check_output"
+    rm -f "$priv"; return 2
+  fi
+  if (( check_code != 0 )); then
+    upgrade_recovery_message "The battle pool check failed. The ids still not eligible are listed below." "$ids" "$reason" "$by" "$accept_output
+$check_output"
+    rm -f "$priv"; return 2
+  fi
+  [[ -z $accept_output ]] || printf '%s\n' "$accept_output"
+  [[ -z $check_output ]] || printf '%s\n' "$check_output"
+  rm -f "$priv"
+  finish_upgrade "$backup" "$release" resume "$ids" "$reason" "$by"
+}
+
 cmd_upgrade() {
-  [[ $# -eq 0 ]] || die "upgrade: unknown argument '$1' (usage: sudo ./install.sh upgrade)"
+  parse_accept_flags "$@"
   [[ -x /usr/local/bin/podium-server ]] || die "no podium installed here; run sudo ./install.sh for a fresh install"
   [[ -f $HERE/bin/podium-server && -f $HERE/bin/podium-judge ]] || die "missing $HERE/bin; unpack a release built with make release"
   local db release
@@ -880,26 +1106,41 @@ cmd_upgrade() {
   step_backup
   step_alerts
 
-  log "6/7 start: server (migrations run now), then the judge"
-  systemctl restart podium-server.service
-  if ! wait_healthz; then
-    die "podium-server did not answer /healthz within 60 s (journalctl -u podium-server -n 50). Roll back with: sudo $LIB/install.sh rollback"
+  if [[ -n $UPGRADE_ACCEPT_IDS ]]; then
+    log "6/7 accept AI drafts: stop writers, migrate and check the battle pool"
+    upgrade_accept_step "$db" "$backup" "$release" "$UPGRADE_ACCEPT_IDS" "$UPGRADE_ACCEPT_REASON" "$UPGRADE_ACCEPT_BY"
+  else
+    finish_upgrade "$backup" "$release"
   fi
-  systemctl start podium-judge.service
-  db_group_rw
-  write_manifest
+}
 
-  log "7/7 verify"
-  local vcode=0
-  cmd_verify || vcode=$?
-  cat <<EOF
-
-Upgraded to $release.
-  Backup taken before the upgrade: $backup
-  Previous release kept in:        $PREVIOUS
-  To go back:                      sudo $LIB/install.sh rollback
-EOF
-  (( vcode == 0 )) || die "verify found problems (above); fix them or roll back"
+cmd_upgrade_finish() {
+  parse_accept_flags "$@"
+  [[ -f $PREVIOUS/MANIFEST ]] || die "upgrade-finish needs $PREVIOUS/MANIFEST from an unfinished upgrade"
+  local release previous_release db backup
+  release=$(release_name)
+  previous_release=$(manifest_get "$PREVIOUS/MANIFEST" upgraded_to)
+  [[ -n $previous_release && $previous_release == "$release" ]] \
+    || die "upgrade-finish is only for the unpacked release recorded in $PREVIOUS/MANIFEST"
+  if systemctl is-active --quiet podium-server.service; then
+    echo "podium-server is running. Stop it with sudo systemctl stop podium-server, or roll back with sudo ./install.sh rollback."
+    return 2
+  fi
+  db=$(db_path)
+  backup=$(manifest_get "$PREVIOUS/MANIFEST" backup_before_upgrade)
+  if [[ -n $UPGRADE_ACCEPT_IDS ]]; then
+    upgrade_accept_step "$db" "$backup" "$release" "$UPGRADE_ACCEPT_IDS" "$UPGRADE_ACCEPT_REASON" "$UPGRADE_ACCEPT_BY"
+    return $?
+  fi
+  if ! stop_upgrade_units; then
+    upgrade_recovery_message "Could not stop all upgrade services."
+    return 2
+  fi
+  if ! upgrade_units_stopped; then
+    upgrade_recovery_message "A unit is still active after it was stopped."
+    return 2
+  fi
+  finish_upgrade "$backup" "$release" resume
 }
 
 cmd_rollback() {
@@ -989,6 +1230,7 @@ EOF
     wait_healthz || die "the previous podium-server did not answer /healthz (journalctl -u podium-server -n 50)"
     systemctl start podium-judge.service
     systemctl start podium-litestream.service || true
+    systemctl start podium-backup.timer || true
     rm -rf "$work"
     echo "restored $backup; Litestream starts a new history from it"
     if [[ -n $forgotten ]]; then
@@ -1206,6 +1448,7 @@ EOF
 
 case ${1:-} in
   upgrade) shift; cmd_upgrade "$@"; exit ;;
+  upgrade-finish) shift; cmd_upgrade_finish "$@"; exit ;;
   rollback) shift; [[ $# -eq 0 ]] || die "rollback takes no arguments"; cmd_rollback; exit ;;
   verify) shift; cmd_verify; exit ;;
   hold) shift; cmd_hold; exit ;;
@@ -1215,7 +1458,7 @@ esac
 steps=("$@")
 [[ ${#steps[@]} -gt 0 ]] || steps=("${ALL_STEPS[@]}")
 for s in "${steps[@]}"; do
-  declare -F "step_$s" >/dev/null || die "unknown step '$s' (known: ${ALL_STEPS[*]}; commands: upgrade, rollback, verify, hold, unhold)"
+  declare -F "step_$s" >/dev/null || die "unknown step '$s' (known: ${ALL_STEPS[*]}; commands: upgrade, upgrade-finish, rollback, verify, hold, unhold)"
 done
 for s in "${steps[@]}"; do "step_$s"; done
 [[ $# -gt 0 ]] || checklist

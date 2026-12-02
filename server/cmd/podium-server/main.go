@@ -4,7 +4,8 @@
 //
 // With no argument it runs the server. The subcommands are operator tools
 // that open the database themselves (usage in flag.Usage below, details in
-// docs/OPERATIONS.md): check, runs-report, migrate, print-ai-prompt, print-pack-prompt and forget-user.
+// docs/OPERATIONS.md): check, runs-report, migrate, battle-ai-drafts,
+// accept-ai-drafts, print-ai-prompt, print-pack-prompt and forget-user.
 // forget-user is a dry run unless given -apply.
 package main
 
@@ -45,6 +46,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "       podium-server check [-db F] [-tests D] [-hash]  check a database and its test files")
 		fmt.Fprintln(os.Stderr, "       podium-server runs-report [-db F]          runs with a custom input, per contest")
 		fmt.Fprintln(os.Stderr, "       podium-server migrate -db COPY             rehearse an upgrade on a copy of the database")
+		fmt.Fprintln(os.Stderr, "       podium-server battle-ai-drafts -db PATH [-ids FILE]  list or check battle AI drafts")
+		fmt.Fprintln(os.Stderr, "       podium-server accept-ai-drafts -db PATH -ids FILE -reason TEXT -by EMAIL [-migrate -tests DIR]")
 		fmt.Fprintln(os.Stderr, "       podium-server print-ai-prompt              print the wizard's built-in authoring rules")
 		fmt.Fprintln(os.Stderr, "       podium-server print-pack-prompt            print the outside-AI prompt's built-in rules")
 		fmt.Fprintln(os.Stderr, "       podium-server forget-user [-db F] [-apply] EMAIL  erase one person (a dry run without -apply)")
@@ -59,6 +62,12 @@ func main() {
 	}
 	if flag.Arg(0) == "migrate" {
 		os.Exit(migrateCmd(flag.Args()[1:], os.Stdout))
+	}
+	if flag.Arg(0) == "battle-ai-drafts" {
+		os.Exit(battleAIDraftsCmd(flag.Args()[1:], os.Stdout))
+	}
+	if flag.Arg(0) == "accept-ai-drafts" {
+		os.Exit(acceptAIDraftsCmd(flag.Args()[1:], os.Stdout))
 	}
 	if flag.Arg(0) == "forget-user" {
 		os.Exit(forgetCmd(flag.Args()[1:], os.Stdout))

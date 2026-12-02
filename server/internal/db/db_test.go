@@ -2,13 +2,109 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
+
+func TestOpenExclusiveRefusesWhenHeld(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "podium.db")
+	held, err := Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if _, err := held.ExecContext(ctx, "CREATE TABLE lock_test (value INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+
+	readTx, err := held.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = readTx.Rollback() }()
+	var rows int
+	if err := readTx.QueryRowContext(ctx, "SELECT count(*) FROM lock_test").Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	assertInUse := func() {
+		t.Helper()
+		exclusive, err := OpenExclusive(ctx, dbPath)
+		if exclusive != nil {
+			exclusive.Close()
+		}
+		if !errors.Is(err, ErrInUse) {
+			t.Fatalf("OpenExclusive error = %v, want ErrInUse", err)
+		}
+	}
+	assertInUse()
+	if err := readTx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	assertInUse()
+}
+
+func TestOpenExclusiveRecoversStaleWal(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	sourcePath := filepath.Join(dir, "source.db")
+	targetPath := filepath.Join(dir, "copy.db")
+	source, err := Open(ctx, sourcePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.ExecContext(ctx, "CREATE TABLE wal_test (value TEXT)"); err != nil {
+		source.Close()
+		t.Fatal(err)
+	}
+	if _, err := source.ExecContext(ctx, "INSERT INTO wal_test VALUES ('committed in wal')"); err != nil {
+		source.Close()
+		t.Fatal(err)
+	}
+	for _, suffix := range []string{"", "-wal"} {
+		b, err := os.ReadFile(sourcePath + suffix)
+		if err != nil {
+			source.Close()
+			t.Fatalf("read source%s: %v", suffix, err)
+		}
+		if err := os.WriteFile(targetPath+suffix, b, 0o600); err != nil {
+			source.Close()
+			t.Fatalf("copy source%s: %v", suffix, err)
+		}
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(targetPath + "-wal"); err != nil {
+		t.Fatalf("copied -wal file: %v", err)
+	}
+
+	recovered, err := OpenExclusive(ctx, targetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := recovered.QueryRowContext(ctx, "SELECT value FROM wal_test").Scan(&got); err != nil {
+		recovered.Close()
+		t.Fatal(err)
+	}
+	if got != "committed in wal" {
+		recovered.Close()
+		t.Fatalf("recovered value = %q", got)
+	}
+	if err := recovered.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(targetPath + "-wal"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stale -wal after close: stat error = %v, want not-exist", err)
+	}
+}
 
 func TestMigrationNames(t *testing.T) {
 	names, err := migrationNames()

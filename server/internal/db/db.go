@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -22,6 +23,14 @@ import (
 
 // migrationFS holds the schema files (package migrations).
 var migrationFS = migrations.FS
+
+// ErrInUse means another SQLite connection still has the database open.
+var ErrInUse = errors.New("database is in use")
+
+const (
+	sqliteBusyCode   = 5
+	sqliteLockedCode = 6
+)
 
 // MaxConns is the size of the connection pool.
 const MaxConns = 8
@@ -68,6 +77,61 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open database: journal_mode is %q, want wal (%v)", mode, err)
 	}
 	return d, nil
+}
+
+// OpenExclusive opens a database with one connection and holds an exclusive
+// SQLite lock until the returned handle is closed. It returns ErrInUse when
+// another connection has the database open.
+func OpenExclusive(ctx context.Context, path string) (*sql.DB, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return nil, fmt.Errorf("create database directory: %w", err)
+	}
+	q := make([]string, 0, len(pragmas)+2)
+	for _, p := range pragmas {
+		if strings.HasPrefix(p, "busy_timeout(") {
+			p = "busy_timeout(0)"
+		}
+		q = append(q, "_pragma="+p)
+	}
+	q = append(q, "_pragma=locking_mode(EXCLUSIVE)", "_txlock=immediate")
+	connector, err := sqlite.NewConnector(path + "?" + strings.Join(q, "&"))
+	if err != nil {
+		return nil, err
+	}
+	d := sql.OpenDB(connector)
+	d.SetMaxOpenConns(1)
+	d.SetMaxIdleConns(1)
+	if err := d.PingContext(ctx); err != nil {
+		return failExclusive(d, err)
+	}
+	var mode string
+	if err := d.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+		return failExclusive(d, err)
+	}
+	if mode != "wal" {
+		d.Close()
+		return nil, fmt.Errorf("open database exclusively: journal_mode is %q, want wal", mode)
+	}
+	if _, err := d.ExecContext(ctx, "BEGIN EXCLUSIVE"); err != nil {
+		return failExclusive(d, err)
+	}
+	if _, err := d.ExecContext(ctx, "COMMIT"); err != nil {
+		return failExclusive(d, err)
+	}
+	groupWritable(path)
+	return d, nil
+}
+
+func failExclusive(d *sql.DB, err error) (*sql.DB, error) {
+	_ = d.Close()
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) {
+		code := sqliteErr.Code() & 0xff
+		if code == sqliteBusyCode || code == sqliteLockedCode {
+			return nil, fmt.Errorf("%w: %v", ErrInUse, err)
+		}
+	}
+	return nil, err
 }
 
 // groupWritable makes the database file mode 0660, creating it empty

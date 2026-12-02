@@ -126,6 +126,28 @@ func TestRoomLifecycle(t *testing.T) {
 	}
 }
 
+func TestStartNeverPicksUnaccepted(t *testing.T) {
+	r := newRoomRig(t)
+	room, err := r.svc.Create(context.Background(), 1, RoomInput{Topics: []string{"arrays"}, Problems: 1, Minutes: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`UPDATE problems SET tags = '["ai draft"]', origin = 'manual', solution_by_person = 1 WHERE id IN (1, 2)`); err != nil {
+		t.Fatal(err)
+	}
+	started, err := r.svc.Start(context.Background(), room.Code, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := r.svc.DB.QueryRow("SELECT problem_id FROM battle_problems WHERE room_id = ?", room.ID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if len(started.Problems) != 1 || id != 3 {
+		t.Fatalf("started problems = %+v with problem id %d, want reviewed problem 3", started.Problems, id)
+	}
+}
+
 func TestCreateRules(t *testing.T) {
 	ctx := context.Background()
 	r := newRoomRig(t)

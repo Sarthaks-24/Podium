@@ -70,6 +70,17 @@ func TestSetBattleRefusals(t *testing.T) {
 	}
 }
 
+func TestSetBattleAllowsReviewed(t *testing.T) {
+	s := newBank(t)
+	p := importExample(t, s, "a-plus-b")
+	if _, err := s.DB.Exec(`UPDATE problems SET origin = 'ai', solution_by_person = 1 WHERE id = ?`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetBattle(context.Background(), p.ID, true, []string{"arrays"}); err != nil {
+		t.Fatalf("SetBattle reviewed AI problem: %v", err)
+	}
+}
+
 func TestBankListCarriesTheBattleFields(t *testing.T) {
 	s := newBank(t)
 	ctx := context.Background()

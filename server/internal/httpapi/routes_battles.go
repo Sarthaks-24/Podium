@@ -193,6 +193,10 @@ func (d Deps) setProblemBattle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.Problems.SetBattle(r.Context(), id, req.Allowed, topics); err != nil {
+		if errors.Is(err, problems.ErrAIDraftNotAccepted) {
+			httpx.WriteError(w, http.StatusUnprocessableEntity, "ai_draft", "This problem is an AI draft that nobody has reviewed or accepted. Review it, or accept it without review, before allowing it in battles.")
+			return
+		}
 		problems.WriteError(d.Log, w, r, err)
 		return
 	}

@@ -15,6 +15,10 @@ type Candidate struct {
 	Validated bool
 	Deleted   bool
 	Archived  bool
+	// AIDraft is true when the shared problems predicate identifies this as an AI draft.
+	AIDraft bool
+	// Accepted is true when the current content hash has a live acceptance.
+	Accepted bool
 }
 
 // PinChecker answers whether a problem is pinned in a contest that is not
@@ -27,9 +31,10 @@ type PinChecker interface {
 
 // Eligible reports whether a problem may be drawn for a battle: allowed
 // with at least one topic, validated, not deleted, not archived and not
-// pinned in a contest that is still open for someone.
+// pinned in a contest that is still open for someone. An AI draft also needs
+// a live acceptance for its current content hash.
 func Eligible(ctx context.Context, c Candidate, pins PinChecker) (bool, error) {
-	if !c.Allowed || len(c.Topics) == 0 || !c.Validated || c.Deleted || c.Archived {
+	if !c.Allowed || len(c.Topics) == 0 || !c.Validated || c.Deleted || c.Archived || c.AIDraft && !c.Accepted {
 		return false, nil
 	}
 	pinned, err := pins.PinnedInOpenContest(ctx, c.ID)
