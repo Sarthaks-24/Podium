@@ -35,7 +35,7 @@ var rules = []rule{
 		allowed: []string{
 			"internal/battles/", "internal/db/migrations/", "internal/separation/",
 			"cmd/podium-server/wire.go", "internal/httpapi/routes_battles.go",
-			"internal/db/migrate_v220_test.go", "internal/db/db_test.go",
+			"internal/db/migrate_v220_test.go", "internal/db/migrate_v225_bans_test.go", "internal/db/db_test.go",
 		},
 	},
 	{

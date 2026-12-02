@@ -36,6 +36,7 @@ var released = map[string]string{
 	"0019_v220_points.sql":             "64e75d436543192c6d3c90d31e93603a3cfd4957b8ba50561a9e999e233226a7",
 	"0020_v225_acceptance.sql":         "8f558d7e0ec412091b2052d5cc86cdd9ec09f853685b8bd965a5da686bbfb3b9",
 	"0021_v225_unlimited.sql":          "1d811d3b61c0b1866d6ea2e35852c0da19a796222ddc79c0d33e755b9a12f0ea",
+	"0022_v225_bans.sql":               "729b6b994973b91c4eb78e751f30a312d775e1e592e804586b2f30f0ae9f4a1b",
 }
 
 func TestMigrationsAreAppendOnly(t *testing.T) {
