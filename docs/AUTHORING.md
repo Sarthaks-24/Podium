@@ -459,7 +459,7 @@ A practice set is a contest that exists only so students can practise its proble
 
 **Recipe.**
 
-1. Create a contest and add the problems (validated, and not tagged "ai draft").
+1. Create a contest and add the problems (validated, and either not tagged "ai draft" or accepted without review).
 2. Set its start and end in the past, for example last month, and turn "practice after the end" on.
 3. Write the introduction in the contest's description: students see it as "About this contest" on the contest page, below their problem list.
 4. Publish it. It is already ended, so students invited to it can open each problem in practice at once.
@@ -536,9 +536,17 @@ Problem statements on LeetCode, Codeforces and similar sites are copyrighted. Th
 3. Generate inputs is queued at once, which chains Generate outputs and Validate (see "Tests from a generator"). The wizard page follows each step to the end (making the tests, validating the draft, then "Validation passed" and Open the draft); the editor shows them too. Without a key or a model, the key form appears on the wizard itself, above the brief.
 4. You read every part of the draft, fix what needs fixing, save it and validate it. The aim is a draft that needs at most one manual edit.
 
-The model's code is never run on the server: it goes to the judge, in isolate, like any setter's code. Nothing AI-made reaches students before a person has reviewed and validated it: only validated problems can be added to a contest, and a problem still tagged "ai draft" is refused even when the chain validated it ("The problem for label B is an AI draft. Read it and save it in the editor before adding it to a contest.").
+The model's code is never run on the server: it goes to the judge, in isolate, like any setter's code. Nothing AI-made reaches students before it is validated and either reviewed by a person or accepted without review. Only validated problems can be added to a contest, and an AI draft must be reviewed or accepted before contest use. Without either, the problem is refused even when the chain validated it ("The problem for label B is an AI draft. Read it and save it in the editor before adding it to a contest.").
 
-**A contest needs a person's solution.** The tests of an AI problem come from the model's generator and their expected outputs from the model's reference, so validation cannot catch a wrong reference: they agree by construction. Every contest counts (V3-6), so a contest refuses an AI problem until a person has written a solution for it: an editor save that changes the reference or the brute force (write your own brute force; it is the independent check), followed by a validation that passes. An admin may instead use it as written by giving a reason of at least 10 characters when adding it; the reason is kept in the contest's audit log, and Setup asks for it.
+### Accept without review
+
+An admin or the owner can accept an AI draft without review from the problem bank selection bar. The problem must be validated and still tagged "ai draft". Give a reason of at least 10 characters. Acceptance never removes the tag and never counts as a person's review or solution.
+
+The editor shows who accepted it, when and why. An admin or the owner can use "Withdraw acceptance" with a reason of at least 10 characters. A contest can then take the accepted problem without asking for a reason when it is added. Stage C adds accepted drafts to battles.
+
+Acceptance ends when staff withdraw it with a reason, or immediately when the problem's content changes. The automatic withdrawal reason is "content changed". Editing the content back does not revive the acceptance. Accept it again with a new reason (V225-46).
+
+**A contest needs a person's solution unless an AI draft is accepted without review.** The tests of an AI problem come from the model's generator and their expected outputs from the model's reference, so validation cannot catch a wrong reference: they agree by construction. Every contest counts (V3-6), so a contest normally refuses an AI problem until a person has written a solution for it: an editor save that changes the reference or the brute force (write your own brute force; it is the independent check), followed by a validation that passes. An admin may instead use an unreviewed problem as written by giving a reason of at least 10 characters when adding it; the reason is kept in the contest's audit log, and Setup asks for it.
 
 One AI request per admin runs at a time. A wizard run has at most 6 minutes for its answer and one retry; Edit with AI and Fix with AI have 3 minutes. A refusal by the model, a cut-off answer, a rate limit or a provider outage is shown in words; nothing is created.
 
