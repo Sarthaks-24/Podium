@@ -598,15 +598,14 @@ func refuseChecking(ctx context.Context, tx *sql.Tx, problemID int64, label stri
 // refuseAIDraft is a FieldErrors refusal when the problem's tags carry the AI
 // draft tag, and an error when they cannot be read, so the guard never fails
 // open. Both SetProblems and the pin update use it.
+// Untagged AI-origin drafts without a person's solution are handled by unconfirmedAI, which requires a reason, so this guard checks only the tag.
 func refuseAIDraft(tags string, problemID int64, label string) error {
-	var tagList []string
-	if err := json.Unmarshal([]byte(tags), &tagList); err != nil {
+	isTaggedDraft, err := problems.IsAIDraft(tags, "", true)
+	if err != nil {
 		return fmt.Errorf("problem %d tags: %w", problemID, err)
 	}
-	for _, t := range tagList {
-		if t == problems.AIDraftTag {
-			return FieldErrors{"problems": fmt.Sprintf("The problem for label %s is an AI draft. Read it and save it in the editor before adding it to a contest.", label)}
-		}
+	if isTaggedDraft {
+		return FieldErrors{"problems": fmt.Sprintf("The problem for label %s is an AI draft. Read it and save it in the editor before adding it to a contest.", label)}
 	}
 	return nil
 }
@@ -888,9 +887,11 @@ func checkContestProblem(ctx context.Context, tx *sql.Tx, contestID, problemID i
 		return cp, RefuseLimit, nil
 	}
 	var validated sql.NullString
+	var origin string
+	var solutionByPerson bool
 	var deleted bool
-	err := tx.QueryRowContext(ctx, "SELECT content_hash, validated_hash, tags, deleted FROM problems WHERE id = ? AND (archived = 0 OR deleted = 1)", problemID).
-		Scan(&cp.Hash, &validated, &cp.Tags, &deleted)
+	err := tx.QueryRowContext(ctx, "SELECT content_hash, validated_hash, tags, origin, solution_by_person, deleted FROM problems WHERE id = ? AND (archived = 0 OR deleted = 1)", problemID).
+		Scan(&cp.Hash, &validated, &cp.Tags, &origin, &solutionByPerson, &deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return cp, RefuseNotFound, nil
 	}
@@ -911,15 +912,17 @@ func checkContestProblem(ctx context.Context, tx *sql.Tx, contestID, problemID i
 		return cp, RefuseNotValidated, nil
 	}
 	// Unreadable tags are an error, so the guard never fails open.
-	var tagList []string
-	if err := json.Unmarshal([]byte(cp.Tags), &tagList); err != nil {
-		return cp, "", fmt.Errorf("problem %d tags: %w", problemID, err)
+	_, accepted, err := acceptedAIDraft(ctx, tx, problemID, cp.Hash, cp.Tags, origin, solutionByPerson)
+	if err != nil {
+		return cp, "", fmt.Errorf("problem %d tags AI draft check: %w", problemID, err)
 	}
-	if slices.Contains(tagList, problems.AIDraftTag) {
-		return cp, RefuseAIDraft, nil
-	}
-	if cp.NeedsAI, err = unconfirmedAI(ctx, tx, contestID, problemID); err != nil {
-		return cp, "", err
+	if !accepted {
+		if err := refuseAIDraft(cp.Tags, problemID, ""); err != nil {
+			return cp, RefuseAIDraft, nil
+		}
+		if cp.NeedsAI, err = unconfirmedAI(ctx, tx, contestID, problemID); err != nil {
+			return cp, "", err
+		}
 	}
 	if cp.Points, err = subtaskPoints(ctx, tx, problemID); err != nil {
 		return cp, "", err
@@ -932,6 +935,18 @@ func checkContestProblem(ctx context.Context, tx *sql.Tx, contestID, problemID i
 		return cp, "", fmt.Errorf("problem %d has no revision for its content", problemID)
 	}
 	return cp, "", err
+}
+
+func acceptedAIDraft(ctx context.Context, tx *sql.Tx, problemID int64, hash, tags, origin string, solutionByPerson bool) (bool, bool, error) {
+	aiDraft, err := problems.IsAIDraft(tags, origin, solutionByPerson)
+	if err != nil {
+		return false, false, err
+	}
+	if !aiDraft {
+		return false, false, nil
+	}
+	accepted, err := problems.Accepted(ctx, tx, problemID, hash)
+	return true, accepted, err
 }
 
 // refusalError turns a checkContestProblem code into the error SetProblems

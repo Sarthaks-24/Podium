@@ -28,6 +28,7 @@
   import DeletedProblems from '../components/problem/DeletedProblems.svelte';
   import Badge from '../components/Badge.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import Dialog from '../components/Dialog.svelte';
   import MonoDigits from '../components/MonoDigits.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import { focusFirstInvalid, refocusRow } from '../lib/focus';
@@ -36,7 +37,8 @@
   import { ApiError, errorText, getJSON, sendBody, sendJSON } from '../lib/api';
   import { newKey } from '../lib/workspace';
   import { formatDateTime } from '../lib/format';
-  import { ADD_REFUSAL_TEXT, addProblemsToContest } from '../lib/contestAdd';
+  import { ACCEPT_REFUSAL_TEXT, canAcceptWithoutReview } from '../lib/acceptance';
+  import { ADD_REFUSAL_TEXT, acceptProblems, addProblemsToContest } from '../lib/contestAdd';
   import { battleNoteText, topicList, type BattlePool } from '../lib/battles';
 import type { AdminContestSummary } from '../lib/contests';
   import { setTitle } from '../lib/head';
@@ -60,7 +62,7 @@ import type { AdminContestSummary } from '../lib/contests';
   import { session } from '../lib/session.svelte';
   import { showToast } from '../lib/toast.svelte';
 
-  let problems = $state<ProblemSummary[]>([]);
+  let problems = $state<(ProblemSummary & { accepted?: boolean })[]>([]);
   /** Which list the page shows: the archived ones too, or not. */
   let wantArchived = false;
   /** The archived problem the Restore dialog is open for. */
@@ -109,9 +111,13 @@ import type { AdminContestSummary } from '../lib/contests';
   });
 
   // Add to contest (V211-66): tick validated problems, pick a contest, add.
-  /** A problem the bar can add: validated, not archived and not an AI draft (the server refuses a draft until it is saved in the editor). */
-  function addable(p: ProblemSummary): boolean {
-    return p.validated && !p.archived && !isAIDraft(p.tags);
+  /** A problem the bar can add: validated, not archived, and not an unaccepted AI draft. */
+  function addable(p: ProblemSummary & { accepted?: boolean }): boolean {
+    return p.validated && !p.archived && (!isAIDraft(p.tags) || !!p.accepted);
+  }
+
+  function acceptable(p: ProblemSummary): boolean {
+    return !p.archived && canAcceptWithoutReview(p);
   }
 
   let picked = $state<ReadonlySet<number>>(new Set());
@@ -122,9 +128,17 @@ import type { AdminContestSummary } from '../lib/contests';
   let addConfirm = $state(false);
   let addError = $state('');
   let addResult = $state<{ contest: AdminContestSummary; note: string; added: { title: string; label: string }[]; refused: { id: number; title: string; reason: string }[] } | null>(null);
+  let acceptDialogOpen = $state(false);
+  let acceptBusy = $state(false);
+  let acceptReason = $state('');
+  let acceptError = $state('');
+  let acceptResult = $state<{ accepted: string[]; refused: { title: string; reason: string }[] } | null>(null);
 
   const pickedIds = $derived(sorted.filter((p) => picked.has(p.id) && addable(p)).map((p) => p.id));
+  const acceptablePickedIds = $derived(sorted.filter((p) => picked.has(p.id) && acceptable(p)).map((p) => p.id));
   const anyAddable = $derived(problems.some(addable));
+  const canAccept = $derived(administers(session.user?.role));
+  const anyAcceptable = $derived(canAccept && problems.some(acceptable));
   const addTarget = $derived(addContests?.find((c) => String(c.id) === addTo) ?? null);
 
   function titleOf(id: number): string {
@@ -135,7 +149,40 @@ import type { AdminContestSummary } from '../lib/contests';
   function togglePick(id: number, on: boolean) {
     picked = new Set(on ? [...picked, id] : [...picked].filter((x) => x !== id));
     addResult = null;
-    if (on && addContests === null && !addContestsError) void loadAddContests();
+    if (on && problems.some((p) => p.id === id && addable(p)) && addContests === null && !addContestsError) void loadAddContests();
+  }
+
+  function startAccept() {
+    if (!canAccept || acceptablePickedIds.length === 0) return;
+    acceptReason = '';
+    acceptError = '';
+    acceptResult = null;
+    acceptDialogOpen = true;
+  }
+
+  async function runAccept(event: SubmitEvent) {
+    event.preventDefault();
+    if (!canAccept || acceptablePickedIds.length === 0) return;
+    if (acceptReason.trim().length < 10) {
+      acceptError = 'Enter a reason with at least 10 characters.';
+      return;
+    }
+    acceptBusy = true;
+    acceptError = '';
+    try {
+      const out = await acceptProblems(acceptablePickedIds, acceptReason);
+      const acceptedIds = new Set(out.accepted);
+      problems = problems.map((p) => acceptedIds.has(p.id) ? { ...p, accepted: true } : p);
+      acceptResult = {
+        accepted: out.accepted.map(titleOf),
+        refused: out.refused.map((r) => ({ title: titleOf(r.id), reason: ACCEPT_REFUSAL_TEXT[r.code] ?? 'Could not accept this problem.' })),
+      };
+      picked = new Set([...picked].filter((id) => !acceptedIds.has(id)));
+    } catch (err) {
+      if (!handleAuth(err)) acceptError = errorText(err);
+    } finally {
+      acceptBusy = false;
+    }
   }
 
   async function loadAddContests() {
@@ -588,16 +635,17 @@ import type { AdminContestSummary } from '../lib/contests';
     {#if shown.length === 0}
       <p class="lead muted" role="status">No problem matches "{filter.trim()}". Try another word.</p>
     {:else}
-      {#if pickedIds.length > 0}
+      {#if pickedIds.length > 0 || acceptablePickedIds.length > 0}
         <div class="add-bar" role="group" aria-label="Add the selected problems to a contest">
-          <span class="add-count" role="status">{pickedIds.length} selected</span>
-          {#if addContestsError}
+          <span class="add-count" role="status">{pickedIds.length + acceptablePickedIds.filter((id) => !pickedIds.includes(id)).length} selected</span>
+          {#if canAccept && acceptablePickedIds.length > 0}<button type="button" class="btn btn-secondary" disabled={acceptBusy} onclick={startAccept}>Accept without review</button>{/if}
+          {#if pickedIds.length > 0 && addContestsError}
             <p class="field-error" role="alert">Contests did not load. <button type="button" class="btn btn-link btn-compact" onclick={loadAddContests}>Retry</button></p>
-          {:else if addContests === null}
+          {:else if pickedIds.length > 0 && addContests === null}
             <span class="muted" role="status">Loading contests</span>
-          {:else if addContests.length === 0}
+          {:else if pickedIds.length > 0 && addContests?.length === 0}
             <span class="muted">Make a contest first. <a href="/admin/contests">Go to Contests</a></span>
-          {:else}
+          {:else if pickedIds.length > 0 && addContests}
             <div class="field add-contest">
               <label for="add-contest-select">Contest</label>
               <select id="add-contest-select" class="select" bind:value={addTo}>
@@ -654,7 +702,7 @@ import type { AdminContestSummary } from '../lib/contests';
               {@const word = statusOf(p)}
               <tr data-focus-row="problem-{p.id}">
                 <th scope="row" class="title">
-                  {#if anyAddable}<label class="pick">{#if addable(p)}<input type="checkbox" aria-label="Select {name}" checked={picked.has(p.id)} onchange={(e) => togglePick(p.id, e.currentTarget.checked)} />{/if}</label>{/if}<a class="row-link" data-focus-title href="/admin/problems/{p.id}">{name}</a>{#if p.archived && p.archived_slug}<span class="orig-slug mono">{p.archived_slug}</span>{/if}{#if isAIDraft(p.tags)}<span class="ai-draft"><Badge tone="wait" text="AI draft" /></span>{/if}{#if p.shown_in_practice}<span class="ai-draft"><Badge text="Hidden tests shown in practice" /></span>{/if}
+                  {#if anyAddable || anyAcceptable}<label class="pick">{#if addable(p) || (canAccept && acceptable(p))}<input type="checkbox" aria-label="Select {name}" checked={picked.has(p.id)} onchange={(e) => togglePick(p.id, e.currentTarget.checked)} />{/if}</label>{/if}<a class="row-link" data-focus-title href="/admin/problems/{p.id}">{name}</a>{#if p.archived && p.archived_slug}<span class="orig-slug mono">{p.archived_slug}</span>{/if}{#if isAIDraft(p.tags)}<span class="ai-draft"><Badge tone="wait" text={p.accepted ? 'AI draft, accepted without review' : 'AI draft'} /></span>{/if}{#if p.shown_in_practice}<span class="ai-draft"><Badge text="Hidden tests shown in practice" /></span>{/if}
                 </th>
                 <td class="difficulty">{difficultyLabel(p.difficulty)}</td>
                 <td class="tags">{withoutAIDraft(p.tags).join(', ')}</td>
@@ -693,6 +741,38 @@ import type { AdminContestSummary } from '../lib/contests';
   onconfirm={runAdd}
   oncancel={() => (addConfirm = false)}
 />
+
+<Dialog open={acceptDialogOpen} onclose={() => (acceptDialogOpen = false)} labelledby="accept-title" busy={acceptBusy} kind="small">
+  <h2 id="accept-title">Accept AI drafts without review</h2>
+  {#if acceptResult}
+    {#if acceptResult.accepted.length > 0}
+      <section class="accept-result">
+        <h3>Accepted</h3>
+        <ul>{#each acceptResult.accepted as title (title)}<li>{title}</li>{/each}</ul>
+      </section>
+    {/if}
+    {#if acceptResult.refused.length > 0}
+      <section class="accept-result">
+        <h3>Refused</h3>
+        <ul>{#each acceptResult.refused as item, i (`${item.title}-${i}`)}<li>{item.title}: {item.reason}</li>{/each}</ul>
+      </section>
+    {/if}
+    <div class="create-actions"><button type="button" class="btn btn-primary" onclick={() => (acceptDialogOpen = false)}>Done</button></div>
+  {:else}
+    <p class="muted">This accepts {acceptablePickedIds.length} validated AI {acceptablePickedIds.length === 1 ? 'draft' : 'drafts'} without a review.</p>
+    <form class="form" novalidate onsubmit={runAccept}>
+      <div class="field">
+        <label for="accept-reason">Reason</label>
+        <textarea id="accept-reason" class="input" rows="4" maxlength="500" bind:value={acceptReason} aria-invalid={acceptError ? 'true' : undefined} aria-describedby={acceptError ? 'accept-error' : undefined}></textarea>
+      </div>
+      {#if acceptError}<p id="accept-error" class="field-error" role="alert">{acceptError}</p>{/if}
+      <div class="create-actions">
+        <button type="submit" class="btn btn-primary" disabled={acceptBusy}>Accept without review</button>
+        <button type="button" class="btn btn-quiet" disabled={acceptBusy} onclick={() => (acceptDialogOpen = false)}>Cancel</button>
+      </div>
+    </form>
+  {/if}
+</Dialog>
 
 {#if conflict}
   <ImportConflictDialog
@@ -919,6 +999,8 @@ import type { AdminContestSummary } from '../lib/contests';
     color: var(--ink-muted);
     font-size: var(--fs-0);
   }
+
+  .accept-result { margin-block: var(--space-3); }
 
   .tags {
     min-width: 8rem;

@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Sarthaks-24/podium/internal/db"
-	"github.com/Sarthaks-24/podium/internal/problems"
 )
 
 // Size limits on organisers' and students' text.
@@ -143,18 +142,21 @@ func (s *Service) cloneProblems(ctx context.Context, tx *sql.Tx, cloneID int64, 
 		if validated.String != hash {
 			return nil, FieldErrors{"problems": fmt.Sprintf("The problem for label %s is not validated. Validate it before adding it to a contest.", p.Label)}
 		}
-		var tags []string
-		if err := json.Unmarshal([]byte(tagsJSON), &tags); err != nil {
-			return nil, fmt.Errorf("problem %d tags: %w", p.ProblemID, err)
+		_, accepted, err := acceptedAIDraft(ctx, tx, p.ProblemID, hash, tagsJSON, origin, solutionByPerson)
+		if err != nil {
+			return nil, fmt.Errorf("problem %d tags AI draft check: %w", p.ProblemID, err)
 		}
-		for _, tag := range tags {
-			if strings.EqualFold(strings.TrimSpace(tag), problems.AIDraftTag) {
-				return nil, FieldErrors{"problems": fmt.Sprintf("The problem for label %s is an AI draft. Read it and save it in the editor before adding it to a contest.", p.Label)}
+		if !accepted {
+			if err := refuseAIDraft(tagsJSON, p.ProblemID, p.Label); err != nil {
+				return nil, err
 			}
 		}
-		needs, err := unconfirmedAI(ctx, tx, cloneID, p.ProblemID)
-		if err != nil {
-			return nil, err
+		needs := false
+		if !accepted {
+			needs, err = unconfirmedAI(ctx, tx, cloneID, p.ProblemID)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if needs && origin == "ai" && !solutionByPerson {
 			reason := strings.TrimSpace(aiReasons[p.ProblemID])

@@ -82,6 +82,7 @@ type problemSummaryJSON struct {
 	Validated    bool   `json:"validated"`
 	ValidatedAt  *int64 `json:"validated_at"`
 	UpdatedAt    int64  `json:"updated_at"`
+	Accepted     bool   `json:"accepted"`
 	// ShownInPractice: practice after a contest has
 	// shown students its hidden tests.
 	ShownInPractice bool `json:"shown_in_practice"`
@@ -125,20 +126,21 @@ type testJSON struct {
 
 type problemJSON struct {
 	problemSummaryJSON
-	StatementMD   string        `json:"statement_md"`
-	TimeLimitMS   int           `json:"time_limit_ms"`
-	MemoryLimitMB int           `json:"memory_limit_mb"`
-	Checker       string        `json:"checker"`
-	Epsilon       float64       `json:"epsilon"`
-	CheckerSource string        `json:"checker_source"`
-	Reference     sourceJSON    `json:"reference"`
-	Brute         *sourceJSON   `json:"brute"`
-	Validator     *sourceJSON   `json:"validator"`
-	Generator     *sourceJSON   `json:"generator"`
-	Plan          []planJSON    `json:"plan"`
-	Samples       []int         `json:"samples"`
-	Subtasks      []subtaskJSON `json:"subtasks"`
-	Tests         []testJSON    `json:"tests"`
+	Acceptance    *problemAcceptanceJSON `json:"acceptance,omitempty"`
+	StatementMD   string                 `json:"statement_md"`
+	TimeLimitMS   int                    `json:"time_limit_ms"`
+	MemoryLimitMB int                    `json:"memory_limit_mb"`
+	Checker       string                 `json:"checker"`
+	Epsilon       float64                `json:"epsilon"`
+	CheckerSource string                 `json:"checker_source"`
+	Reference     sourceJSON             `json:"reference"`
+	Brute         *sourceJSON            `json:"brute"`
+	Validator     *sourceJSON            `json:"validator"`
+	Generator     *sourceJSON            `json:"generator"`
+	Plan          []planJSON             `json:"plan"`
+	Samples       []int                  `json:"samples"`
+	Subtasks      []subtaskJSON          `json:"subtasks"`
+	Tests         []testJSON             `json:"tests"`
 	// Starters is the starter code by language; {} when the problem has none.
 	Starters map[string]string `json:"starters"`
 	// Mode is "whole" or "function"; LockedTop and LockedBottom are a
@@ -161,6 +163,13 @@ type problemJSON struct {
 	// these until it is restored.
 	OpenContests       []LiveContest `json:"open_contests"`
 	HiddenOpenContests int           `json:"hidden_open_contests"`
+}
+
+type problemAcceptanceJSON struct {
+	ByEmail string `json:"by_email"`
+	At      int64  `json:"at"`
+	Reason  string `json:"reason"`
+	Live    bool   `json:"live"`
 }
 
 type problemEditJSON struct {
@@ -214,6 +223,25 @@ func summaryJSON(e BankEntry) problemSummaryJSON {
 		Origin: e.Origin, Archived: e.Archived, BattleAllowed: e.BattleAllowed, BattleTopics: httpx.NonNil(e.BattleTopics),
 		ArchivedSlug: e.ArchivedSlug, TestCount: e.TestCount, Points: e.Points, Validated: e.Validated,
 		ValidatedAt: validatedAt(e.Validated, e.ValidatedAt), UpdatedAt: e.UpdatedAt.UnixMilli(), ShownInPractice: e.ShownInPractice}
+}
+
+func (d *Handlers) liveAcceptances(ctx context.Context) (map[int64]bool, error) {
+	rows, err := d.Problems.DB.QueryContext(ctx, `SELECT a.problem_id FROM problem_acceptances a
+		JOIN problems p ON p.id = a.problem_id
+		WHERE a.withdrawn_at IS NULL AND a.content_hash = p.content_hash`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	accepted := make(map[int64]bool)
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		accepted[id] = true
+	}
+	return accepted, rows.Err()
 }
 
 // validatedAt hides the time of a validation that no longer covers the
@@ -270,6 +298,19 @@ func (d *Handlers) problemJSON(ctx context.Context, p *Problem) (problemJSON, er
 		Samples: p.Samples, Subtasks: []subtaskJSON{}, Tests: []testJSON{}, Starters: startersOrEmpty(p.Starters),
 		Mode: modeOrWhole(p.Mode), LockedTop: startersOrEmpty(p.LockedTop), LockedBottom: startersOrEmpty(p.LockedBottom),
 		ContentHash: p.ContentHash, Problems: httpx.NonNil(p.Problems()), Warnings: httpx.NonNil(p.Warnings()),
+	}
+	acceptance, err := d.Problems.Acceptance(ctx, p.ID)
+	if err != nil {
+		return problemJSON{}, err
+	}
+	out.Accepted = acceptance.Live
+	if acceptance.At != 0 {
+		out.Acceptance = &problemAcceptanceJSON{
+			ByEmail: acceptance.ByEmail,
+			At:      acceptance.At,
+			Reason:  acceptance.Reason,
+			Live:    acceptance.Live,
+		}
 	}
 	if out.Samples == nil {
 		out.Samples = []int{}
@@ -407,11 +448,89 @@ func (d *Handlers) ListProblems(w http.ResponseWriter, r *http.Request) {
 		d.internalError(w, r, err)
 		return
 	}
+	accepted, err := d.liveAcceptances(r.Context())
+	if err != nil {
+		d.internalError(w, r, err)
+		return
+	}
 	out := make([]problemSummaryJSON, 0, len(list))
 	for _, e := range list {
-		out = append(out, summaryJSON(e))
+		summary := summaryJSON(e)
+		summary.Accepted = accepted[e.ID]
+		out = append(out, summary)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"problems": out})
+}
+
+// AcceptProblems accepts validated AI drafts for the current content hashes.
+func (d *Handlers) AcceptProblems(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs    []int64 `json:"ids"`
+		Reason string  `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.IDs) == 0 || len(req.IDs) > 500 {
+		httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Send between 1 and 500 problem ids.")
+		return
+	}
+	for _, id := range req.IDs {
+		if id <= 0 {
+			httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Problem ids must be positive.")
+			return
+		}
+	}
+	accepted, refused, err := d.Problems.Accept(r.Context(), req.IDs, req.Reason, auth.UserFrom(r.Context()).ID)
+	if err != nil {
+		var fields FieldErrors
+		if errors.As(err, &fields) {
+			httpx.WriteJSON(w, http.StatusUnprocessableEntity, map[string]httpx.APIError{"error": {
+				Code: "reason", Message: fields["reason"], Fields: fields,
+			}})
+			return
+		}
+		d.internalError(w, r, err)
+		return
+	}
+	if accepted == nil {
+		accepted = []int64{}
+	}
+	if refused == nil {
+		refused = []Refusal{}
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"accepted": accepted, "refused": refused})
+}
+
+// WithdrawAcceptance ends a live acceptance for a problem.
+func (d *Handlers) WithdrawAcceptance(w http.ResponseWriter, r *http.Request) {
+	id, ok := problemID(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	err := d.Problems.Withdraw(r.Context(), id, req.Reason, auth.UserFrom(r.Context()).ID)
+	if err != nil {
+		if errors.Is(err, ErrNotAccepted) {
+			httpx.WriteError(w, http.StatusConflict, "not_accepted", "The problem has no live acceptance to withdraw.")
+			return
+		}
+		var fields FieldErrors
+		if errors.As(err, &fields) {
+			httpx.WriteJSON(w, http.StatusUnprocessableEntity, map[string]httpx.APIError{"error": {
+				Code: "reason", Message: fields["reason"], Fields: fields,
+			}})
+			return
+		}
+		d.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (d *Handlers) CreateProblem(w http.ResponseWriter, r *http.Request) {

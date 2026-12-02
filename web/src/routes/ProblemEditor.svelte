@@ -688,7 +688,7 @@
         onkept={() => (rewriteLink = null)}
       />
     {/if}
-    <EditorNotes {problem} {aiDraft} bind:reason {fields} />
+    <EditorNotes {problem} {aiDraft} canWithdraw={administers(session.user?.role)} bind:reason {fields} />
 
     {#if aiEditOpen}
       <AiEditPanel problemId={problem.id} {dirty} origin={problem.origin} onaccepted={aiEditAccepted} onclose={closeAiEdit} />

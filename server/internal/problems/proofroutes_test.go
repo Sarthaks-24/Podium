@@ -607,6 +607,35 @@ func TestGetProofHandler(t *testing.T) {
 	}
 }
 
+func TestGetProblemIncludesAcceptanceForStaff(t *testing.T) {
+	s := newProofBank(t, true)
+	p := acceptanceProblem(t, s)
+	if _, refusals, err := s.Accept(context.Background(), []int64{p.ID}, acceptReason(), 0); err != nil || len(refusals) != 0 {
+		t.Fatalf("acceptance: refusals %v, err %v", refusals, err)
+	}
+
+	w := httptest.NewRecorder()
+	proofHandlers(s).GetProblem(w, routeRequest("GET", "/api/admin/problems/1", "", p.ID, ""))
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var out struct {
+		Accepted   bool `json:"accepted"`
+		Acceptance struct {
+			ByEmail string `json:"by_email"`
+			At      int64  `json:"at"`
+			Reason  string `json:"reason"`
+			Live    bool   `json:"live"`
+		} `json:"acceptance"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Accepted || out.Acceptance.At == 0 || out.Acceptance.Reason != acceptReason() || !out.Acceptance.Live {
+		t.Fatalf("problem acceptance %+v", out)
+	}
+}
+
 func TestCheckLanguageHandler(t *testing.T) {
 	post := func(h *Handlers, id int64, lang, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()

@@ -28,3 +28,19 @@ export const ADD_REFUSAL_TEXT: Record<string, string> = {
 export function addProblemsToContest(contestId: number, problemIds: number[]): Promise<AddProblemsResult> {
   return sendJSON<AddProblemsResult>('POST', `/api/admin/contests/${contestId}/problems/add`, { problem_ids: problemIds });
 }
+
+/** The response from accepting AI drafts without review. */
+export interface AcceptProblemsResult {
+  accepted: number[];
+  refused: { id: number; code: string }[];
+}
+
+/** Accepts validated AI drafts without review for the supplied reason. */
+export function acceptProblems(problemIds: number[], reason: string): Promise<AcceptProblemsResult> {
+  return sendJSON<AcceptProblemsResult>('POST', '/api/admin/problems/accept', { ids: problemIds, reason });
+}
+
+/** Withdraws the current acceptance for a problem with a reason. */
+export function withdrawAcceptance(problemId: number, reason: string): Promise<void> {
+  return sendJSON<void>('POST', `/api/admin/problems/${problemId}/accept/withdraw`, { reason });
+}

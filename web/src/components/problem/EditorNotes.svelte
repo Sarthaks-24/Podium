@@ -8,16 +8,57 @@
   (the save's field errors, for `reason`).
 -->
 <script lang="ts">
+  import Dialog from '../Dialog.svelte';
+  import { errorText } from '../../lib/api';
+  import { formatDateTime } from '../../lib/format';
   import type { Problem } from '../../lib/problems';
+  import { withdrawAcceptance } from '../../lib/contestAdd';
+
+  type Acceptance = { by_email: string; at: number; reason: string; live: boolean };
+  type EditorProblem = Problem & { acceptance?: Acceptance };
 
   interface Props {
-    problem: Problem;
+    problem: EditorProblem;
     aiDraft: boolean;
+    canWithdraw: boolean;
     reason: string;
     fields: Record<string, string>;
   }
 
-  let { problem, aiDraft, reason = $bindable(), fields }: Props = $props();
+  let { problem, aiDraft, canWithdraw, reason = $bindable(), fields }: Props = $props();
+  let acceptance = $derived<Acceptance | null>(problem.acceptance?.at ? problem.acceptance : null);
+  let withdrawOpen = $state(false);
+  let withdrawBusy = $state(false);
+  let withdrawReason = $state('');
+  let withdrawError = $state('');
+
+  function openWithdraw() {
+    if (!canWithdraw) return;
+    withdrawReason = '';
+    withdrawError = '';
+    withdrawOpen = true;
+  }
+
+  async function runWithdraw(event: SubmitEvent) {
+    event.preventDefault();
+    if (!canWithdraw) return;
+    const reasonText = withdrawReason.trim();
+    if (reasonText.length < 10) {
+      withdrawError = 'Enter a reason with at least 10 characters.';
+      return;
+    }
+    withdrawBusy = true;
+    withdrawError = '';
+    try {
+      await withdrawAcceptance(problem.id, reasonText);
+      if (acceptance) acceptance = { ...acceptance, live: false };
+      withdrawOpen = false;
+    } catch (err) {
+      withdrawError = errorText(err);
+    } finally {
+      withdrawBusy = false;
+    }
+  }
 </script>
 
 {#if problem.archived}
@@ -60,10 +101,38 @@
 {#if aiDraft}
   <div class="banner banner-info lead">
     <p>
-      The AI assistant wrote this draft. Read the statement, the solutions and the tests before you use it; students see nothing until it
-      is validated and added to a contest. The AI draft tag goes when you save.
+      The AI assistant wrote this draft. Read the statement, the solutions and the tests before you use it. Students see it only after it is validated and either reviewed or accepted without review, in a contest or in battles. The AI draft tag goes when you change and save the statement or a solution.
     </p>
   </div>
+{/if}
+
+{#if acceptance}
+  <div class="banner banner-info lead acceptance-note">
+    <p>Accepted without review by {acceptance.by_email} on <time datetime={new Date(acceptance.at).toISOString()}>{formatDateTime(acceptance.at)}</time>.</p>
+    <p>Reason: {acceptance.reason}</p>
+    {#if acceptance.live}
+      {#if canWithdraw}<button type="button" class="btn btn-secondary" onclick={openWithdraw}>Withdraw acceptance</button>{/if}
+    {:else}
+      <p>This acceptance is no longer active.</p>
+    {/if}
+  </div>
+{/if}
+
+{#if canWithdraw}
+  <Dialog open={withdrawOpen} onclose={() => (withdrawOpen = false)} labelledby="withdraw-title" busy={withdrawBusy} kind="small">
+    <h2 id="withdraw-title">Withdraw acceptance</h2>
+    <form class="form" novalidate onsubmit={runWithdraw}>
+      <div class="field">
+        <label for="withdraw-reason">Reason</label>
+        <textarea id="withdraw-reason" class="input" rows="4" maxlength="500" bind:value={withdrawReason} aria-invalid={withdrawError ? 'true' : undefined} aria-describedby={withdrawError ? 'withdraw-error' : undefined}></textarea>
+      </div>
+      {#if withdrawError}<p id="withdraw-error" class="field-error" role="alert">{withdrawError}</p>{/if}
+      <div class="create-actions">
+        <button type="submit" class="btn btn-primary" disabled={withdrawBusy}>Withdraw acceptance</button>
+        <button type="button" class="btn btn-quiet" disabled={withdrawBusy} onclick={() => (withdrawOpen = false)}>Cancel</button>
+      </div>
+    </form>
+  </Dialog>
 {/if}
 
 <style>
@@ -80,5 +149,9 @@
   .lead {
     margin-top: var(--space-4);
     max-width: var(--measure-form);
+  }
+
+  .acceptance-note {
+    margin-bottom: var(--space-3);
   }
 </style>

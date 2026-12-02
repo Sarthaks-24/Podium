@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/db"
 	"github.com/Sarthaks-24/podium/internal/jobs"
 	"github.com/Sarthaks-24/podium/internal/judge"
@@ -722,8 +723,42 @@ func (s *Service) save(ctx context.Context, tx *sql.Tx, p *Problem, note Revisio
 	if err := checkModeChange(ctx, tx, p); err != nil {
 		return err
 	}
+	var oldHash string
+	if err := tx.QueryRowContext(ctx, "SELECT content_hash FROM problems WHERE id = ?", p.ID).Scan(&oldHash); err != nil {
+		return err
+	}
 	p.UpdatedAt = s.now()
 	p.ContentHash = ContentHash(p)
+	if p.ContentHash != oldHash {
+		var acceptedHash string
+		err := tx.QueryRowContext(ctx, `SELECT content_hash FROM problem_acceptances WHERE problem_id = ? AND withdrawn_at IS NULL`, p.ID).Scan(&acceptedHash)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			actor, hasActor := auth.ActorFrom(ctx)
+			var withdrawnBy any
+			if hasActor {
+				withdrawnBy = actor.ID
+			}
+			result, err := tx.ExecContext(ctx, `UPDATE problem_acceptances SET withdrawn_at = ?, withdrawn_by = ?,
+				withdraw_reason = 'content changed' WHERE problem_id = ? AND withdrawn_at IS NULL`, p.UpdatedAt.UnixMilli(), withdrawnBy, p.ID)
+			if err != nil {
+				return err
+			}
+			changed, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if changed > 0 {
+				if err := auth.RecordSite(ctx, tx, p.UpdatedAt, auth.AuditProblemAcceptanceWithdrawn, "", map[string]any{
+					"problem_id": p.ID, "slug": p.Slug, "content_hash": acceptedHash, "reason": "content changed",
+				}); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	_, err := tx.ExecContext(ctx, `UPDATE problems SET slug = ?, title = ?, statement_md = ?, time_limit_ms = ?,
 		memory_limit_mb = ?, checker = ?, epsilon = ?, checker_source = ?, reference_language = ?, reference_source = ?,
 		brute_language = ?, brute_source = ?, validator_language = ?, validator_source = ?, tags = ?, difficulty = ?,
