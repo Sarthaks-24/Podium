@@ -247,3 +247,54 @@ func TestBanCheckFailsClosed(t *testing.T) {
 		t.Errorf("closed database: ban %v, err %v", b, err)
 	}
 }
+
+func signedIn(t *testing.T, f *banFixture) string {
+	t.Helper()
+	_, token, _, err := f.s.SignIn(context.Background(), id("stu@college.edu"), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func TestSiteBanRefusesSignInAndEndsSessions(t *testing.T) {
+	f := newBanFixture(t)
+	ctx := context.Background()
+	token := signedIn(t, f)
+	f.ban("site", 0, nil)
+	if _, _, err := f.s.Authenticate(ctx, token); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("session after a site ban: %v", err)
+	}
+	if _, _, _, err := f.s.SignIn(ctx, id("stu@college.edu"), "", ""); !errors.Is(err, auth.ErrDisabled) {
+		t.Errorf("sign in under a site ban: %v", err)
+	}
+	// Only the site scope refuses sign-in.
+	f2 := newBanFixture(t)
+	f2.ban("contests", 0, nil)
+	if _, _, _, err := f2.s.SignIn(ctx, id("stu@college.edu"), "", ""); err != nil {
+		t.Errorf("sign in under a contests ban: %v", err)
+	}
+}
+
+// A ban row that appears without Ban ending the sessions (another writer,
+// a restore) still stops the session on its next check.
+func TestSiteBanStopsStream(t *testing.T) {
+	f := newBanFixture(t)
+	ctx := context.Background()
+	token := signedIn(t, f)
+	if _, err := f.s.CheckSession(ctx, token); err != nil {
+		t.Fatal(err)
+	}
+	uid := f.actor("stu@college.edu").ID
+	if _, err := f.s.DB.Exec(`INSERT INTO bans (user_id, scope, reason, at) VALUES (?, 'site', ?, 0)`, uid, banReason); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.CheckSession(ctx, token); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("CheckSession under a site ban: %v", err)
+	}
+	var n int
+	f.s.DB.QueryRow("SELECT count(*) FROM sessions WHERE user_id = ?", uid).Scan(&n)
+	if n != 0 {
+		t.Errorf("%d sessions left", n)
+	}
+}

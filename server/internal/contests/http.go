@@ -154,6 +154,8 @@ func (d *Handlers) contestError(w http.ResponseWriter, r *http.Request, err erro
 		httpx.WriteJSON(w, http.StatusBadRequest, map[string]httpx.APIError{"error": {Code: "bad_request", Message: fields.Error(), Fields: fields}})
 	case errors.Is(err, ErrNotStarted), errors.Is(err, ErrBeforeStart):
 		httpx.WriteError(w, http.StatusForbidden, "not_started", err.Error())
+	case errors.Is(err, ErrBanned):
+		httpx.WriteError(w, http.StatusForbidden, "banned", err.Error())
 	case errors.Is(err, ErrContestOver), errors.Is(err, ErrPracticeWait):
 		httpx.WriteError(w, http.StatusForbidden, "contest_over", err.Error())
 	case errors.Is(err, ErrNotReady):
@@ -438,6 +440,8 @@ func (d *Handlers) contestProblem(w http.ResponseWriter, r *http.Request) (*cont
 	}
 	t.scope.LockedCode = c.LockedCode
 	switch {
+	case st.Ban != nil:
+		t.refusal = ErrBanned
 	case t.problem.Deleted:
 		t.refusal = submissions.ErrProblemDeleted
 	case !t.problem.Ready:

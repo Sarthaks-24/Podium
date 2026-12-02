@@ -13,8 +13,10 @@ var (
 	ErrNotStarted = errors.New("Accept the rules on the contest page to start.")
 	// ErrBeforeStart is ErrNotStarted before the contest's start time,
 	// when accepting the rules is refused too.
-	ErrBeforeStart  = errors.New("The contest has not started yet. The contest page shows when it starts.")
-	ErrContestOver  = errors.New("The contest has ended.")
+	ErrBeforeStart = errors.New("The contest has not started yet. The contest page shows when it starts.")
+	ErrContestOver = errors.New("The contest has ended.")
+	// ErrBanned refuses a banned student. The reason is never shown.
+	ErrBanned       = submissions.ErrBanned
 	ErrPracticeWait = errors.New("Your time is up. Practice opens when every student's time is up.")
 	ErrNotReady     = errors.New("This problem is being updated by the organisers. Try again in a few minutes.")
 	// ErrPracticeChanged is ErrNotReady once practice is open: the problem
@@ -39,7 +41,7 @@ func (s *Service) FinalAt(_ context.Context, c *Contest) (time.Time, error) { re
 // against hidden tests (with full feedback) while a classmate with a later
 // start or a personal extension is still competing.
 func (c *Contest) PracticeOpen(st StudentState, now time.Time) bool {
-	return c.PracticeAfterEnd && st.Over && !now.Before(c.Final())
+	return c.PracticeAfterEnd && st.Over && st.Ban == nil && !now.Before(c.Final())
 }
 
 // StateFor is the contest's state word for one student at now: a personal

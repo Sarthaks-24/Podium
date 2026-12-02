@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/db"
 	"github.com/Sarthaks-24/podium/internal/events"
 	"github.com/Sarthaks-24/podium/internal/jobs"
@@ -55,6 +56,9 @@ var (
 	// ErrProblemDeleted refuses a submit, run or rejudge on a deleted
 	// problem, and the workspace of one outside a contest (409 deleted).
 	ErrProblemDeleted = errors.New("This problem was deleted. Your earlier submissions are still listed.")
+	// ErrBanned refuses a contest submit from a banned student (403 banned).
+	// The reason is never shown.
+	ErrBanned = errors.New("You can't take part in this contest right now.")
 	// ErrChecking refuses a submit or run outside a contest pin while Podium
 	// is still proving the languages of the problem (409 checking). A pinned
 	// student is judged on the pinned revision and is not refused.
@@ -475,6 +479,15 @@ func (s *Service) Submit(ctx context.Context, r SubmitRequest) (v *SubmissionVie
 		return nil, false, err
 	}
 	defer tx.Rollback()
+	// Read again inside the transaction: a ban committed after the handler's
+	// window check still refuses. A failed read refuses too.
+	if r.Scope.ContestID != 0 {
+		if b, err := auth.ActiveBan(ctx, tx, r.UserID, auth.BanContest, r.Scope.ContestID, s.now()); err != nil {
+			return nil, false, err
+		} else if b != nil {
+			return nil, false, ErrBanned
+		}
+	}
 	if err := checkPin(ctx, tx, p, r.Scope.RevisionID); err != nil {
 		return nil, false, err
 	}

@@ -230,6 +230,12 @@ func (s *Service) SignInKeep(ctx context.Context, id Identity, ip, userAgent str
 	if disabled {
 		return User{}, "", Started{}, ErrDisabled
 	}
+	// A site ban refuses like a disabled account; a failed check refuses too.
+	if b, err := ActiveBan(ctx, tx, userID, BanSite, 0, s.now()); err != nil {
+		return User{}, "", Started{}, err
+	} else if b != nil {
+		return User{}, "", Started{}, ErrDisabled
+	}
 	// A closed switch keeps everyone below admin out, so admins and owners
 	// can always get in to open it again.
 	if !role.AtLeast(Admin) {
@@ -322,7 +328,15 @@ func (s *Service) authenticate(ctx context.Context, token string, renew bool) (u
 			end = 0
 		}
 	}
-	if now.UnixMilli() >= end || u.Disabled {
+	banned := false
+	if now.UnixMilli() < end && !u.Disabled {
+		b, err := ActiveBan(ctx, s.DB, u.ID, BanSite, 0, now)
+		if err != nil {
+			return User{}, time.Time{}, err // fail closed: no session on a failed check
+		}
+		banned = b != nil
+	}
+	if now.UnixMilli() >= end || u.Disabled || banned {
 		if ended, err := deleteSessions(ctx, s.DB, "id = ?", id); err == nil {
 			s.sessionsEnded(ended)
 		}

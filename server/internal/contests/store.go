@@ -1304,7 +1304,10 @@ type StudentState struct {
 	Window   Window
 	HasClock bool // always true since the start window was cut; kept for the handlers
 	Open     bool // may submit for the score now
-	Over     bool // their window has ended
+	Over     bool // their window has ended, or a ban closed it
+	// Ban is the live ban that closed the window, nil when there is none.
+	// Lifting it reopens the window; the personal end never moves.
+	Ban *auth.Ban
 	// Extension is the student's own extra time.
 	Extension time.Duration
 }
@@ -1333,6 +1336,14 @@ func (s *Service) StateAt(ctx context.Context, c *Contest, userID int64, now tim
 	st.Extension = ext
 	st.Window, st.HasClock = c.Schedule.StudentWindow(ext), true
 	st.Over = !now.Before(st.Window.Ends)
+	// A failed check refuses: the error is returned and no state with an open window.
+	ban, err := auth.ActiveBan(ctx, s.DB, userID, auth.BanContest, c.ID, now)
+	if err != nil {
+		return StudentState{}, err
+	}
+	if ban != nil {
+		st.Ban, st.Over = ban, true
+	}
 	st.Open = st.Accepted && !now.Before(st.Window.Opens) && !st.Over
 	return st, nil
 }
@@ -1344,6 +1355,11 @@ func (s *Service) Start(ctx context.Context, c *Contest, userID int64, accept bo
 		return FieldErrors{"accept_honour": "Read the rules and agree to them to start."}
 	}
 	now := s.now()
+	if ban, err := auth.ActiveBan(ctx, s.DB, userID, auth.BanContest, c.ID, now); err != nil {
+		return err
+	} else if ban != nil {
+		return ErrBanned
+	}
 	if now.Before(c.Schedule.StartsAt) {
 		return FieldErrors{"accept_honour": "The contest has not started yet."}
 	}

@@ -112,3 +112,28 @@ func TestARetriedSubmitDuringAProofReturnsTheStoredSubmission(t *testing.T) {
 		t.Errorf("%d submissions, want 1", n)
 	}
 }
+
+// The handler checks the window, then Submit opens its transaction: a ban
+// committed in between must still refuse, so Submit re-reads it inside.
+func TestBanDuringSubmit(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	p := r.importPack(t, nil)
+	if _, err := r.svc.DB.Exec(`INSERT INTO contests (id, slug, title, starts_at, ends_at, created_at, updated_at) VALUES (1, 'c', 'C', 0, 1, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.beforeWrite = func() {
+		if _, err := r.svc.DB.Exec(`INSERT INTO bans (user_id, scope, contest_id, reason, at) VALUES (2, 'contest', 1, 'test', 0)`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rev int64
+	r.svc.DB.QueryRow("SELECT id FROM problem_revisions WHERE problem_id = ? AND content_hash = ?", p.ID, p.ContentHash).Scan(&rev)
+	_, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: p.ID, UserID: 2, Scope: Scope{ContestID: 1, RevisionID: rev}, Language: "cpp17", Source: "int main(){}", ClientKey: "k"})
+	if !errors.Is(err, ErrBanned) {
+		t.Fatalf("submit after a ban: %v, want ErrBanned", err)
+	}
+	if n := countRows(t, r, "submissions"); n != 0 {
+		t.Errorf("%d submissions written", n)
+	}
+}
