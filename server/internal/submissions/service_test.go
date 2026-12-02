@@ -366,6 +366,11 @@ func TestCapWaitStaysPerProblem(t *testing.T) {
 	if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: b.ID, UserID: 1, Scope: scope, Language: "cpp17", Source: "int main(){}", ClientKey: "cap-b"}); err != nil {
 		t.Fatalf("submit to problem B with unlimited option off: %v", err)
 	}
+	r.judgeNext(t, judgeapi.KindSubmit, nil)
+	var rate *RateError
+	if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: a.ID, UserID: 1, Scope: scope, Language: "cpp17", Source: "int main(){}", ClientKey: "cap-a-too-soon"}); !errors.As(err, &rate) || rate.RetryAfter != 30*time.Second {
+		t.Fatalf("submit to problem A inside its wait with unlimited option off: %v", err)
+	}
 }
 
 func TestSubmitReportsKeepHiddenTestsHidden(t *testing.T) {
