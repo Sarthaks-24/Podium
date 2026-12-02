@@ -524,8 +524,6 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 | `PUT /api/battles/me/name` | student | `{"name":"Fast Fox"}` | 200 `{"name":"Fast Fox"}` (trimmed, runs of spaces squeezed) |
 | `GET /api/admin/battles/settings` | admin, owner | | 200 `{"on":false,"players_max":15,"during_contest":true,"leaderboard_shown":false}` |
 | `PUT /api/admin/battles/settings` | owner | any of `{"on":true,"players_max":10,"during_contest":false}` | 200 the settings after the change. Keys not sent keep their value. `leaderboard_shown` is not accepted here (use `PUT /api/admin/battles/leaderboard`) |
-| `PUT /api/admin/battles/blocks/{user}` | admin, owner | `{"reason":"spamming rooms"}` | 200 `{"blocked":true}` |
-| `DELETE /api/admin/battles/blocks/{user}` | admin, owner | | 200 `{"blocked":false}` |
 | `POST /api/admin/battles/names/{user}/reset` | admin, owner | | 200 `{"name":"Asha"}`, the default name again |
 | `PUT /api/me/leaderboards` | signed in | `{"hidden":true}` | 200 `{"hidden":true}`. `GET /api/me` carries `leaderboards_hidden` |
 
@@ -534,7 +532,7 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 - Only students have a battle name, so the name routes answer 404 `not_found` for staff. Both name routes answer 404 for everyone while `battles_on` is off.
 - The settings, blocks and name-reset routes work whatever the switch says. `players_max` is a whole number from 2 to 15, else 400 `bad_request` "Players per room must be a whole number from 2 to 15."
 - Blocks apply to students only; a staff or unknown id is 404 `not_found`. A blocked student is taken out of every waiting room at once and is refused when creating or joining a room ("You can't play battles right now. Ask an admin."); a battle already running continues. Deleting a block that is not there is a 200 that changes nothing.
-- Settings changes, blocks, unblocks and name resets each write a site audit row (`battles_settings_changed`, `battle_blocked`, `battle_unblocked`, `battle_name_reset`). Block reasons are kept with the block, not in the audit.
+- Settings changes and name resets each write a site audit row (`battles_settings_changed`, `battle_name_reset`). Blocking a student from battles is a `battles` ban in the bans table; the old block routes are gone.
 - Names in rooms and boards: admins and owners see the real name with the battle name beside it; students and organisers see the battle name only (`battles.Present`).
 
 ### Battles: rooms (v2.2.0, stage E)
@@ -571,7 +569,7 @@ A room is one battle from its waiting time to its end. A host makes it, others j
 
 ### Battle judging (stage F)
 
-A player of a running room sends code for one of its problems by position (1 to the number of problems in the `Room`). All four routes are student routes, answer 404 while `battles_on` is off, and refuse anyone who is not a player of that running room (409 `not_player`), who gave up (409 `gave_up`), who is blocked (403 `battle_blocked`), or when the room's time is up (409 `time_up`).
+A player of a running room sends code for one of its problems by position (1 to the number of problems in the `Room`). All four routes are student routes, answer 404 while `battles_on` is off, and refuse anyone who is not a player of that running room (409 `not_player`), who gave up (409 `gave_up`), who is under a battles or site ban (403 `battle_blocked`), or when the room's time is up (409 `time_up`).
 
 | Route | Who | Request | Answer |
 |---|---|---|---|
@@ -603,7 +601,7 @@ A battle is scored by the battle sweep once it has ended and none of its Submits
 | `PUT /api/admin/battles/leaderboard` | admin, owner | `{"shown":true}` | 200 `{"shown":true}`; 400 when `shown` is missing |
 | `GET /api/admin/battles?page=1` | admin, owner | | 200 `{"total","page","per":25,"rows":[BattleRow]}`, newest first |
 | `GET /api/admin/battles/{id}` | admin, owner | | 200 `Results` with real names; 404 for a room that has not ended |
-| `GET /api/admin/battles/players` | admin, owner | | 200 `{"players":[{"user_id","name","email","battle_name","rating","battles","streak","best_streak","last_battle","blocked"}]}`, every student by name; rating is 1200 before a first rated battle |
+| `GET /api/admin/battles/players` | admin, owner | | 200 `{"players":[{"user_id","name","email","battle_name","rating","battles","streak","best_streak","last_battle","blocked"}]}`, every student by name; `blocked` is true while a battles or site ban is in force; rating is 1200 before a first rated battle |
 | `PUT /api/admin/battles/ratings/{user}` | owner | `{"rating":1500,"reason":"seeded from the old league"}` | 200 `{"rating":1500}`; 400 for a blank reason, one over 200 characters or a rating outside -5000 to 5000; 404 for an id that is not a student |
 
 - `Me`: `{"rating","last_change","streak","best_streak","battles","history":[{"battle_id","at","before","after","place","rated"}],"adjustments":[{"delta","at","note"}]}`. `adjustments` are staff rating edits, newest first, at most 50, each with the note "Adjusted by staff"; the reason and the person are never sent. `last_change` is the change in the most recent rated battle, null before the first. `history` is the last 50 finalised battles, newest first; an unrated battle has `before` equal to `after`.

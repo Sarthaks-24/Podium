@@ -364,8 +364,7 @@ type PlayerRow struct {
 func (s *Service) Players(ctx context.Context) ([]PlayerRow, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT u.id, u.name, u.email, coalesce(n.name, ''),
 		coalesce(r.rating, ?), coalesce(r.battles, 0), coalesce(r.streak, 0), coalesce(r.best_streak, 0),
-		(SELECT max(b.ended_at) FROM battle_players p JOIN battle_rooms b ON b.id = p.room_id WHERE p.user_id = u.id AND b.state = 'ended'),
-		EXISTS (SELECT 1 FROM battle_blocks k WHERE k.user_id = u.id)
+		(SELECT max(b.ended_at) FROM battle_players p JOIN battle_rooms b ON b.id = p.room_id WHERE p.user_id = u.id AND b.state = 'ended')
 		FROM users u LEFT JOIN battle_names n ON n.user_id = u.id LEFT JOIN battle_ratings r ON r.user_id = u.id
 		ORDER BY u.name COLLATE NOCASE, u.id`, StartRating)
 	if err != nil {
@@ -376,11 +375,20 @@ func (s *Service) Players(ctx context.Context) ([]PlayerRow, error) {
 	for rows.Next() {
 		var p PlayerRow
 		var last sql.NullInt64
-		if err := rows.Scan(&p.UserID, &p.Name, &p.Email, &p.BattleName, &p.Rating, &p.Battles, &p.Streak, &p.BestStreak, &last, &p.Blocked); err != nil {
+		if err := rows.Scan(&p.UserID, &p.Name, &p.Email, &p.BattleName, &p.Rating, &p.Battles, &p.Streak, &p.BestStreak, &last); err != nil {
 			return nil, err
 		}
 		p.LastBattle = opt(last)
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		if out[i].Blocked, err = s.blockedTx(ctx, s.DB, out[i].UserID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

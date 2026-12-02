@@ -820,7 +820,7 @@ Battle Submits and Runs are jobs in the same queue as contest work, at priority 
 
 The battle sweep runs every 10 seconds. Once a day it empties the submitted source and drafts of rooms that ended more than 30 days ago, and the payloads and output excerpts of their battle jobs, 500 rows at a time. Verdicts, rooms and ratings stay. Nothing needs doing by hand; the figures are not part of the retention table above because the battle sweep, not the retention job, does the work.
 
-Each change writes a site audit row. Admins and owners can block a student from battles (`PUT /api/admin/battles/blocks/{user}`), which takes them out of waiting rooms and stops them creating or joining rooms until unblocked, and reset a battle name to its default (`POST /api/admin/battles/names/{user}/reset`). Routes and shapes are in `docs/API.md`. The list of blocked name words is in `server/internal/battles/blocked_words.go` (48 whole words, approved 2026-11-26); changing it needs a new build. A name chosen before a word was added stays until the student changes it or an admin resets it.
+Each change writes a site audit row. Admins and owners keep a student out of battles with a `battles` ban (or a site ban), which stops them creating, joining or playing in rooms until it is lifted or ends; blocks made before v2.2.5 were copied into battles bans. Admins and owners can also reset a battle name to its default (`POST /api/admin/battles/names/{user}/reset`). Routes and shapes are in `docs/API.md`. The list of blocked name words is in `server/internal/battles/blocked_words.go` (48 whole words, approved 2026-11-26); changing it needs a new build. A name chosen before a word was added stays until the student changes it or an admin resets it.
 
 ## Site settings
 

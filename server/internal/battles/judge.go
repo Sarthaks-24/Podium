@@ -260,7 +260,7 @@ func (s *Service) mayPlay(ctx context.Context, tx *sql.Tx, want pinned, code str
 	if gave.Valid {
 		return ErrGaveUp
 	}
-	if blocked, err := blockedTx(ctx, tx, userID); err != nil {
+	if blocked, err := s.blockedTx(ctx, tx, userID); err != nil {
 		return err
 	} else if blocked {
 		return ErrBlocked

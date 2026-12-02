@@ -170,8 +170,6 @@ var routeRoles = map[string]string{
 	"PUT /api/battles/me/name":                                      "student",
 	"GET /api/admin/battles/settings":                               "admin",
 	"PUT /api/admin/battles/settings":                               "owner",
-	"PUT /api/admin/battles/blocks/{user}":                          "admin",
-	"DELETE /api/admin/battles/blocks/{user}":                       "admin",
 	"POST /api/admin/battles/names/{user}/reset":                    "admin",
 	"POST /api/battles/rooms":                                       "student",
 	"GET /api/battles/rooms/{code}":                                 "student",

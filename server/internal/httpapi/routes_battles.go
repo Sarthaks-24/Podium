@@ -123,8 +123,6 @@ func (d Deps) battleRoutes(mux *http.ServeMux, svc *battles.Service, organiser f
 	owner := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Owner, h) }
 	mux.HandleFunc("GET /api/admin/battles/settings", admin(d.battleSettings(svc)))
 	mux.HandleFunc("PUT /api/admin/battles/settings", owner(d.setBattleSettings(svc)))
-	mux.HandleFunc("PUT /api/admin/battles/blocks/{user}", admin(d.blockStudent(svc)))
-	mux.HandleFunc("DELETE /api/admin/battles/blocks/{user}", admin(d.unblockStudent(svc)))
 	mux.HandleFunc("POST /api/admin/battles/names/{user}/reset", admin(d.resetBattleName(svc)))
 	mux.HandleFunc("POST /api/admin/battles/{id}/end", admin(d.adminEndBattle(svc)))
 	d.ratingRoutes(mux, svc, student, admin, owner)
@@ -303,44 +301,6 @@ func userPathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		return 0, false
 	}
 	return id, true
-}
-
-// blockStudent is PUT /api/admin/battles/blocks/{user}.
-func (d Deps) blockStudent(svc *battles.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := userPathID(w, r)
-		if !ok {
-			return
-		}
-		var req struct {
-			Reason string `json:"reason"`
-		}
-		if !httpx.DecodeJSON(w, r, &req) {
-			return
-		}
-		if err := svc.Block(r.Context(), id, req.Reason); err != nil {
-			d.battleError(w, r, err)
-			return
-		}
-		d.Log.Info("battle block set", "by", auth.UserFrom(r.Context()).ID, "user_id", id)
-		httpx.WriteJSON(w, http.StatusOK, map[string]bool{"blocked": true})
-	}
-}
-
-// unblockStudent is DELETE /api/admin/battles/blocks/{user}.
-func (d Deps) unblockStudent(svc *battles.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		id, ok := userPathID(w, r)
-		if !ok {
-			return
-		}
-		if err := svc.Unblock(r.Context(), id); err != nil {
-			d.battleError(w, r, err)
-			return
-		}
-		d.Log.Info("battle block removed", "by", auth.UserFrom(r.Context()).ID, "user_id", id)
-		httpx.WriteJSON(w, http.StatusOK, map[string]bool{"blocked": false})
-	}
 }
 
 // resetBattleName is POST /api/admin/battles/names/{user}/reset.

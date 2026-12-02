@@ -12,8 +12,6 @@ import (
 // Site audit actions written by this package.
 const (
 	AuditSettingsChanged = "battles_settings_changed"
-	AuditBlocked         = "battle_blocked"
-	AuditUnblocked       = "battle_unblocked"
 	AuditNameReset       = "battle_name_reset"
 )
 

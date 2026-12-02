@@ -180,10 +180,10 @@ func TestBattleCreateRefusals(t *testing.T) {
 	if code, out := r.student.do("POST", "/api/battles/rooms", roomBody, s.srv.URL); code != 409 {
 		t.Errorf("second open room: %d %v, want 409", code, out)
 	}
-	// Blocked students are refused with the admin message.
+	// Students under a battles ban are refused with the admin message.
 	benID := userIDOf(t, ben)
-	if code, out := r.admin.do("PUT", fmt.Sprintf("/api/admin/battles/blocks/%d", benID), map[string]any{"reason": "t"}, s.srv.URL); code != 200 {
-		t.Fatalf("block: %d %v", code, out)
+	if _, err := s.db.Exec(`INSERT INTO bans (user_id, scope, reason, at) VALUES (?, 'battles', 'test ban reason', 0)`, benID); err != nil {
+		t.Fatal(err)
 	}
 	code, out := ben.do("POST", "/api/battles/rooms", roomBody, s.srv.URL)
 	if code != 403 || fmt.Sprint(out) != "map[error:map[code:battle_blocked message:You can't play battles right now. Ask an admin.]]" {

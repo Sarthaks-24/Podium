@@ -447,24 +447,6 @@ func TestAdminViewShowsRealAndBattleName(t *testing.T) {
 	}
 }
 
-func TestBlockedStudentRefusedAndRemoved(t *testing.T) {
-	ctx := context.Background()
-	r := newRoomRig(t)
-	room := r.create(t, 1)
-	r.joinAll(t, room.Code, 2)
-	if err := r.svc.Block(ctx, 2, "spam"); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := r.svc.Get(ctx, room.Code, Viewer{ID: 1, Role: auth.Student})
-	if len(got.Players) != 1 {
-		t.Errorf("blocked player still in the waiting room: %d players", len(got.Players))
-	}
-	_, err := r.svc.Join(ctx, room.Code, 2)
-	wantErr(t, err, ErrBlocked)
-	_, err = r.svc.Create(ctx, 2, arrays)
-	wantErr(t, err, ErrBlocked)
-}
-
 func TestCreateDuringContest(t *testing.T) {
 	ctx := context.Background()
 	r := newRoomRig(t)

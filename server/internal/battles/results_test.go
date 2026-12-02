@@ -124,7 +124,7 @@ func TestBattlesListAndPlayers(t *testing.T) {
 	r := newScoreRig(t)
 	r.simple(t, 1, 40, "timer", true)
 	r.simple(t, 2, 100, "admin", true)
-	r.exec(t, "INSERT INTO battle_blocks (user_id, reason, at) VALUES (3, '', 0)")
+	r.banUser(t, 3, "battles", nil)
 	r.advanceTo(100, time.Minute)
 	r.sweep(t)
 	page, err := r.svc.Battles(ctx, 1)

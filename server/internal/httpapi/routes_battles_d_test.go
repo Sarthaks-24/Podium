@@ -45,8 +45,6 @@ func TestBattleStageDRouteRoles(t *testing.T) {
 		{"PUT", "/api/battles/me/name", map[string]any{"name": "Fast Fox"}, [5]int{401, 404, 404, 404, 404}, [5]int{401, 200, 409, 409, 409}},
 		{"GET", "/api/admin/battles/settings", nil, [5]int{401, 403, 403, 200, 200}, [5]int{401, 403, 403, 200, 200}},
 		{"PUT", "/api/admin/battles/settings", map[string]any{"players_max": 10}, [5]int{401, 403, 403, 403, 200}, [5]int{401, 403, 403, 403, 200}},
-		{"PUT", fmt.Sprintf("/api/admin/battles/blocks/%d", sid), map[string]any{"reason": "test"}, [5]int{401, 403, 403, 200, 200}, [5]int{401, 403, 403, 200, 200}},
-		{"DELETE", fmt.Sprintf("/api/admin/battles/blocks/%d", sid), nil, [5]int{401, 403, 403, 200, 200}, [5]int{401, 403, 403, 200, 200}},
 		{"POST", fmt.Sprintf("/api/admin/battles/names/%d/reset", sid), nil, [5]int{401, 403, 403, 200, 200}, [5]int{401, 403, 403, 200, 200}},
 		{"PUT", "/api/me/leaderboards", map[string]any{"hidden": true}, [5]int{401, 200, 200, 200, 200}, [5]int{401, 200, 200, 200, 200}},
 	}
@@ -135,28 +133,11 @@ func TestBattleSettingsRoutes(t *testing.T) {
 	}
 }
 
-func TestBattleBlockAndResetRoutes(t *testing.T) {
+func TestBattleResetRoutes(t *testing.T) {
 	s := newSite(t)
 	r := newBattleRoles(s)
 	sid := userIDOf(t, r.student)
 	oid := userIDOf(t, r.organiser)
-	if code, out := r.admin.do("PUT", fmt.Sprintf("/api/admin/battles/blocks/%d", sid), map[string]any{"reason": "spam"}, s.srv.URL); code != 200 || out["blocked"] != true {
-		t.Fatalf("block: %d %v", code, out)
-	}
-	for _, id := range []int64{oid, 9999} {
-		if code, _ := r.admin.do("PUT", fmt.Sprintf("/api/admin/battles/blocks/%d", id), map[string]any{"reason": "x"}, s.srv.URL); code != 404 {
-			t.Errorf("block of %d: %d, want 404", id, code)
-		}
-	}
-	if code, _ := r.admin.do("PUT", "/api/admin/battles/blocks/abc", map[string]any{}, s.srv.URL); code != 404 {
-		t.Errorf("block of abc: %d, want 404", code)
-	}
-	if code, out := r.admin.do("DELETE", fmt.Sprintf("/api/admin/battles/blocks/%d", sid), nil, s.srv.URL); code != 200 || out["blocked"] != false {
-		t.Fatalf("unblock: %d %v", code, out)
-	}
-	if s.auditCount("battle_blocked") != 1 || s.auditCount("battle_unblocked") != 1 {
-		t.Error("block and unblock must each write one audit row")
-	}
 	s.battlesOn(true)
 	r.student.do("PUT", "/api/battles/me/name", map[string]any{"name": "Fast Fox"}, s.srv.URL)
 	code, out := r.admin.do("POST", fmt.Sprintf("/api/admin/battles/names/%d/reset", sid), nil, s.srv.URL)
