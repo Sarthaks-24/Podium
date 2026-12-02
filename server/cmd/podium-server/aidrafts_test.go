@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -237,13 +238,131 @@ func TestAcceptCmdMigratesStoppedDB(t *testing.T) {
 	}
 }
 
+func TestAcceptCmdShortReasonMigratesNothing(t *testing.T) {
+	path, d, _ := oldSchemaDB(t)
+	seedCommandAdmin(t, d)
+	seedAIDraft(t, d, 1, "short-reason", false, true)
+	migrationsBefore := readMigrationState(t, d)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ids := writeIDFile(t, "1\n")
+	testsDir := t.TempDir()
+	var out bytes.Buffer
+	code := acceptAIDraftsCmd([]string{"-db", path, "-ids", ids, "-reason", "too short", "-by", "admin@college.edu", "-migrate", "-tests", testsDir}, &out)
+	if code != 2 {
+		t.Fatalf("exit %d, want 2\n%s", code, out.String())
+	}
+	if !strings.Contains(out.String(), "Use a reason between 10 and 500 characters.") {
+		t.Fatalf("missing reason validation message\n%s", out.String())
+	}
+	assertMigrationState(t, path, migrationsBefore)
+}
+
+func TestAcceptCmdMissingTestsDirMigratesNothing(t *testing.T) {
+	path, d, _ := oldSchemaDB(t)
+	seedCommandAdmin(t, d)
+	seedAIDraft(t, d, 1, "missing-tests", false, true)
+	migrationsBefore := readMigrationState(t, d)
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ids := writeIDFile(t, "1\n")
+	testsDir := filepath.Join(t.TempDir(), "missing")
+	var out bytes.Buffer
+	code := acceptAIDraftsCmd([]string{"-db", path, "-ids", ids, "-reason", "Accepted for the next contest", "-by", "admin@college.edu", "-migrate", "-tests", testsDir}, &out)
+	if code != 2 {
+		t.Fatalf("exit %d, want 2\n%s", code, out.String())
+	}
+	assertMigrationState(t, path, migrationsBefore)
+}
+
+func TestReadProblemIDsStripsUTF8BOM(t *testing.T) {
+	ids := writeIDFile(t, "\uFEFF# Windows PowerShell output\n7\n11\n")
+	got, err := readProblemIDs(ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []int64{7, 11}) {
+		t.Fatalf("ids = %v, want [7 11]", got)
+	}
+}
+
+func TestBattleAIDraftsEmptyIDsExitsTwo(t *testing.T) {
+	path, d := historyDB(t)
+	defer d.Close()
+	ids := writeIDFile(t, "\n # no problems\n")
+	var out bytes.Buffer
+	if code := battleAIDraftsCmd([]string{"-db", path, "-ids", ids}, &out); code != 2 {
+		t.Fatalf("exit %d, want 2\n%s", code, out.String())
+	}
+	if !strings.Contains(out.String(), "no problem ids in "+ids) {
+		t.Fatalf("missing empty id list error\n%s", out.String())
+	}
+}
+
+func TestAcceptCmdEmptyIDsExitsTwo(t *testing.T) {
+	path, d := historyDB(t)
+	defer d.Close()
+	seedCommandAdmin(t, d)
+	ids := writeIDFile(t, "# no problems\n\n")
+	var out bytes.Buffer
+	code := acceptAIDraftsCmd([]string{"-db", path, "-ids", ids, "-reason", "Accepted for the next contest", "-by", "admin@college.edu"}, &out)
+	if code != 2 {
+		t.Fatalf("exit %d, want 2\n%s", code, out.String())
+	}
+	if !strings.Contains(out.String(), "no problem ids in "+ids) {
+		t.Fatalf("missing empty id list error\n%s", out.String())
+	}
+}
+
+type migrationRecord struct {
+	version   string
+	appliedAt int64
+}
+
+func readMigrationState(t *testing.T, d *sql.DB) []migrationRecord {
+	t.Helper()
+	rows, err := d.Query("SELECT version, applied_at FROM schema_migrations ORDER BY version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var state []migrationRecord
+	for rows.Next() {
+		var record migrationRecord
+		if err := rows.Scan(&record.version, &record.appliedAt); err != nil {
+			t.Fatal(err)
+		}
+		state = append(state, record)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+func assertMigrationState(t *testing.T, path string, want []migrationRecord) {
+	t.Helper()
+	d, err := db.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	got := readMigrationState(t, d)
+	if !slices.Equal(got, want) {
+		t.Fatalf("schema migrations changed: got %v, want %v", got, want)
+	}
+}
+
 func TestAcceptCmdRefusesWhenDBHeld(t *testing.T) {
 	path, held, base := oldSchemaDB(t)
 	seedCommandAdmin(t, held)
 	seedAIDraft(t, held, 1, "held-db", false, true)
 	ids := writeIDFile(t, "1\n")
+	testsDir := t.TempDir()
 	var out bytes.Buffer
-	code := acceptAIDraftsCmd([]string{"-db", path, "-ids", ids, "-reason", "Accepted for the next contest", "-by", "admin@college.edu", "-migrate"}, &out)
+	code := acceptAIDraftsCmd([]string{"-db", path, "-ids", ids, "-reason", "Accepted for the next contest", "-by", "admin@college.edu", "-migrate", "-tests", testsDir}, &out)
 	want := "something has the database open (podium-server, Litestream, the nightly backup or a sqlite3 shell); stop it and run this again"
 	if code != 2 || !strings.Contains(out.String(), want) {
 		t.Fatalf("exit %d\n%s", code, out.String())

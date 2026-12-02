@@ -14,6 +14,15 @@ import (
 
 const minAcceptanceReason = 10
 
+// ValidateAcceptanceReason checks the shared acceptance reason length rules.
+func ValidateAcceptanceReason(reason string) error {
+	reason = strings.TrimSpace(reason)
+	if n := utf8.RuneCountInString(reason); n < minAcceptanceReason || n > MaxReason {
+		return FieldErrors{"reason": "Use a reason between 10 and 500 characters."}
+	}
+	return nil
+}
+
 // Queryer reads a single row from a database or transaction.
 type Queryer interface {
 	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
@@ -64,8 +73,8 @@ func Accepted(ctx context.Context, q Queryer, problemID int64, contentHash strin
 // Accept records acceptance only for validated AI drafts at their current hash.
 func (s *Service) Accept(ctx context.Context, ids []int64, reason string, by int64) ([]int64, []Refusal, error) {
 	reason = strings.TrimSpace(reason)
-	if n := utf8.RuneCountInString(reason); n < minAcceptanceReason || n > MaxReason {
-		return nil, nil, FieldErrors{"reason": "Use a reason between 10 and 500 characters."}
+	if err := ValidateAcceptanceReason(reason); err != nil {
+		return nil, nil, err
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {

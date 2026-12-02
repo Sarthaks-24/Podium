@@ -203,8 +203,12 @@ func acceptAIDraftsCmd(args []string, out io.Writer) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 2
 	}
-	if *idsPath == "" || strings.TrimSpace(*reason) == "" || strings.TrimSpace(*by) == "" {
+	if *idsPath == "" || strings.TrimSpace(*by) == "" {
 		fs.Usage()
+		return 2
+	}
+	if err := problems.ValidateAcceptanceReason(*reason); err != nil {
+		fmt.Fprintf(out, "accept-ai-drafts: %v\n", err)
 		return 2
 	}
 	ids, err := readProblemIDs(*idsPath)
@@ -215,6 +219,17 @@ func acceptAIDraftsCmd(args []string, out io.Writer) int {
 	if _, err := os.Stat(*dbPath); err != nil {
 		fmt.Fprintf(out, "accept-ai-drafts: %v\n", err)
 		return 2
+	}
+	if *migrate {
+		info, err := os.Stat(*testsDir)
+		if err != nil {
+			fmt.Fprintf(out, "accept-ai-drafts: tests directory %q: %v\n", *testsDir, err)
+			return 2
+		}
+		if !info.IsDir() {
+			fmt.Fprintf(out, "accept-ai-drafts: tests path %q is not a directory\n", *testsDir)
+			return 2
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
@@ -292,7 +307,7 @@ func readProblemIDs(path string) ([]int64, error) {
 	if err != nil {
 		return nil, err
 	}
-	scanner := bufio.NewScanner(strings.NewReader(string(b)))
+	scanner := bufio.NewScanner(strings.NewReader(strings.TrimPrefix(string(b), "\uFEFF")))
 	seen := make(map[int64]bool)
 	var ids []int64
 	for line := 1; scanner.Scan(); line++ {
@@ -311,6 +326,9 @@ func readProblemIDs(path string) ([]int64, error) {
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("no problem ids in %s", path)
 	}
 	return ids, nil
 }
