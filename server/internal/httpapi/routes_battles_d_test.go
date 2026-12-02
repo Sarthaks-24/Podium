@@ -40,8 +40,9 @@ func TestBattleStageDRouteRoles(t *testing.T) {
 		body         any
 		off, on      [5]int
 	}{
-		{"GET", "/api/battles/me/name", nil, [5]int{401, 404, 404, 404, 404}, [5]int{401, 200, 404, 404, 404}},
-		{"PUT", "/api/battles/me/name", map[string]any{"name": "Fast Fox"}, [5]int{401, 404, 404, 404, 404}, [5]int{401, 200, 404, 404, 404}},
+		{"GET", "/api/battles/me/name", nil, [5]int{401, 404, 404, 404, 404}, [5]int{401, 200, 200, 200, 200}},
+		// Staff reach the route too; the student already holds "Fast Fox", so they get 409.
+		{"PUT", "/api/battles/me/name", map[string]any{"name": "Fast Fox"}, [5]int{401, 404, 404, 404, 404}, [5]int{401, 200, 409, 409, 409}},
 		{"GET", "/api/admin/battles/settings", nil, [5]int{401, 403, 403, 200, 200}, [5]int{401, 403, 403, 200, 200}},
 		{"PUT", "/api/admin/battles/settings", map[string]any{"players_max": 10}, [5]int{401, 403, 403, 403, 200}, [5]int{401, 403, 403, 403, 200}},
 		{"PUT", fmt.Sprintf("/api/admin/battles/blocks/%d", sid), map[string]any{"reason": "test"}, [5]int{401, 403, 403, 200, 200}, [5]int{401, 403, 403, 200, 200}},
@@ -165,10 +166,10 @@ func TestBattleBlockAndResetRoutes(t *testing.T) {
 	if code, _ := r.student.do("GET", "/api/battles/me/name", nil, ""); code != 200 {
 		t.Errorf("name after reset: %d", code)
 	}
-	if code, _ := r.admin.do("POST", fmt.Sprintf("/api/admin/battles/names/%d/reset", oid), nil, s.srv.URL); code != 404 {
-		t.Errorf("reset of staff: %d, want 404", code)
+	if code, _ := r.admin.do("POST", fmt.Sprintf("/api/admin/battles/names/%d/reset", oid), nil, s.srv.URL); code != 200 {
+		t.Errorf("reset of staff: %d, want 200", code)
 	}
-	if s.auditCount("battle_name_reset") != 1 {
+	if s.auditCount("battle_name_reset") != 2 {
 		t.Error("reset must write one audit row")
 	}
 }

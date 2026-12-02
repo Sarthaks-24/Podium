@@ -19,8 +19,8 @@ var (
 	ErrNameTaken = errors.New("That name is taken. Try another.")
 	// ErrNameNotAllowed is another account's real name or a blocked word.
 	ErrNameNotAllowed = errors.New("That name is not allowed. Try another.")
-	// ErrNoStudent is a user id that names no student.
-	ErrNoStudent = errors.New("There is no such student.")
+	// ErrNoStudent is a user id that names no account.
+	ErrNoStudent = errors.New("There is no such account.")
 )
 
 const (
@@ -92,9 +92,9 @@ func (s *Service) ensureName(ctx context.Context, tx *sql.Tx, userID int64) (str
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	var real, role string
-	err = tx.QueryRowContext(ctx, "SELECT name, role FROM users WHERE id = ?", userID).Scan(&real, &role)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && role != string(auth.Student) {
+	var real string
+	err = tx.QueryRowContext(ctx, "SELECT name FROM users WHERE id = ?", userID).Scan(&real)
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNoStudent
 	}
 	if err != nil {
@@ -154,8 +154,8 @@ func (s *Service) SetName(ctx context.Context, userID int64, raw string) (string
 		return "", err
 	}
 	defer tx.Rollback()
-	var role string
-	if err := tx.QueryRowContext(ctx, "SELECT role FROM users WHERE id = ?", userID).Scan(&role); err != nil || role != string(auth.Student) {
+	var exists int
+	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM users WHERE id = ?", userID).Scan(&exists); err != nil {
 		return "", ErrNoStudent
 	}
 	want := squeeze(name)
@@ -206,7 +206,7 @@ func (s *Service) ResetName(ctx context.Context, userID int64) (string, error) {
 	}
 	defer tx.Rollback()
 	var email string
-	if err := tx.QueryRowContext(ctx, "SELECT email FROM users WHERE id = ? AND role = 'student'", userID).Scan(&email); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT email FROM users WHERE id = ?", userID).Scan(&email); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", ErrNoStudent
 		}

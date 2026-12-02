@@ -14,7 +14,7 @@ func TestLeaderboardHiddenOptOutAndMe(t *testing.T) {
 	r := newScoreRig(t)
 	r.exec(t, `INSERT INTO battle_ratings (user_id, rating, battles, streak, best_streak, updated_at)
 		VALUES (1, 1300, 4, 0, 0, 0), (2, 1300, 2, 0, 0, 0), (3, 1100, 1, 0, 0, 0), (4, 1500, 0, 0, 0, 0), (9, 1900, 3, 0, 0, 0)`)
-	r.exec(t, "INSERT INTO battle_names (user_id, name, name_key, updated_at) VALUES (1, 'Asha', 'asha', 0), (2, 'Ben', 'ben', 0), (3, 'Cy', 'cy', 0)")
+	r.exec(t, "INSERT INTO battle_names (user_id, name, name_key, updated_at) VALUES (1, 'Asha', 'asha', 0), (2, 'Ben', 'ben', 0), (3, 'Cy', 'cy', 0), (9, 'Owen', 'owen', 0)")
 	if _, err := r.svc.Leaderboard(ctx, 1); !errors.Is(err, ErrLeaderboardHidden) {
 		t.Fatalf("hidden: %v", err)
 	}
@@ -25,16 +25,16 @@ func TestLeaderboardHiddenOptOutAndMe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Staff (9) and students with no battles (4) are left out; equal ratings share a place.
-	if len(rows) != 3 || rows[0].Name != "Asha" || rows[0].Place != 1 || rows[1].Place != 1 || rows[2].Place != 3 {
+	// Staff (9) play like anyone; players with no battles (4) are left out; equal ratings share a place.
+	if len(rows) != 4 || rows[0].Name != "Owen" || rows[1].Name != "Asha" || rows[1].Place != 2 || rows[2].Place != 2 || rows[3].Place != 4 {
 		t.Fatalf("rows %+v", rows)
 	}
-	if rows[0].Me || !rows[1].Me {
+	if rows[1].Me || !rows[2].Me {
 		t.Errorf("me flags %+v", rows)
 	}
 	r.exec(t, "UPDATE users SET leaderboards_hidden = 1 WHERE id = 1")
 	rows, _ = r.svc.Leaderboard(ctx, 2)
-	if len(rows) != 2 || rows[0].Name != "Ben" {
+	if len(rows) != 3 || rows[1].Name != "Ben" {
 		t.Errorf("after the opt-out: %+v", rows)
 	}
 }
@@ -135,7 +135,7 @@ func TestBattlesListAndPlayers(t *testing.T) {
 		t.Errorf("page 2 %+v", page.Rows)
 	}
 	ps, err := r.svc.Players(ctx)
-	if err != nil || len(ps) != 5 {
+	if err != nil || len(ps) != 6 {
 		t.Fatalf("players %d %v", len(ps), err)
 	}
 	for _, p := range ps {

@@ -118,7 +118,7 @@ func (s *Service) Leaderboard(ctx context.Context, viewer int64) ([]LeaderRow, e
 		return nil, ErrLeaderboardHidden
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT r.user_id, coalesce(n.name, ''), r.rating, r.battles
-		FROM battle_ratings r JOIN users u ON u.id = r.user_id AND u.role = 'student' AND u.leaderboards_hidden = 0
+		FROM battle_ratings r JOIN users u ON u.id = r.user_id AND u.leaderboards_hidden = 0
 		LEFT JOIN battle_names n ON n.user_id = r.user_id
 		WHERE r.battles > 0 ORDER BY r.rating DESC, r.battles DESC, r.user_id LIMIT ?`, leaderboardMax)
 	if err != nil {
@@ -367,7 +367,7 @@ func (s *Service) Players(ctx context.Context) ([]PlayerRow, error) {
 		(SELECT max(b.ended_at) FROM battle_players p JOIN battle_rooms b ON b.id = p.room_id WHERE p.user_id = u.id AND b.state = 'ended'),
 		EXISTS (SELECT 1 FROM battle_blocks k WHERE k.user_id = u.id)
 		FROM users u LEFT JOIN battle_names n ON n.user_id = u.id LEFT JOIN battle_ratings r ON r.user_id = u.id
-		WHERE u.role = 'student' ORDER BY u.name COLLATE NOCASE, u.id`, StartRating)
+		ORDER BY u.name COLLATE NOCASE, u.id`, StartRating)
 	if err != nil {
 		return nil, err
 	}

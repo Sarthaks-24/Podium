@@ -28,8 +28,8 @@ func (s *site) battlePool(r battleRoles) []int64 {
 var roomBody = map[string]any{"topics": []string{"arrays"}, "difficulty": "easy", "problems": 2, "minutes": 30}
 
 // Who may call each room route, with battles off and on. Every student
-// route is 404 while off, for every role. With it on, staff are not students:
-// they get 404 too (no such student, or no such room). Only a student creates.
+// route is 404 while off, for every role. With it on, staff play like students:
+// a room that is not there is still 404. Every signed-in role creates.
 // The admin end route does not depend on the switch.
 func TestBattleRoomRouteRoles(t *testing.T) {
 	s := newSite(t)
@@ -62,7 +62,7 @@ func TestBattleRoomRouteRoles(t *testing.T) {
 				case !on:
 					want = 404
 				}
-				if rt.method == "POST" && rt.path == "/api/battles/rooms" && on && i == 1 {
+				if rt.method == "POST" && rt.path == "/api/battles/rooms" && on && i >= 1 {
 					want = 201
 				}
 				if code != want {
