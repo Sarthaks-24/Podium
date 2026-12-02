@@ -2,6 +2,7 @@ package problems
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -73,7 +74,11 @@ func TestAcceptanceLapsesOnContentChange(t *testing.T) {
 	s := newBank(t)
 	p := acceptanceProblem(t, s)
 	ctx := context.Background()
-	if ids, refusals, err := s.Accept(ctx, []int64{p.ID}, acceptReason(), 0); err != nil || len(ids) != 1 || len(refusals) != 0 {
+	if _, err := s.DB.Exec(`INSERT INTO users (id, email, role, created_at) VALUES
+		(1, 'admin@college.edu', 'admin', 1), (2, 'owner@college.edu', 'owner', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if ids, refusals, err := s.Accept(ctx, []int64{p.ID}, acceptReason(), 1); err != nil || len(ids) != 1 || len(refusals) != 0 {
 		t.Fatalf("accept: %v %v %v", ids, refusals, err)
 	}
 	before, err := s.Get(context.Background(), p.ID)
@@ -95,7 +100,7 @@ func TestAcceptanceLapsesOnContentChange(t *testing.T) {
 	if _, err := s.DB.Exec(`UPDATE problems SET validated_hash=content_hash WHERE id=?`, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, refusals, err := s.Accept(ctx, []int64{p.ID}, acceptReason(), 0); err != nil || len(refusals) != 0 {
+	if _, refusals, err := s.Accept(ctx, []int64{p.ID}, acceptReason(), 2); err != nil || len(refusals) != 0 {
 		t.Fatalf("reaccept changed hash: %v %v", refusals, err)
 	}
 	if ok, err := Accepted(context.Background(), s.DB, p.ID, updated.ContentHash); err != nil || !ok {
@@ -107,6 +112,26 @@ func TestAcceptanceLapsesOnContentChange(t *testing.T) {
 	var withdrawn int
 	if err := s.DB.QueryRow(`SELECT count(*) FROM problem_acceptances WHERE problem_id=? AND withdrawn_at IS NOT NULL AND withdraw_reason='content changed'`, p.ID).Scan(&withdrawn); err != nil || withdrawn != 1 {
 		t.Fatalf("auto-withdraw count %d: %v", withdrawn, err)
+	}
+	var oldHash string
+	var withdrawnBy sql.NullInt64
+	if err := s.DB.QueryRow(`SELECT content_hash, withdrawn_by FROM problem_acceptances WHERE problem_id=? AND withdrawn_at IS NOT NULL AND withdraw_reason='content changed'`, p.ID).Scan(&oldHash, &withdrawnBy); err != nil {
+		t.Fatal(err)
+	}
+	if oldHash != before.ContentHash {
+		t.Errorf("withdrawn hash %q, want old hash %q", oldHash, before.ContentHash)
+	}
+	if !withdrawnBy.Valid || withdrawnBy.Int64 != 2 {
+		t.Errorf("withdrawn_by %+v, want accepting user 2", withdrawnBy)
+	}
+	var audits int
+	if err := s.DB.QueryRow(`SELECT count(*) FROM site_audit WHERE action='problem_acceptance_withdrawn'
+		AND json_extract(details, '$.problem_id')=? AND json_extract(details, '$.content_hash')=?
+		AND json_extract(details, '$.reason')='content changed'`, p.ID, before.ContentHash).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 1 {
+		t.Errorf("content-change withdrawal audit count %d, want 1", audits)
 	}
 }
 

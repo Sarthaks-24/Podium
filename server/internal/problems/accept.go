@@ -119,21 +119,24 @@ func (s *Service) Accept(ctx context.Context, ids []int64, reason string, by int
 			refused = append(refused, Refusal{id, "already_accepted"})
 			continue
 		}
+		var byUser any
+		if by > 0 {
+			byUser = by
+		}
+		at := s.now().UnixMilli()
 		var oldHash string
 		err = tx.QueryRowContext(ctx, `SELECT content_hash FROM problem_acceptances WHERE problem_id = ? AND withdrawn_at IS NULL`, id).Scan(&oldHash)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, err
 		}
 		if err == nil && oldHash != hash {
-			if _, err := tx.ExecContext(ctx, `UPDATE problem_acceptances SET withdrawn_at = ?, withdraw_reason = 'content changed' WHERE problem_id = ? AND withdrawn_at IS NULL`, s.now().UnixMilli(), id); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE problem_acceptances SET withdrawn_at = ?, withdrawn_by = ?, withdraw_reason = 'content changed' WHERE problem_id = ? AND withdrawn_at IS NULL`, at, byUser, id); err != nil {
+				return nil, nil, err
+			}
+			if err := auth.RecordSite(ctx, tx, time.UnixMilli(at), auth.AuditProblemAcceptanceWithdrawn, "", map[string]any{"problem_id": id, "slug": slug, "content_hash": oldHash, "reason": "content changed"}); err != nil {
 				return nil, nil, err
 			}
 		}
-		var byUser any
-		if by > 0 {
-			byUser = by
-		}
-		at := s.now().UnixMilli()
 		if _, err := tx.ExecContext(ctx, `INSERT INTO problem_acceptances (problem_id, content_hash, reason, by_user, at) VALUES (?, ?, ?, ?, ?)`, id, hash, reason, byUser, at); err != nil {
 			return nil, nil, err
 		}
