@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+
+	"github.com/Sarthaks-24/podium/internal/auth"
 )
 
 var acceptanceFixtureID int
@@ -94,8 +96,8 @@ func TestAcceptanceLapsesOnContentChange(t *testing.T) {
 	if ok, err := Accepted(context.Background(), s.DB, p.ID, updated.ContentHash); err != nil || ok {
 		t.Fatalf("new hash accepted: %v %v", ok, err)
 	}
-	if ok, err := Accepted(context.Background(), s.DB, p.ID, before.ContentHash); err != nil || !ok {
-		t.Fatalf("old hash acceptance lost: %v %v", ok, err)
+	if ok, err := Accepted(context.Background(), s.DB, p.ID, before.ContentHash); err != nil || ok {
+		t.Fatalf("old hash acceptance still live after content change: %v %v", ok, err)
 	}
 	if _, err := s.DB.Exec(`UPDATE problems SET validated_hash=content_hash WHERE id=?`, p.ID); err != nil {
 		t.Fatal(err)
@@ -121,13 +123,86 @@ func TestAcceptanceLapsesOnContentChange(t *testing.T) {
 	if oldHash != before.ContentHash {
 		t.Errorf("withdrawn hash %q, want old hash %q", oldHash, before.ContentHash)
 	}
-	if !withdrawnBy.Valid || withdrawnBy.Int64 != 2 {
-		t.Errorf("withdrawn_by %+v, want accepting user 2", withdrawnBy)
+	if withdrawnBy.Valid {
+		t.Errorf("withdrawn_by %+v, want NULL when the editing user is unknown", withdrawnBy)
 	}
 	var audits int
 	if err := s.DB.QueryRow(`SELECT count(*) FROM site_audit WHERE action='problem_acceptance_withdrawn'
 		AND json_extract(details, '$.problem_id')=? AND json_extract(details, '$.content_hash')=?
 		AND json_extract(details, '$.reason')='content changed'`, p.ID, before.ContentHash).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 1 {
+		t.Errorf("content-change withdrawal audit count %d, want 1", audits)
+	}
+}
+
+func TestEditBackDoesNotReviveAcceptance(t *testing.T) {
+	s := newBank(t)
+	p := acceptanceProblem(t, s)
+	ctx := context.Background()
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO users (id, email, role, created_at) VALUES (1, 'editor@college.edu', 'admin', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	editCtx := auth.WithActor(ctx, auth.Actor{ID: 1, Email: "editor@college.edu", Role: "admin"})
+	acceptedHash := p.ContentHash
+	if ids, refusals, err := s.Accept(ctx, []int64{p.ID}, acceptReason(), 0); err != nil || len(ids) != 1 || len(refusals) != 0 {
+		t.Fatalf("accept ids %v, refusals %v, err %v", ids, refusals, err)
+	}
+
+	changed := editOf(p)
+	if len(changed.Subtasks) < 2 {
+		t.Fatalf("expected at least two subtasks, got %d", len(changed.Subtasks))
+	}
+	changed.Subtasks[0].Tests = "3"
+	changed.Subtasks[1].Tests = "4-6"
+	updated, err := s.Update(editCtx, p.ID, changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.ContentHash == acceptedHash {
+		t.Fatal("changing the test assignment did not change the content hash")
+	}
+	var live int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM problem_acceptances WHERE problem_id=? AND withdrawn_at IS NULL`, p.ID).Scan(&live); err != nil {
+		t.Fatal(err)
+	}
+	if live != 0 {
+		t.Errorf("live acceptances after content change %d, want 0", live)
+	}
+
+	restoredEdit := editOf(updated)
+	restoredEdit.Subtasks[0].Tests = p.Subtasks[0].Tests
+	restoredEdit.Subtasks[1].Tests = p.Subtasks[1].Tests
+	restored, err := s.Update(editCtx, p.ID, restoredEdit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.ContentHash != acceptedHash {
+		t.Fatalf("restored hash %q, want accepted hash %q", restored.ContentHash, acceptedHash)
+	}
+	accepted, err := Accepted(ctx, s.DB, p.ID, acceptedHash)
+	if err != nil || accepted {
+		t.Errorf("accepted after restoring old content = %v, err %v", accepted, err)
+	}
+	if err := s.Withdraw(ctx, p.ID, "No longer approved", 0); !errors.Is(err, ErrNotAccepted) {
+		t.Errorf("withdraw after content change: got %v, want ErrNotAccepted", err)
+	}
+
+	var oldHash string
+	var withdrawnBy sql.NullInt64
+	var withdrawReason string
+	if err := s.DB.QueryRowContext(ctx, `SELECT content_hash, withdrawn_by, withdraw_reason FROM problem_acceptances
+		WHERE problem_id=? AND withdrawn_at IS NOT NULL`, p.ID).Scan(&oldHash, &withdrawnBy, &withdrawReason); err != nil {
+		t.Fatal(err)
+	}
+	if oldHash != acceptedHash || !withdrawnBy.Valid || withdrawnBy.Int64 != 1 || withdrawReason != "content changed" {
+		t.Errorf("withdrawn acceptance hash=%q by=%+v reason=%q", oldHash, withdrawnBy, withdrawReason)
+	}
+	var audits int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM site_audit WHERE action='problem_acceptance_withdrawn'
+		AND json_extract(details, '$.problem_id')=? AND json_extract(details, '$.content_hash')=?
+		AND json_extract(details, '$.reason')='content changed'`, p.ID, acceptedHash).Scan(&audits); err != nil {
 		t.Fatal(err)
 	}
 	if audits != 1 {

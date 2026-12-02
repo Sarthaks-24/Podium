@@ -592,6 +592,7 @@ func refuseChecking(ctx context.Context, tx *sql.Tx, problemID int64, label stri
 // refuseAIDraft is a FieldErrors refusal when the problem's tags carry the AI
 // draft tag, and an error when they cannot be read, so the guard never fails
 // open. Both SetProblems and the pin update use it.
+// Untagged AI-origin drafts without a person's solution are handled by unconfirmedAI, which requires a reason, so this guard checks only the tag.
 func refuseAIDraft(tags string, problemID int64, label string) error {
 	isTaggedDraft, err := problems.IsAIDraft(tags, "", true)
 	if err != nil {
