@@ -126,20 +126,21 @@ type testJSON struct {
 
 type problemJSON struct {
 	problemSummaryJSON
-	StatementMD   string        `json:"statement_md"`
-	TimeLimitMS   int           `json:"time_limit_ms"`
-	MemoryLimitMB int           `json:"memory_limit_mb"`
-	Checker       string        `json:"checker"`
-	Epsilon       float64       `json:"epsilon"`
-	CheckerSource string        `json:"checker_source"`
-	Reference     sourceJSON    `json:"reference"`
-	Brute         *sourceJSON   `json:"brute"`
-	Validator     *sourceJSON   `json:"validator"`
-	Generator     *sourceJSON   `json:"generator"`
-	Plan          []planJSON    `json:"plan"`
-	Samples       []int         `json:"samples"`
-	Subtasks      []subtaskJSON `json:"subtasks"`
-	Tests         []testJSON    `json:"tests"`
+	Acceptance    *problemAcceptanceJSON `json:"acceptance,omitempty"`
+	StatementMD   string                 `json:"statement_md"`
+	TimeLimitMS   int                    `json:"time_limit_ms"`
+	MemoryLimitMB int                    `json:"memory_limit_mb"`
+	Checker       string                 `json:"checker"`
+	Epsilon       float64                `json:"epsilon"`
+	CheckerSource string                 `json:"checker_source"`
+	Reference     sourceJSON             `json:"reference"`
+	Brute         *sourceJSON            `json:"brute"`
+	Validator     *sourceJSON            `json:"validator"`
+	Generator     *sourceJSON            `json:"generator"`
+	Plan          []planJSON             `json:"plan"`
+	Samples       []int                  `json:"samples"`
+	Subtasks      []subtaskJSON          `json:"subtasks"`
+	Tests         []testJSON             `json:"tests"`
 	// Starters is the starter code by language; {} when the problem has none.
 	Starters map[string]string `json:"starters"`
 	// Mode is "whole" or "function"; LockedTop and LockedBottom are a
@@ -162,6 +163,13 @@ type problemJSON struct {
 	// these until it is restored.
 	OpenContests       []LiveContest `json:"open_contests"`
 	HiddenOpenContests int           `json:"hidden_open_contests"`
+}
+
+type problemAcceptanceJSON struct {
+	ByEmail string `json:"by_email"`
+	At      int64  `json:"at"`
+	Reason  string `json:"reason"`
+	Live    bool   `json:"live"`
 }
 
 type problemEditJSON struct {
@@ -291,11 +299,19 @@ func (d *Handlers) problemJSON(ctx context.Context, p *Problem) (problemJSON, er
 		Mode: modeOrWhole(p.Mode), LockedTop: startersOrEmpty(p.LockedTop), LockedBottom: startersOrEmpty(p.LockedBottom),
 		ContentHash: p.ContentHash, Problems: httpx.NonNil(p.Problems()), Warnings: httpx.NonNil(p.Warnings()),
 	}
-	accepted, err := Accepted(ctx, d.Problems.DB, p.ID, p.ContentHash)
+	acceptance, err := d.Problems.Acceptance(ctx, p.ID)
 	if err != nil {
 		return problemJSON{}, err
 	}
-	out.Accepted = accepted
+	out.Accepted = acceptance.Live
+	if acceptance.At != 0 {
+		out.Acceptance = &problemAcceptanceJSON{
+			ByEmail: acceptance.ByEmail,
+			At:      acceptance.At,
+			Reason:  acceptance.Reason,
+			Live:    acceptance.Live,
+		}
+	}
 	if out.Samples == nil {
 		out.Samples = []int{}
 	}

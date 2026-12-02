@@ -155,7 +155,7 @@
   let leaveTo = $state<string | null>(null);
 
   let picked = $state<AdminContestProblem[]>([]);
-  let bank = $state<ProblemSummary[]>([]);
+  let bank = $state<(ProblemSummary & { accepted?: boolean })[]>([]);
   let bankError = $state(false);
   let bankLoaded = $state(false);
   let addId = $state('');
@@ -256,6 +256,11 @@
   /** Problems the picker can add; an AI draft is listed apart, because the server refuses it until it is saved in the editor. */
   const available = $derived(candidates.filter((p) => !isAIDraft(p.tags)));
   const aiDrafts = $derived(candidates.filter((p) => isAIDraft(p.tags)));
+
+  function acceptedAIDraft(problemId: number): boolean {
+    const problem = bank.find((candidate) => candidate.id === problemId);
+    return problem !== undefined && !!problem.accepted && isAIDraft(problem.tags);
+  }
 
   /** The checklist, from the settings as typed and the problems as saved. */
   const checks = $derived.by(() => {
@@ -1046,7 +1051,7 @@
                     }}
                   />
                   <span class="pick-title">
-                    {p.title}{#if p.deleted} <Badge text="Deleted problem" />{/if}
+                    {p.title}{#if p.deleted} <Badge text="Deleted problem" />{/if}{#if acceptedAIDraft(p.problem_id)} <Badge text="AI draft, accepted without review" />{/if}
                     <span class="pick-meta">
                       {#if p.max_score !== undefined}<MonoDigits text={countOf(p.max_score, 'point')} />{/if}{#if p.deleted}
                         <span class="muted">It stays here because students used it. It cannot be changed.</span>
