@@ -91,20 +91,26 @@ type PoolCounts struct {
 // EligibleProblems loads every eligible problem. The bank is small, so it
 // reads the allowed problems and asks the contest seam about each.
 func (s *Service) EligibleProblems(ctx context.Context) ([]PoolProblem, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, difficulty, battle_topics, coalesce(validated_hash = content_hash, 0), archived, deleted
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, difficulty, battle_topics, coalesce(validated_hash = content_hash, 0), archived, deleted,
+		tags, origin, solution_by_person, content_hash
 		FROM problems WHERE battle_allowed = 1 ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	type row struct {
-		c    Candidate
-		diff string
+		c                Candidate
+		diff             string
+		tags             string
+		origin           string
+		contentHash      string
+		solutionByPerson bool
 	}
 	var all []row
 	for rows.Next() {
 		var r row
 		var topics string
-		if err := rows.Scan(&r.c.ID, &r.diff, &topics, &r.c.Validated, &r.c.Archived, &r.c.Deleted); err != nil {
+		if err := rows.Scan(&r.c.ID, &r.diff, &topics, &r.c.Validated, &r.c.Archived, &r.c.Deleted,
+			&r.tags, &r.origin, &r.solutionByPerson, &r.contentHash); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -113,6 +119,12 @@ func (s *Service) EligibleProblems(ctx context.Context) ([]PoolProblem, error) {
 			return nil, fmt.Errorf("problem %d battle_topics: %w", r.c.ID, err)
 		}
 		r.c.Allowed = true
+		draft, err := problems.IsAIDraft(r.tags, r.origin, r.solutionByPerson)
+		if err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("problem %d AI draft: %w", r.c.ID, err)
+		}
+		r.c.AIDraft = draft
 		all = append(all, r)
 	}
 	rows.Close()
@@ -121,6 +133,13 @@ func (s *Service) EligibleProblems(ctx context.Context) ([]PoolProblem, error) {
 	}
 	out := []PoolProblem{}
 	for _, r := range all {
+		if r.c.AIDraft {
+			accepted, err := problems.Accepted(ctx, s.DB, r.c.ID, r.contentHash)
+			if err != nil {
+				return nil, err
+			}
+			r.c.Accepted = accepted
+		}
 		ok, err := Eligible(ctx, r.c, s.Pins)
 		if err != nil {
 			return nil, err

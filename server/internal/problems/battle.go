@@ -8,6 +8,9 @@ import (
 	"slices"
 )
 
+// ErrAIDraftNotAccepted refuses adding an unaccepted AI draft to battles.
+var ErrAIDraftNotAccepted = errors.New("AI draft has not been accepted")
+
 // SetBattle sets the problem's "Allowed in battles" flag and topic ids. It
 // writes those two columns only: the content hash, the revisions, the
 // validation and updated_at stay as they are, because neither value changes
@@ -29,7 +32,10 @@ func (s *Service) SetBattle(ctx context.Context, id int64, allowed bool, topics 
 	}
 	defer tx.Rollback()
 	var deleted bool
-	if err := tx.QueryRowContext(ctx, "SELECT deleted FROM problems WHERE id = ?", id).Scan(&deleted); err != nil {
+	var tags, origin, contentHash string
+	var solutionByPerson bool
+	if err := tx.QueryRowContext(ctx, `SELECT deleted, tags, origin, solution_by_person, content_hash FROM problems WHERE id = ?`, id).
+		Scan(&deleted, &tags, &origin, &solutionByPerson, &contentHash); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -37,6 +43,21 @@ func (s *Service) SetBattle(ctx context.Context, id int64, allowed bool, topics 
 	}
 	if deleted {
 		return ErrDeleted
+	}
+	if allowed {
+		aiDraft, err := IsAIDraft(tags, origin, solutionByPerson)
+		if err != nil {
+			return err
+		}
+		if aiDraft {
+			accepted, err := Accepted(ctx, tx, id, contentHash)
+			if err != nil {
+				return err
+			}
+			if !accepted {
+				return ErrAIDraftNotAccepted
+			}
+		}
 	}
 	flag := 0
 	if allowed {

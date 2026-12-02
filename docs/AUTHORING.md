@@ -542,7 +542,7 @@ The model's code is never run on the server: it goes to the judge, in isolate, l
 
 An admin or the owner can accept an AI draft without review from the problem bank selection bar. The problem must be validated and still tagged "ai draft". Give a reason of at least 10 characters. Acceptance never removes the tag and never counts as a person's review or solution.
 
-The editor shows who accepted it, when and why. An admin or the owner can use "Withdraw acceptance" with a reason of at least 10 characters. A contest can then take the accepted problem without asking for a reason when it is added. Stage C adds accepted drafts to battles.
+The editor shows who accepted it, when and why. An admin or the owner can use "Withdraw acceptance" with a reason of at least 10 characters. A contest can then take the accepted problem without asking for a reason when it is added. An accepted AI draft can also be allowed in battles while its acceptance matches the current content.
 
 Acceptance ends when staff withdraw it with a reason, or immediately when the problem's content changes. The automatic withdrawal reason is "content changed". Editing the content back does not revive the acceptance. Accept it again with a new reason (V225-46).
 

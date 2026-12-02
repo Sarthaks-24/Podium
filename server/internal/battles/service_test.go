@@ -113,6 +113,22 @@ func TestPoolCountsEligibleProblemsByTopicAndDifficulty(t *testing.T) {
 	}
 }
 
+func TestPoolCountsSkipUnaccepted(t *testing.T) {
+	r := newRig(t)
+	r.problem(t, 1, "easy", true, `["arrays"]`, true, false, false)
+	r.problem(t, 2, "medium", true, `["arrays"]`, true, false, false)
+	if _, err := r.svc.DB.Exec(`UPDATE problems SET tags = '["ai draft"]', origin = 'manual', solution_by_person = 1 WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := r.svc.EligibleProblems(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pool) != 1 || pool[0].ID != 1 {
+		t.Fatalf("pool = %+v, want only problem 1", pool)
+	}
+}
+
 func TestPoolDropsProblemsPinnedInAnOpenContest(t *testing.T) {
 	r := newRig(t)
 	r.problem(t, 1, "easy", true, `["arrays"]`, true, false, false)

@@ -53,6 +53,31 @@ func TestEligible(t *testing.T) {
 	}
 }
 
+func TestEligibleRefusesUnacceptedAIDraft(t *testing.T) {
+	got, err := Eligible(context.Background(), Candidate{ID: 1, Allowed: true, Topics: []string{"arrays"}, Validated: true, AIDraft: true}, &fakePins{})
+	if err != nil || got {
+		t.Fatalf("Eligible = %v, %v, want false without an error", got, err)
+	}
+}
+
+func TestEligibleAllowsAcceptedAIDraft(t *testing.T) {
+	got, err := Eligible(context.Background(), Candidate{ID: 1, Allowed: true, Topics: []string{"arrays"}, Validated: true, AIDraft: true, Accepted: true}, &fakePins{})
+	if err != nil || !got {
+		t.Fatalf("Eligible = %v, %v, want true", got, err)
+	}
+}
+
+func TestEligibleDropsAfterAcceptanceLapses(t *testing.T) {
+	c := Candidate{ID: 1, Allowed: true, Topics: []string{"arrays"}, Validated: true, AIDraft: true, Accepted: true}
+	if got, err := Eligible(context.Background(), c, &fakePins{}); err != nil || !got {
+		t.Fatalf("live acceptance: Eligible = %v, %v, want true", got, err)
+	}
+	c.Accepted = false
+	if got, err := Eligible(context.Background(), c, &fakePins{}); err != nil || got {
+		t.Fatalf("lapsed acceptance: Eligible = %v, %v, want false", got, err)
+	}
+}
+
 func TestEligibleAsksTheContestSeamOnlyWhenTheRestPasses(t *testing.T) {
 	pins := &fakePins{}
 	Eligible(context.Background(), Candidate{ID: 1}, pins)

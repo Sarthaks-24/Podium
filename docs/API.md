@@ -497,7 +497,7 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 
 | Route | Who | Request | Success |
 |---|---|---|---|
-| `PUT /api/admin/problems/{id}/battle` | organiser | `{"allowed":true,"topics":["arrays","math"]}` | 200 `{"id":3,"battle_allowed":true,"battle_topics":["arrays","math"]}`. Repeated topics are kept once. It writes those two columns only: `content_hash`, revisions, validation and `updated_at` do not change. Turning it off may keep the topics |
+| `PUT /api/admin/problems/{id}/battle` | organiser | `{"allowed":true,"topics":["arrays","math"]}` | 200 `{"id":3,"battle_allowed":true,"battle_topics":["arrays","math"]}`. Repeated topics are kept once. It writes those two columns only: `content_hash`, revisions, validation and `updated_at` do not change. Turning it off may keep the topics. Returns 422 `ai_draft` with `This problem is an AI draft that nobody has reviewed or accepted. Review it, or accept it without review, before allowing it in battles.` when the problem is an unaccepted AI draft |
 | `GET /api/admin/problems/battle-pool` | organiser | | 200 `Pool` |
 | `GET /api/battles/topics` | signed in | | 200 `{"topics":[{"id":"arrays","name":"Arrays"}]}`, in display order |
 | `GET /api/battles/pool` | signed in | | 200 `Pool` |
