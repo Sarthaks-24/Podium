@@ -1026,6 +1026,16 @@ sudo ./install.sh upgrade-finish \
 
 Rollback restores the step 3 pre-upgrade backup. It removes the acceptances and every other write made since that backup. Rolling back only the binaries does not work.
 
+### Reviewing AI drafts for the battle pool
+
+Run the v2.2.5 ship script without acceptance options first. It rehearses the migration on a copy of the newest backup and writes the eligible draft list to `cache/v2.2.5/battle-ai-drafts.txt`. Review that output, then put one problem id per line in `cache/v2.2.5/accept-ids.txt`. Do not add ids that are not in the reviewed list.
+
+Set `PODIUM_OWNER_EMAIL` in the shell that runs the ship script. Rerun it with `-AcceptIds cache/v2.2.5/accept-ids.txt -AcceptReason "<review reason>"`. The script copies the ids file to the server and passes the owner email as `--accept-by`. Without both options, the upgrade follows the normal path and writes no acceptances.
+
+During the acceptance window, `podium-backup.timer`, Litestream and `podium-server` are stopped. The nightly backup and Litestream replication are paused while the database is migrated and updated. A `podium-check` alert that Litestream is inactive during this window is expected. After the server starts, Litestream begins a new B2 history; run `sudo /usr/local/lib/podium/podium-check restore-proof` to check the new snapshot.
+
+Use the failure table above if step 6 stops. It names the stopped units and prints the matching `upgrade-finish` command with the requested ids, reason and owner. A rollback restores the pre-upgrade backup and loses everything since it, including accepted drafts.
+
 ## Upgrading to v2.2.0
 
 v2.2.0 adds battles and contest points. It adds migrations `0018_v220_battles` and `0019_v220_points` and keeps judge protocol 4 and the job kinds a v2.1.1 judge claims, so a judge that keeps running for a moment during the upgrade still works. Upgrade with `sudo ./install.sh upgrade` as in "Upgrade", then check that `/healthz` shows version v2.2.0 and schema `0019_v220_points` and that `podium-judge selftest` passes as for v2.1.1.
