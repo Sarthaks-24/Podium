@@ -205,7 +205,9 @@ const over = (play: PlayRoom, finalised: boolean, reason = '') => {
 };
 const editorReady = (p: Page) => expect(p.locator('.cm-content')).toHaveAttribute('data-language', /.+/);
 
-const TABBED = new Set(['contest-during', 'contest-console']);
+const TABBED = new Set(['contest-during', 'contest-console', 'contest-unlimited-submissions']);
+const tabbedScreen = (screen: AuditScreen): AuditScreen =>
+  TABBED.has(screen.name) ? { ...screen, ready: undefined } : screen;
 
 export const AUDIT_SCREENS: AuditScreen[] = [
   // Battles setup (stage J2).
@@ -364,16 +366,16 @@ export const AUDIT_SCREENS: AuditScreen[] = [
       await expect(p.getByLabel('Submissions per problem')).toHaveValue('No limit');
     },
   },
-  {
+  tabbedScreen({
     name: 'contest-unlimited-submissions',
     path: '/contests/week-6/problems/A',
     mock: contestsAs({ phase: 'during', unlimitedSubmissions: true, submissionCount: 3 }),
     ready: contestWorkspaceLoaded,
     steps: async (p) => {
-      await p.getByRole('button', { name: 'Help' }).click();
+      await p.getByRole('contentinfo').getByRole('button', { name: 'Help' }).click();
       await expect(p.getByText('You can submit as often as you like, one submission every 30 s across all problems.')).toBeVisible();
     },
-  },
+  }),
   {
     name: 'contest-new-graded-error',
     path: '/admin/contests',
@@ -509,7 +511,7 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     ready: (p) => expect(p.getByText('Sign in with the Google account of the email the organisers added.')).toBeVisible(),
   },
   // Their own ready checks wait for desktop-only content (the editor, the feed and the statement sit behind tabs under 1024 px), so they use the default.
-  ...contests.SCREENS.map((s) => ({ name: s.name, path: s.path, mock: contestsAs(s.options), ready: TABBED.has(s.name) ? undefined : s.ready })),
+  ...contests.SCREENS.map((s) => tabbedScreen({ name: s.name, path: s.path, mock: contestsAs(s.options), ready: s.ready })),
   ...problems.SCREENS.filter((s) => s.name === 'problem-editor').map((s) => ({ name: s.name, path: s.path, mock: bank })),
   {
     name: 'workspace-try',
