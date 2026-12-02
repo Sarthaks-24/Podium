@@ -969,6 +969,8 @@ func (s *Service) RemoveTag(ctx context.Context, ids []int64, tag string, by int
 	if isAIDraftTag(tag) {
 		return nil, ErrAIDraftTag
 	}
+	// Saved tags are lowercased and trimmed by Validate, so match the same spelling.
+	tag = strings.ToLower(strings.TrimSpace(tag))
 	for _, id := range ids {
 		if id <= 0 {
 			return nil, FieldErrors{"ids": "Problem ids must be positive."}

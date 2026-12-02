@@ -98,3 +98,23 @@ func TestRemoveTagKeepsValidationAndAcceptance(t *testing.T) {
 		t.Errorf("tags = %q, %v", tags, err)
 	}
 }
+
+func TestRemoveTagMatchesStoredSpelling(t *testing.T) {
+	s := newBank(t)
+	ctx := context.Background()
+	p, err := s.Create(ctx, "Spelling", "tag-spelling", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE problems SET tags = '["graphs","trees"]' WHERE id = ?`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := s.RemoveTag(ctx, []int64{p.ID}, " Graphs ", 0)
+	if err != nil || len(changed) != 1 || changed[0] != p.ID {
+		t.Fatalf("RemoveTag with another spelling = %v, %v; want the problem changed", changed, err)
+	}
+	var tags string
+	if err := s.DB.QueryRow(`SELECT tags FROM problems WHERE id = ?`, p.ID).Scan(&tags); err != nil || tags != `["trees"]` {
+		t.Errorf("tags = %q, %v; want [\"trees\"]", tags, err)
+	}
+}
