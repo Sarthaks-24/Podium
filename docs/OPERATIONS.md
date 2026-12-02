@@ -852,7 +852,7 @@ It opens the database read-only and prints: SQLite's `integrity_check` and `fore
 
 ## Rehearsing a migration on a copy
 
-`podium-server migrate -db COPY` applies the migrations of this binary to a copy of the database and runs `check` on it (exit codes as for `check`). It refuses the live database (the `PODIUM_DB_PATH` one or `/var/lib/podium/db/podium.db`) and any database with a `-wal` file beside it, which another process may have open. Use it before every schema-changing deploy (D68), with the new release's binary on a copy of the newest nightly backup. The check after the migration reads the test files from `-tests`, which defaults to `PODIUM_TESTS_DIR`, else `/var/lib/podium/tests` when that folder exists (so `sudo -u podium` works on the VM without the server's environment), else `data/tests`. `check` uses the same default.
+`podium-server migrate -db COPY -tests BACKUP/tests` applies the migrations of this binary to a copy of the database and runs `check` on it (exit codes as for `check`). It refuses the live database (the `PODIUM_DB_PATH` one or `/var/lib/podium/db/podium.db`) and any database with a `-wal` file beside it, which another process may have open. Use it before every schema-changing deploy (D68), with the new release's binary on a copy of the newest nightly backup. Always point `-tests` at the backup's own `tests/` folder: the live server removes unused test files every 12 hours, while the backup keeps its copy. Otherwise the rehearsal can report files missing from the live folder even though they exist in the backup. Without `-tests`, the command uses `PODIUM_TESTS_DIR`, else `/var/lib/podium/tests` when that folder exists (so `sudo -u podium` works on the VM without the server's environment), else `data/tests`. `check` uses the same default.
 
 ## Runs with a custom input
 
@@ -915,7 +915,7 @@ Configuration files are never overwritten: add a new variable with `sudoedit` be
 
 `0010_v201.sql` adds `archived_slug` to `problems` and `contests` and, for every problem and contest already archived, moves the slug to `<slug>-archived-<id>` (the slug cut so the whole fits 64 characters) and keeps the original in `archived_slug`. A row whose new slug is already used is left as it is (`archived_slug` stays empty), so the migration cannot stop the server from starting. It rebuilds no table.
 
-- Before the upgrade, rehearse it as for any schema change (above): take the newest nightly backup, `podium-server migrate -db COPY`, then look at the archived rows: `sqlite3 COPY "SELECT id, slug, archived_slug FROM problems WHERE archived = 1"`.
+- Before the upgrade, rehearse it as for any schema change (above): take the newest nightly backup, `podium-server migrate -db COPY -tests BACKUP/tests`, then look at the archived rows: `sqlite3 COPY "SELECT id, slug, archived_slug FROM problems WHERE archived = 1"`.
 - **Rollback.** The previous server refuses a database that records a migration it does not know, so rolling back is the "Newer schema" case below: the backup taken just before the upgrade is restored and what was written since is lost. The migration itself loses nothing: no data is dropped, and the original slugs stay in `archived_slug`.
 
 ### Migration 0011 (v2.0.1): contest contact
@@ -934,7 +934,7 @@ Configuration files are never overwritten: add a new variable with `sudoedit` be
 
 - **Who can delete.** The owner may delete any problem; an admin only a problem that was never used (no contest row, no submission or run). Nobody may delete a problem while a contest holding it has not ended. Organisers and students cannot. Every delete writes one `problem_deleted` row to the site audit (Dashboard, History) with the person, the problem id and its original slug.
 - **There is no restore.** A delete keeps the row, the revisions, the submissions and the contest rows, so ended contests, boards, results and a student's own history still read; it removes the working copy's tests and solutions. Blobs of an unused problem are freed by the blob cleanup; blobs of a revision a contest pins are kept. To keep a copy, download the pack first (the dialog offers it for a used problem).
-- Before the upgrade, rehearse it as for any schema change (above): `podium-server migrate -db COPY` on a copy of the newest nightly backup, then `podium-server check -db COPY`.
+- Before the upgrade, rehearse it as for any schema change (above): `podium-server migrate -db COPY -tests BACKUP/tests` on a copy of the newest nightly backup, then `podium-server check -db COPY -tests BACKUP/tests`.
 - **Rollback.** The previous server refuses a database that records a migration it does not know, so rolling back is the "Newer schema" case below: restore the backup taken just before the upgrade. Anything deleted since is back, and everything else written since is lost.
 
 ### Migration 0014 (v2.0.2): function problems

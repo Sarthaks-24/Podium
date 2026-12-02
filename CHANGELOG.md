@@ -4,6 +4,10 @@ Dated entries per release. Unreleased work is listed at the top.
 
 Releases are numbered from `v2.0.0`. The builds before it were never released; these entries call them v1.0 (first called v1), v1.1 (v2), v1.2 (v3), v1.3 (v4) and v1.4 (v4.01). Decision ids (`V3-n`, `V4-n`) and migration file names keep the old names.
 
+## v2.2.5 (unreleased)
+
+- Fixed: migration rehearsals use the backup's own `tests/` folder, so the live folder's 12-hour cleanup does not cause false missing-file reports.
+
 ## v2.2.0 (unreleased)
 
 v2.2.0 adds battles (students race each other on bank problems, with an Elo rating) and contest points (graded contests earn points that never go down), managed from one admin Ratings tab. It adds migrations `0018_v220_battles` and `0019_v220_points` and keeps judge protocol 4 and the job kinds a v2.1.1 judge claims: see "Upgrading to v2.2.0" in `docs/OPERATIONS.md`. The previous release refuses a database that records 0018 or 0019, so a rollback restores the backup taken before the upgrade and loses everything written since, contest work included.
