@@ -31,7 +31,9 @@ const (
 	AuditGoogleReset     = "google_reset"
 	AuditModeChanged     = "mode_changed"
 	// AuditProblemDeleted is written by problems.Delete (v2.0.2).
-	AuditProblemDeleted = "problem_deleted"
+	AuditProblemDeleted             = "problem_deleted"
+	AuditProblemAccepted            = "problem_accepted"
+	AuditProblemAcceptanceWithdrawn = "problem_acceptance_withdrawn"
 	// The prompt actions are written by ai.Prompts (v2.0.2). Their details
 	// are the version id, the kind and a hash, never the text.
 	AuditPromptSaved    = "prompt_saved"
