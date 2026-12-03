@@ -14,20 +14,23 @@
   search narrows the list by role (V211-65). For an admin or the owner,
   Submissions on a row opens that person's history, newest first, with the
   code of each (GET /api/admin/people/{id}/submissions; opening code is
-  audited by the server). The rules are the server's
-  (server/internal/auth/rules.go); this only hides what it would refuse.
-  Props: `list`, `counts`, `refused` (from GET /api/admin/people),
-  `viewer` (the person signed in), `origin` (the site's address),
-  `onreload` (fetch the list again after a change) and `onforbidden` (the
-  person lost the Dashboard).
+  audited by the server). When `exportAllowed` is true, "Export data" opens
+  the personal data export dialog (POST /api/admin/people/{id}/export). The
+  rules are the server's (server/internal/auth/rules.go); this only hides
+  what it would refuse. Props: `list`, `counts`, `refused` (from GET
+  /api/admin/people), `viewer` (the person signed in), `origin` (the site's
+  address), `exportAllowed` (whether Export data is offered), `onreload`
+  (fetch the list again after a change) and `onforbidden` (the person lost
+  the Dashboard).
 -->
 <script lang="ts">
   import { tick } from 'svelte';
   import ConfirmDialog from '../ConfirmDialog.svelte';
   import CodeView from '../CodeView.svelte';
+  import Dialog from '../Dialog.svelte';
   import MonoDigits from '../MonoDigits.svelte';
   import { polite } from '../../lib/announce.svelte';
-  import { errorText, getJSON, sendJSON } from '../../lib/api';
+  import { NETWORK_MESSAGE, UNEXPECTED_MESSAGE, errorText, getJSON, sendJSON } from '../../lib/api';
   import { countOf, formatDateTime, roleLabel } from '../../lib/format';
   import { pageOf } from '../../lib/paging';
   import {
@@ -53,11 +56,12 @@
     refused: Refusal[];
     viewer: Viewer;
     origin: string;
+    exportAllowed?: boolean;
     onreload: () => Promise<void>;
     onforbidden: () => void;
   }
 
-  let { list, counts, refused, viewer, origin, onreload, onforbidden }: Props = $props();
+  let { list, counts, refused, viewer, origin, exportAllowed = false, onreload, onforbidden }: Props = $props();
 
   type Pending = { kind: 'remove'; person: ListedPerson } | { kind: 'role'; person: ListedPerson; role: Role } | null;
 
@@ -82,6 +86,106 @@
   let addError = $state('');
   let pending = $state<Pending>(null);
   let busy = $state(false);
+  const EXPORT_SECTIONS = [
+    { id: 'profile', label: 'Profile and sign-in sessions' },
+    { id: 'contests', label: 'Contests, extensions and points' },
+    { id: 'bans', label: 'Bans' },
+    { id: 'drafts', label: 'Saved drafts' },
+    { id: 'questions', label: 'Contest questions' },
+    { id: 'submissions', label: 'Submissions and sample test results' },
+    { id: 'battles', label: 'Battles' },
+    { id: 'integrity', label: 'Integrity events and decisions' },
+  ] as const;
+  let exportPerson = $state<ListedPerson | null>(null);
+  let exportSections = $state<Record<string, boolean>>({});
+  let exportFormat = $state<'json' | 'zip'>('json');
+  let exportReason = $state('');
+  let exportError = $state('');
+  let exportBusy = $state(false);
+
+  function openExport(person: ListedPerson) {
+    exportPerson = person;
+    exportSections = Object.fromEntries(EXPORT_SECTIONS.map((s) => [s.id, true]));
+    exportFormat = 'json';
+    exportReason = '';
+    exportError = '';
+  }
+
+  function closeExport() {
+    if (exportBusy) return;
+    exportPerson = null;
+    exportError = '';
+  }
+
+  function attachmentName(header: string | null, fallback: string): string {
+    const match = header?.match(/filename="([^"]+)"/);
+    return match?.[1] || fallback;
+  }
+
+  async function submitExport(event: SubmitEvent) {
+    event.preventDefault();
+    const person = exportPerson;
+    if (!person || exportBusy) return;
+    const sections = EXPORT_SECTIONS.filter((s) => exportSections[s.id]).map((s) => s.id);
+    if (sections.length === 0) {
+      exportError = 'Choose at least one section to export.';
+      return;
+    }
+    const reason = exportReason.trim();
+    if (reason.length < 10 || reason.length > 500) {
+      exportError = 'Give a reason between 10 and 500 characters.';
+      return;
+    }
+    exportBusy = true;
+    exportError = '';
+    try {
+      let res: Response;
+      try {
+        res = await fetch(`/api/admin/people/${person.id}/export`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ sections, format: exportFormat, reason }),
+        });
+      } catch {
+        exportError = NETWORK_MESSAGE;
+        return;
+      }
+      if (!res.ok) {
+        let code = '';
+        let message = UNEXPECTED_MESSAGE;
+        try {
+          const parsed = (await res.json()) as { error?: { code?: string; message?: string } };
+          if (parsed.error?.code) code = parsed.error.code;
+          if (parsed.error?.message) message = parsed.error.message;
+        } catch {
+          // Leave default unexpected error sentence.
+        }
+        if (res.status === 403 && code === 'forbidden') {
+          exportPerson = null;
+          onforbidden();
+          return;
+        }
+        exportError = message;
+        return;
+      }
+      const blob = await res.blob();
+      const filename = attachmentName(res.headers.get('Content-Disposition'), `podium-data-${person.id}.${exportFormat}`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      exportPerson = null;
+      showToast(`Exported data for ${personLabel(person)}`);
+    } finally {
+      exportBusy = false;
+    }
+  }
   type PersonSubmission = { id:number; contest_id?:number; contest_title?:string; problem_label?:string; problem_id:number; created_at:number; state:string; verdict:string; score:number; max_score:number };
   let selectedPerson = $state<ListedPerson | null>(null);
   let personSubmissions = $state<PersonSubmission[]>([]);
@@ -366,6 +470,11 @@
               {#if viewer.role === 'admin' || viewer.role === 'owner'}
                 <button type="button" class="btn btn-quiet btn-compact" onclick={() => openSubmissions(person)}>Submissions</button>
               {/if}
+              {#if exportAllowed}
+                <button type="button" class="btn btn-quiet btn-compact" aria-label="Export data for {personLabel(person)}" onclick={() => openExport(person)}>
+                  Export data
+                </button>
+              {/if}
               {#if person.locked}
                 <span class="muted locked">Set in server configuration</span>
               {:else if changeable && !person.disabled}
@@ -518,6 +627,53 @@
   oncancel={() => (pending = null)}
 />
 
+<Dialog
+  open={exportPerson !== null}
+  onclose={closeExport}
+  title={exportPerson ? `Export data for ${personLabel(exportPerson)}` : 'Export data'}
+  kind="small"
+  busy={exportBusy}
+>
+  {#if exportPerson}
+    <form class="export-form" novalidate onsubmit={submitExport}>
+      <fieldset class="export-group">
+        <legend>Sections</legend>
+        <div class="export-checks">
+          {#each EXPORT_SECTIONS as sec (sec.id)}
+            <label class="export-choice">
+              <input type="checkbox" bind:checked={exportSections[sec.id]} />
+              <span>{sec.label}</span>
+            </label>
+          {/each}
+        </div>
+      </fieldset>
+      <fieldset class="export-group">
+        <legend>Format</legend>
+        <div class="export-checks">
+          <label class="export-choice">
+            <input type="radio" name="export-format" value="json" bind:group={exportFormat} />
+            <span>JSON</span>
+          </label>
+          <label class="export-choice">
+            <input type="radio" name="export-format" value="zip" bind:group={exportFormat} />
+            <span>Zip of CSV and code files</span>
+          </label>
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="export-reason">Reason</label>
+        <textarea id="export-reason" class="input" rows="3" maxlength="500" bind:value={exportReason} aria-required="true" aria-describedby="export-reason-help"></textarea>
+        <p id="export-reason-help" class="field-help">Recorded in the site audit. Confirm the person's identity before exporting.</p>
+      </div>
+      {#if exportError !== ''}<p class="field-error" role="alert">{exportError}</p>{/if}
+      <div class="export-actions">
+        <button type="submit" class="btn btn-primary" disabled={exportBusy}>Export data</button>
+        <button type="button" class="btn btn-secondary" disabled={exportBusy} onclick={closeExport}>Cancel</button>
+      </div>
+    </form>
+  {/if}
+</Dialog>
+
 <style>
   .counts {
     margin-top: var(--space-3);
@@ -653,9 +809,44 @@
     margin-top: var(--space-3);
   }
 
-  /* Tablets: the sign-in time and the locked note wrap, so the table fits 720 px. */
+  .export-form {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .export-group {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  .export-group legend {
+    font-weight: 500;
+    margin-bottom: var(--space-2);
+  }
+
+  .export-checks {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .export-choice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--fs-0);
+  }
+
+  .export-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  /* Tablets: the sign-in time, actions and the locked note wrap, so the table fits 720 px. */
   @media (768px <= width < 1024px) {
-    .people .last {
+    .people .last,
+    .people .actions {
       white-space: normal;
     }
 
@@ -707,6 +898,7 @@
     .actions {
       grid-area: actions;
       width: auto;
+      white-space: normal;
       align-self: center;
     }
   }

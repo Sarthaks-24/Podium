@@ -67,8 +67,9 @@ export async function mockApi(page: Page, who: Who) {
     auditQueries: [] as string[],
     audit: structuredClone(SITE_AUDIT) as typeof SITE_AUDIT,
     lookups: [] as string[],
-    organisation: { name: '', contact_email: '', phone: '', privacy_contact: '' },
+    organisation: { name: '', contact_email: '', phone: '', privacy_contact: '', export_roles: 'owner' as 'owner' | 'owner_admin' },
     settingsPuts: [] as Record<string, string>[],
+    exports: [] as { id: number; sections: string[]; format: string; reason: string }[],
     // Keep me signed in (v2.1.0): the setting, who holds a kept session, and what the config and /api/me say.
     keep: {
       policy: { students: 'nobody', organisers: 'nobody', admins: 'nobody', owner: 'nobody', days: 30, until_sign_out: false } as Record<string, unknown>,
@@ -228,8 +229,34 @@ export async function mockApi(page: Page, who: Who) {
         if (body.contact_email !== '' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.contact_email)) {
           return json(route, 400, { error: { code: 'bad_request', message: 'Check the highlighted fields.', fields: { contact_email: 'Enter an email address, for example podium@college.edu.' } } });
         }
-        state.organisation = { name: body.name, contact_email: body.contact_email, phone: body.phone, privacy_contact: body.privacy_contact };
+        state.organisation = {
+          name: body.name,
+          contact_email: body.contact_email,
+          phone: body.phone,
+          privacy_contact: body.privacy_contact,
+          export_roles: (body.export_roles === 'owner_admin' ? 'owner_admin' : 'owner') as 'owner' | 'owner_admin',
+        };
         return json(route, 200, state.organisation);
+      }
+      const exportMatch = path.match(/^\/api\/admin\/people\/(\d+)\/export$/);
+      if (exportMatch && method === 'POST') {
+        if (!me) return apiError(route, 401, 'signed_out', 'Sign in to continue.');
+        const allowed = me.role === 'owner' || (me.role === 'admin' && state.organisation.export_roles === 'owner_admin');
+        if (!allowed) return apiError(route, 403, 'export_not_allowed', 'Only the owner can export personal data.');
+        const id = Number(exportMatch[1]);
+        const body = req.postDataJSON() as { sections: string[]; format: string; reason: string };
+        state.exports.push({ id, ...body });
+        const ext = body.format === 'zip' ? 'zip' : 'json';
+        const contentType = ext === 'zip' ? 'application/zip' : 'application/json; charset=utf-8';
+        const payload = ext === 'zip' ? 'PK\x05\x06' + '\x00'.repeat(18) : JSON.stringify({ user_id: id, sections: body.sections });
+        return route.fulfill({
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Content-Disposition': `attachment; filename="podium-data-${id}-2026-12-03.${ext}"`,
+          },
+          body: payload,
+        });
       }
       const accountMatch = path.match(/^\/api\/admin\/accounts\/(end-sessions|disable|enable)$/);
       if (accountMatch && method === 'POST') {

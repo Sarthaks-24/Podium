@@ -828,6 +828,19 @@ The organisation details the sign-in page, the footer and the privacy page show:
 
 What a visitor can read without signing in is listed in `docs/API.md` (`GET /api/auth/config`): the contact address, run mode, these settings and the retention periods. Nothing about contests.
 
+## Exporting personal data
+
+A person can ask whoever runs the site for a copy of the personal data Podium holds about them. By default only an owner can make an export; an owner can also allow admins on the Dashboard's Organisation tab ("Who can export personal data", stored in `settings` as `export_roles` and recorded under `settings_changed`).
+
+Before you export:
+
+1. Check the person's identity first. Do not send personal data to an unverified address or in reply to an unverified message.
+2. Open the Dashboard's People tab, choose **Export data** on that person's row, pick the sections to include and the format (JSON, or a zip of CSV files plus their submitted code), and enter a reason (10 to 500 characters).
+3. Send the downloaded file by a channel the person controls.
+4. Delete your local copy of the file once they have it.
+
+The export reads from a read-only database transaction and leaves out hidden tests, staff reasons (for bans, extensions, rating or points adjustments, and integrity decisions), session tokens, browser hashes, and any other person's details (other battle players appear only as a count). Only one export runs at a time (`409 export_busy`), and each file is capped at 50 MB (`413 export_too_large`; export fewer sections at a time if a large account exceeds the cap). Every completed export writes a `personal_data_exported` row to the site audit with the subject's email, chosen sections, format, reason and byte size; a refused or failed export writes no audit row.
+
 ## Erasing a person
 
 A request to delete someone's data (a student who left, a privacy request to the contact address) is handled on the VM with `podium-server forget-user`. It is a dry run unless `-apply` is given:

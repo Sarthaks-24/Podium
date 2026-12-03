@@ -130,6 +130,7 @@ export const SITE_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'settings_changed', label: 'Organisation changed' },
   { id: 'keep_signed_in_changed', label: 'Staying signed in changed' },
   { id: 'user_forgotten', label: 'Account erased' },
+  { id: 'personal_data_exported', label: 'Personal data exported' },
   { id: 'problem_deleted', label: 'Problem deleted' },
   { id: 'prompt_saved', label: 'AI prompt saved' },
   { id: 'prompt_restored', label: 'AI prompt restored' },
@@ -153,6 +154,7 @@ const ORG_FIELDS: Record<string, string> = {
   contact_email: 'contact email',
   phone: 'phone',
   privacy_contact: 'privacy contact',
+  export_roles: 'who can export personal data',
 };
 
 /** "name", "name and phone", "name, phone and contact email". */
@@ -225,6 +227,10 @@ export function siteAuditSummary(e: Pick<SiteAuditEntry, 'action' | 'subject_ema
     }
     case 'user_forgotten':
       return `Erased account ${typeof d.user_id === 'number' ? d.user_id : ''} at the person's request`.replace('  ', ' ');
+    case 'personal_data_exported': {
+      const fmt = str('format') === 'zip' ? 'zip' : 'JSON';
+      return `Exported personal data for ${who} (${fmt})`;
+    }
   }
   return e.action;
 }
