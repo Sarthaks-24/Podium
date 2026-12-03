@@ -1030,6 +1030,11 @@ Every route here needs the organiser role and manage access to the contest. List
 | `POST /api/admin/contests/{id}/problems/add` | `{"problem_ids":[1,2]}`, at most 26 (more is 400 `too_many_problems`) | 200 `{"added":[{"problem_id":1,"label":"C"}],"refused":[{"problem_id":2,"reason":"not_validated"}]}`, also when everything is refused. Each added problem gets the first unused single letter from A to Z, the next position and its current revision; existing rows are not touched. `reason` is one of `already_added` (a repeated id too), `limit` (26 rows), `not_found` (an archived problem too), `deleted`, `being_checked`, `not_validated`, `ai_draft`, `needs_ai_reason`. One `problems` audit row when anything was added. A contest the person cannot manage is the usual 404; a student gets 403 |
 | `PUT /api/admin/contests/{id}/problems/{label}/revision` | `{"revision_id":14,"confirm_ended":true}`; `confirm_ended` is optional and false when left out | 200 `{contest: AdminContest, announcement_md, statement_changed, rejudge_needed, server_now}`: "Update students now". Once every window is over (the close plus the longest personal extension) and the update would change the pinned points, 409 `ended_scores_change` unless `confirm_ended` is true (below) |
 | `PUT /api/admin/contests/{id}/extensions/{user}` | `{"minutes":15,"reason":"..."}`, 0 to 1440; 0 removes | 200 `AdminContest`; the student gets a `contest` event |
+| `GET /api/admin/contests/{id}/exam` | | 200 `{"exam_mode","limit","on_limit","students":[{"user_id","name","email","exits","allowed","last_exit_at","signs","ended","ended_at","exempt"}]}`; `exits` counts since the last reset, times are Unix ms, 0 when none |
+| `POST /api/admin/contests/{id}/exam/{user}/let-back` | `{"reason","extra_minutes"}`, 0 to 240 | 204; clears the early end, restarts the count and allows exactly one more exit; extra minutes add to the personal extension; `409 not_ended` when the attempt has not ended |
+| `POST /api/admin/contests/{id}/exam/{user}/reset-exits` | `{"reason"}` | 204; restarts the count and restores the contest limit |
+| `PUT /api/admin/contests/{id}/exam/{user}/exempt` | `{"exempt","reason"}` | 204; exemption covers full screen only |
+| `PUT /api/admin/contests/{id}/exam/on-limit` | `{"on_limit":"end" or "record","reason"}` | 204; may change at any time |
 | `POST /api/admin/contests/{id}/extend` | `{"minutes":10}`, 1 to 240, added to earlier extensions | 200 `AdminContest`; everyone gets a `contest` event |
 | `POST /api/admin/contests/{id}/pause` | | 200 `AdminContest` |
 | `POST /api/admin/contests/{id}/resume` | | 200 `AdminContest` |
@@ -1047,6 +1052,8 @@ Every route here needs the organiser role and manage access to the contest. List
 | `GET /api/admin/contests/{id}/stats` | | 200 `{problems:[ProblemStats], started, server_now}`; allowed while the contest is live |
 | `PUT /api/admin/contests/{id}/editorial` | `{"editorial_md":"...","published":true}`, at most 64 KB | 200 `AdminContest` |
 | `GET /api/admin/contests/{id}/audit` | `?page=1&action=&actor=` | 200 `{entries:[AuditEntry], page, has_more, server_now}`, newest first, 200 per page |
+
+Exam page actions need a manager of the contest, an admin or the owner (any other organiser gets `404`). `reason` is 10 to 500 characters (`400 bad_request` with `fields.reason`). A student with no attempt in the contest is `404`. Each action writes one contest audit row (`exam_let_back`, `exam_exits_reset`, `exam_exempt`, `exam_on_limit`) in the same transaction; a let back with minutes also writes an `extension` row.
 
 ### `ContestEdit` and `AdminContest`
 

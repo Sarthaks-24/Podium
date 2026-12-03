@@ -1191,25 +1191,32 @@ func (s *Service) SetExtension(ctx context.Context, id, userID int64, minutes in
 		return FieldErrors{"minutes": "Give from 0 to 1440 extra minutes."}
 	}
 	err := s.audited(ctx, id, by, AuditExtension, func(tx *sql.Tx) (any, bool, error) {
-		var from int
-		if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT minutes FROM contest_extensions WHERE contest_id = ? AND user_id = ?), 0)",
-			id, userID).Scan(&from); err != nil {
-			return nil, false, err
-		}
-		var err error
-		if minutes == 0 {
-			_, err = tx.ExecContext(ctx, "DELETE FROM contest_extensions WHERE contest_id = ? AND user_id = ?", id, userID)
-		} else {
-			_, err = tx.ExecContext(ctx, `INSERT INTO contest_extensions (contest_id, user_id, minutes, reason) VALUES (?, ?, ?, ?)
-				ON CONFLICT (contest_id, user_id) DO UPDATE SET minutes = excluded.minutes, reason = excluded.reason`,
-				id, userID, minutes, limitStr(reason, 200))
-		}
-		return map[string]any{"user_id": userID, "from_minutes": from, "minutes": minutes, "reason_given": strings.TrimSpace(reason) != ""}, true, err
+		d, err := setExtensionTx(ctx, tx, id, userID, minutes, reason)
+		return d, true, err
 	})
 	if err == nil {
 		s.changed(id)
 	}
 	return err
+}
+
+// setExtensionTx writes one student's extra time inside tx and returns the
+// audit details; the caller records the row.
+func setExtensionTx(ctx context.Context, tx *sql.Tx, id, userID int64, minutes int, reason string) (map[string]any, error) {
+	var from int
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT minutes FROM contest_extensions WHERE contest_id = ? AND user_id = ?), 0)",
+		id, userID).Scan(&from); err != nil {
+		return nil, err
+	}
+	var err error
+	if minutes == 0 {
+		_, err = tx.ExecContext(ctx, "DELETE FROM contest_extensions WHERE contest_id = ? AND user_id = ?", id, userID)
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO contest_extensions (contest_id, user_id, minutes, reason) VALUES (?, ?, ?, ?)
+			ON CONFLICT (contest_id, user_id) DO UPDATE SET minutes = excluded.minutes, reason = excluded.reason`,
+			id, userID, minutes, limitStr(reason, 200))
+	}
+	return map[string]any{"user_id": userID, "from_minutes": from, "minutes": minutes, "reason_given": strings.TrimSpace(reason) != ""}, err
 }
 
 // Extend adds minutes to everyone's end, audited for by. Once the contest

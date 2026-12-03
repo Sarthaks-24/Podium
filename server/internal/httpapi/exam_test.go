@@ -199,3 +199,72 @@ func TestExamWindowRoute(t *testing.T) {
 		t.Error("a student with no attempt claimed a window")
 	}
 }
+
+func TestExamPageRoles(t *testing.T) {
+	s := newSite(t)
+	owner := s.signedIn("owner@college.edu", "Owner")
+	pa := s.importProblem(owner, "plus-a")
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+	id := s.createContest(owner, "exam", start, map[string]int64{"A": pa}, map[string]any{"exam_mode": true, "exam_exit_limit": 1})
+	if code, out := owner.do("POST", "/api/admin/people", map[string]any{"email": "other@college.edu", "role": "organiser"}, s.srv.URL); code >= 300 {
+		t.Fatalf("grant organiser: %d %v", code, out)
+	}
+	other := s.signedIn("other@college.edu", "Other")
+	asha := s.signedIn("asha@college.edu", "Asha Rao")
+	s.at(start, 5)
+	if code, out := asha.do("POST", "/api/contests/exam/start", map[string]any{"accept_honour": true}, s.srv.URL); code != 200 {
+		t.Fatalf("start: %d %v", code, out)
+	}
+	base := fmt.Sprintf("/api/admin/contests/%d/exam", id)
+	user := fmt.Sprintf("%s/%d", base, asha.userID())
+	good := map[string]any{"reason": "Wifi dropped in the lab"}
+	calls := []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", base, nil},
+		{"POST", user + "/let-back", map[string]any{"reason": "Wifi dropped in the lab", "extra_minutes": 0}},
+		{"POST", user + "/reset-exits", good},
+		{"PUT", user + "/exempt", map[string]any{"exempt": true, "reason": "Wifi dropped in the lab"}},
+		{"PUT", base + "/on-limit", map[string]any{"on_limit": "record", "reason": "Wifi dropped in the lab"}},
+	}
+	for _, c := range calls {
+		if code, _ := asha.do(c.method, c.path, c.body, s.srv.URL); code != 403 {
+			t.Errorf("student %s %s: %d, want 403", c.method, c.path, code)
+		}
+		if code, _ := other.do(c.method, c.path, c.body, s.srv.URL); code != 404 {
+			t.Errorf("organiser of another contest %s %s: %d, want 404", c.method, c.path, code)
+		}
+	}
+	code, out := owner.do("GET", base, nil, "")
+	rows, _ := out["students"].([]any)
+	if code != 200 || out["limit"] != float64(1) || out["on_limit"] != "end" || len(rows) != 1 {
+		t.Fatalf("page: %d %v", code, out)
+	}
+	if code, out := owner.do("POST", user+"/let-back", good, s.srv.URL); code != 409 || out["error"].(map[string]any)["code"] != "not_ended" {
+		t.Errorf("let back before the end: %d %v", code, out)
+	}
+	if code, _ := owner.do("POST", user+"/reset-exits", map[string]any{"reason": "short"}, s.srv.URL); code != 400 {
+		t.Errorf("short reason: %d, want 400", code)
+	}
+	if code, _ := owner.do("POST", fmt.Sprintf("%s/%d/reset-exits", base, 999999), good, s.srv.URL); code != 404 {
+		t.Errorf("student with no attempt: %d, want 404", code)
+	}
+	asha.do("POST", "/api/contests/exam/exam/window", map[string]any{"window_id": "w1"}, s.srv.URL)
+	for _, cid := range []string{"c1", "c2"} {
+		asha.do("POST", "/api/contests/exam/exam/exit", map[string]any{"client_id": cid, "window_id": "w1"}, s.srv.URL)
+	}
+	if code, out := owner.do("POST", user+"/let-back", map[string]any{"reason": "Wifi dropped in the lab", "extra_minutes": 5}, s.srv.URL); code != 204 {
+		t.Fatalf("let back: %d %v", code, out)
+	}
+	for _, c := range calls[2:] {
+		if code, out := owner.do(c.method, c.path, c.body, s.srv.URL); code != 204 {
+			t.Errorf("owner %s %s: %d %v", c.method, c.path, code, out)
+		}
+	}
+	for _, a := range []string{"exam_ended", "exam_let_back", "exam_exits_reset", "exam_exempt", "exam_on_limit"} {
+		if s.contestAuditCount(id, a) != 1 {
+			t.Errorf("audit rows for %s: %d, want 1", a, s.contestAuditCount(id, a))
+		}
+	}
+}
