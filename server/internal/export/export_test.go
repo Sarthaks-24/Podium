@@ -257,3 +257,200 @@ func TestExportBusy(t *testing.T) {
 		t.Errorf("first Build err = %v", err)
 	}
 }
+
+func seedRichFixture(t *testing.T, d *sql.DB) int64 {
+	t.Helper()
+	uid := seedSimpleFixture(t, d)
+	ctx := context.Background()
+	must := func(q string, args ...any) {
+		t.Helper()
+		if _, err := d.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+
+	// Problem revision with 1 sample test (idx 1) and 1 hidden test (idx 2).
+	must(`INSERT INTO problem_revisions (id, problem_id, rev, content_hash, title, created_at)
+		VALUES (100, 10, 1, 'hash-sum', 'Sum', 1000)`)
+	must(`INSERT INTO revision_tests (revision_id, idx, kind, input_sha, output_sha, input_size, output_size)
+		VALUES (100, 1, 'sample', 'sample-in-sha', 'sample-out-sha', 10, 10),
+		       (100, 2, 'hidden', 'hidden-secret-in-sha', 'hidden-secret-out-sha', 20, 20)`)
+
+	// Job and results for submission 30 (contest submit by Alice).
+	must(`INSERT INTO jobs (id, kind, priority, state, payload, created_at)
+		VALUES (200, 'submit', 1, 'done', '{}', 2500)`)
+	must(`UPDATE submissions SET job_id = 200, revision_id = 100,
+		result = '{"subtasks":[{"idx":1,"tests":[{"idx":2,"verdict":"WA","hidden_marker":"HIDDEN_SUBTASK_MARKER"}]}]}'
+		WHERE id = 30`)
+	must(`INSERT INTO job_results (job_id, seq, kind, idx, role, verdict, time_ms, memory_kb, message, output, output_sha, stderr)
+		VALUES (200, 1, 'test', 1, 'test', 'AC', 12, 1024, 'sample-msg', 'sample-out', 'sha1', 'sample-err'),
+		       (200, 2, 'test', 2, 'test', 'WA', 33, 2048, 'HIDDEN_TEST_MESSAGE_SECRET', 'HIDDEN_TEST_OUTPUT_SECRET', 'sha2', 'HIDDEN_TEST_STDERR_SECRET')`)
+
+	// Practice submission by Alice.
+	must(`INSERT INTO submissions (id, problem_id, contest_id, user_id, kind, language, source, source_sha, state, verdict, score, max_score, practice, created_at, judged_at)
+		VALUES (31, 10, NULL, 2, 'submit', 'python3', 'print(sum(map(int, input().split())))', 'sha31', 'done', 'AC', 100, 100, 1, 3000, 3100)`)
+
+	// Two-player battle between Alice (2) and Bob (3).
+	must(`INSERT INTO battle_names (user_id, name, name_key, updated_at)
+		VALUES (2, 'AliceHandle', 'alicehandle', 4000),
+		       (3, 'BobSecretHandle', 'bobsecrethandle', 4000)`)
+	must(`INSERT INTO battle_rooms (id, code, host_id, state, topics, difficulty, problem_count, minutes, rated_choice, created_at, started_at, ends_at, ended_at, ended_by, finalised_at, rated)
+		VALUES (300, 'ROOM99', 3, 'ended', '["graphs","dp"]', 'medium', 1, 30, 1, 4100, 4200, 6000, 5000, 'all_finished', 5100, 1)`)
+	must(`INSERT INTO battle_players (room_id, user_id, joined_at, left_at)
+		VALUES (300, 2, 4110, NULL),
+		       (300, 3, 4105, 4999)`)
+	must(`INSERT INTO battle_problems (room_id, position, problem_id, revision_id)
+		VALUES (300, 1, 10, 100)`)
+	must(`INSERT INTO battle_submissions (id, room_id, user_id, position, problem_id, revision_id, kind, language, source, created_at, judged_at, verdict, failing_test, solved)
+		VALUES (310, 300, 2, 1, 10, 100, 'submit', 'cpp17', '// alice battle code', 4300, 4350, 'AC', NULL, 1),
+		       (311, 300, 3, 1, 10, 100, 'submit', 'cpp17', '// BOB_SECRET_BATTLE_CODE', 4312, 4399, 'WA', 2, 0)`)
+	must(`INSERT INTO battle_ratings (user_id, rating, battles, streak, best_streak, updated_at)
+		VALUES (2, 1240, 1, 1, 1, 5100),
+		       (3, 1160, 1, 0, 0, 5100)`)
+	must(`INSERT INTO battle_rating_changes (room_id, user_id, "before", "after", place, opponents, weight_note)
+		VALUES (300, 2, 1200, 1240, 1, '[3]', 'rated'),
+		       (300, 3, 1200, 1160, 2, '[2]', 'bob-weight-note')`)
+	must(`INSERT INTO battle_rating_adjustments (id, user_id, "before", "after", reason, by_user, at)
+		VALUES (320, 2, 1240, 1250, 'SECRET_BATTLE_RATING_REASON', 1, 5200)`)
+
+	// Integrity events, case with staff reason, and a signal naming Bob.
+	must(`INSERT INTO integrity_events (id, user_id, problem_id, contest_id, kind, size, created_at)
+		VALUES (400, 2, 10, 20, 'paste', 120, 2550),
+		       (401, 3, 10, 20, 'blur', 1, 2560)`)
+	must(`INSERT INTO integrity_cases (id, contest_id, user_id, decision, reason, decided_by, decided_at)
+		VALUES (410, 20, 2, 'warning', 'SECRET_INTEGRITY_STAFF_REASON', 1, 9700)`)
+	must(`INSERT INTO integrity_runs (id, contest_id, state, started_by, started_at, finished_at)
+		VALUES (420, 20, 'done', 1, 9600, 9650)`)
+	must(`INSERT INTO integrity_signals (id, run_id, contest_id, problem_id, kind, strength, score, user_a, user_b, submission_a, submission_b, evidence)
+		VALUES (430, 420, 20, 10, 'similar', 'strong', 0.95, 2, 3, 30, NULL, '{"matched_user":"Bob"}')`)
+
+	return uid
+}
+
+func TestExportExcludesOthersAndHidden(t *testing.T) {
+	d := openTestDB(t)
+	uid := seedRichFixture(t, d)
+
+	fixed := time.Date(2026, 12, 3, 12, 30, 0, 0, time.UTC)
+	svc := &Service{DB: d, Now: func() time.Time { return fixed }}
+
+	data, _, err := svc.Build(context.Background(), uid, AllSections, FormatJSON)
+	if err != nil {
+		t.Fatalf("Build JSON: %v", err)
+	}
+	raw := string(data)
+
+	forbidden := []string{
+		"Bob",
+		"bob@college.edu",
+		"BobSecretHandle",
+		"BOB_SECRET_BATTLE_CODE",
+		"4105", // Bob joined_at
+		"4999", // Bob left_at
+		"4312", // Bob submission created_at
+		"4399", // Bob submission judged_at
+		"1160", // Bob rating
+		"bob-weight-note",
+		"HIDDEN_SUBTASK_MARKER",
+		"HIDDEN_TEST_MESSAGE_SECRET",
+		"HIDDEN_TEST_OUTPUT_SECRET",
+		"HIDDEN_TEST_STDERR_SECRET",
+		"hidden-secret-in-sha",
+		"hidden-secret-out-sha",
+		"Private medical accommodation note",
+		"Internal staff grading adjustment note",
+		"Confidential ban reason",
+		"Confidential lift reason",
+		"SECRET_BATTLE_RATING_REASON",
+		"SECRET_INTEGRITY_STAFF_REASON",
+		"matched_user",
+	}
+	for _, s := range forbidden {
+		if strings.Contains(raw, s) {
+			t.Errorf("export leaked forbidden string %q", s)
+		}
+	}
+
+	var doc struct {
+		Sections struct {
+			Battles struct {
+				Name              map[string]any   `json:"name"`
+				Rating            map[string]any   `json:"rating"`
+				RatingChanges     []map[string]any `json:"rating_changes"`
+				RatingAdjustments []map[string]any `json:"rating_adjustments"`
+				Rooms             []map[string]any `json:"rooms"`
+				Submissions       []map[string]any `json:"submissions"`
+			} `json:"battles"`
+			Integrity struct {
+				Events []map[string]any `json:"events"`
+				Cases  []map[string]any `json:"cases"`
+			} `json:"integrity"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if doc.Sections.Battles.Name["name"] != "AliceHandle" {
+		t.Errorf("battle name = %v", doc.Sections.Battles.Name)
+	}
+	if len(doc.Sections.Battles.Rooms) != 1 || doc.Sections.Battles.Rooms[0]["player_count"] != float64(2) {
+		t.Errorf("battle rooms = %v", doc.Sections.Battles.Rooms)
+	}
+	if len(doc.Sections.Battles.RatingChanges) != 1 {
+		t.Errorf("battle rating changes = %v", doc.Sections.Battles.RatingChanges)
+	}
+	if _, hasOpponents := doc.Sections.Battles.RatingChanges[0]["opponents"]; hasOpponents {
+		t.Error("battle rating_changes must not include opponents")
+	}
+	if len(doc.Sections.Battles.Submissions) != 1 || doc.Sections.Battles.Submissions[0]["source"] != "// alice battle code" {
+		t.Errorf("battle submissions = %v", doc.Sections.Battles.Submissions)
+	}
+	if len(doc.Sections.Integrity.Events) != 1 || doc.Sections.Integrity.Events[0]["kind"] != "paste" {
+		t.Errorf("integrity events = %v", doc.Sections.Integrity.Events)
+	}
+	if len(doc.Sections.Integrity.Cases) != 1 || doc.Sections.Integrity.Cases[0]["decision"] != "warning" || doc.Sections.Integrity.Cases[0]["decided_at"] != float64(9700) {
+		t.Errorf("integrity cases = %v", doc.Sections.Integrity.Cases)
+	}
+	if _, hasReason := doc.Sections.Integrity.Cases[0]["reason"]; hasReason {
+		t.Error("integrity case must not include staff reason")
+	}
+}
+
+func TestExportSubmissionsSampleOnly(t *testing.T) {
+	d := openTestDB(t)
+	uid := seedRichFixture(t, d)
+
+	svc := &Service{DB: d}
+	data, _, err := svc.Build(context.Background(), uid, []string{SectionSubmissions}, FormatJSON)
+	if err != nil {
+		t.Fatalf("Build submissions: %v", err)
+	}
+	var doc struct {
+		Sections struct {
+			Submissions []struct {
+				ID          int64            `json:"id"`
+				Language    string           `json:"language"`
+				Source      string           `json:"source"`
+				Verdict     string           `json:"verdict"`
+				Score       int              `json:"score"`
+				SampleTests []map[string]any `json:"sample_tests"`
+			} `json:"submissions"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(doc.Sections.Submissions) != 2 {
+		t.Fatalf("got %d submissions, want 2", len(doc.Sections.Submissions))
+	}
+	sub := doc.Sections.Submissions[0]
+	if sub.ID != 30 || sub.Source != "int main(){}" || sub.Verdict != "AC" || sub.Score != 100 {
+		t.Errorf("submission 30 = %+v", sub)
+	}
+	if len(sub.SampleTests) != 1 {
+		t.Fatalf("submission 30 sample_tests = %v, want exactly 1 sample test (not hidden test 2)", sub.SampleTests)
+	}
+	if sub.SampleTests[0]["idx"] != float64(1) || sub.SampleTests[0]["verdict"] != "AC" {
+		t.Errorf("sample test 1 = %v", sub.SampleTests[0])
+	}
+}

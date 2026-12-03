@@ -154,6 +154,108 @@ var (
 			WHERE cl.asked_by = ?
 			ORDER BY cl.created_at ASC, cl.id ASC`,
 	}
+	qSubmissions = querySpec{
+		name: "submissions",
+		columns: []string{
+			"id", "contest_id", "contest_slug", "problem_label", "problem_id", "problem_slug",
+			"kind", "language", "source", "state", "verdict", "score", "max_score",
+			"max_time_ms", "max_memory_kb", "practice", "created_at", "judged_at",
+		},
+		sql: `SELECT s.id, s.contest_id, coalesce(c.slug, '') AS contest_slug,
+				coalesce(cp.label, '') AS problem_label, s.problem_id, p.slug AS problem_slug,
+				s.kind, s.language, s.source, s.state, s.verdict, s.score, s.max_score,
+				s.max_time_ms, s.max_memory_kb, s.practice, s.created_at, s.judged_at
+			FROM submissions s
+			JOIN problems p ON p.id = s.problem_id
+			LEFT JOIN contests c ON c.id = s.contest_id
+			LEFT JOIN contest_problems cp ON cp.contest_id = s.contest_id AND cp.problem_id = s.problem_id
+			WHERE s.user_id = ?
+			ORDER BY s.created_at ASC, s.id ASC`,
+	}
+	qSubmissionSampleTests = querySpec{
+		name:    "submission_sample_tests",
+		columns: []string{"submission_id", "idx", "verdict", "time_ms", "memory_kb"},
+		sql: `SELECT s.id AS submission_id, jr.idx, jr.verdict, jr.time_ms, jr.memory_kb
+			FROM submissions s
+			JOIN job_results jr ON jr.job_id = s.job_id AND jr.kind = 'test'
+			JOIN revision_tests rt ON rt.revision_id = s.revision_id AND rt.idx = jr.idx AND rt.kind = 'sample'
+			WHERE s.user_id = ? AND s.revision_id IS NOT NULL AND s.job_id IS NOT NULL
+			ORDER BY s.id ASC, jr.idx ASC`,
+	}
+	qBattleName = querySpec{
+		name:    "battle_name",
+		columns: []string{"name", "updated_at"},
+		sql:     `SELECT name, updated_at FROM battle_names WHERE user_id = ?`,
+	}
+	qBattleRating = querySpec{
+		name:    "battle_rating",
+		columns: []string{"rating", "battles", "streak", "best_streak", "updated_at"},
+		sql:     `SELECT rating, battles, streak, best_streak, updated_at FROM battle_ratings WHERE user_id = ?`,
+	}
+	qBattleRatingChanges = querySpec{
+		name:    "battle_rating_changes",
+		columns: []string{"room_id", "before", "after", "place", "weight_note", "room_started_at"},
+		sql: `SELECT rc.room_id, rc."before", rc."after", rc.place, rc.weight_note, br.started_at AS room_started_at
+			FROM battle_rating_changes rc
+			JOIN battle_rooms br ON br.id = rc.room_id
+			WHERE rc.user_id = ?
+			ORDER BY coalesce(br.started_at, br.created_at) ASC, rc.room_id ASC`,
+	}
+	qBattleRatingAdjustments = querySpec{
+		name:    "battle_rating_adjustments",
+		columns: []string{"id", "before", "after", "at"},
+		sql: `SELECT id, "before", "after", at
+			FROM battle_rating_adjustments
+			WHERE user_id = ?
+			ORDER BY at ASC, id ASC`,
+	}
+	qBattleRooms = querySpec{
+		name: "battle_rooms",
+		columns: []string{
+			"room_id", "state", "topics", "difficulty", "problem_count", "minutes", "rated",
+			"created_at", "started_at", "ended_at", "joined_at", "left_at", "gave_up_at", "player_count",
+		},
+		sql: `SELECT br.id AS room_id, br.state, br.topics, br.difficulty, br.problem_count, br.minutes, br.rated,
+				br.created_at, br.started_at, br.ended_at, bp.joined_at, bp.left_at, bp.gave_up_at,
+				(SELECT count(*) FROM battle_players bp2 WHERE bp2.room_id = br.id) AS player_count
+			FROM battle_players bp
+			JOIN battle_rooms br ON br.id = bp.room_id
+			WHERE bp.user_id = ?
+			ORDER BY br.created_at ASC, br.id ASC`,
+	}
+	qBattleSubmissions = querySpec{
+		name: "battle_submissions",
+		columns: []string{
+			"id", "room_id", "position", "problem_id", "problem_slug",
+			"kind", "language", "source", "created_at", "judged_at", "verdict", "solved",
+		},
+		sql: `SELECT bs.id, bs.room_id, bs.position, bs.problem_id, p.slug AS problem_slug,
+				bs.kind, bs.language, bs.source, bs.created_at, bs.judged_at, bs.verdict, bs.solved
+			FROM battle_submissions bs
+			JOIN problems p ON p.id = bs.problem_id
+			WHERE bs.user_id = ?
+			ORDER BY bs.created_at ASC, bs.id ASC`,
+	}
+	qIntegrityEvents = querySpec{
+		name:    "integrity_events",
+		columns: []string{"id", "contest_id", "contest_slug", "problem_id", "problem_slug", "kind", "size", "created_at"},
+		sql: `SELECT ie.id, ie.contest_id, coalesce(c.slug, '') AS contest_slug,
+				ie.problem_id, coalesce(p.slug, '') AS problem_slug, ie.kind, ie.size, ie.created_at
+			FROM integrity_events ie
+			LEFT JOIN contests c ON c.id = ie.contest_id AND ie.contest_id > 0
+			LEFT JOIN problems p ON p.id = ie.problem_id AND ie.problem_id > 0
+			WHERE ie.user_id = ?
+			ORDER BY ie.created_at ASC, ie.id ASC`,
+	}
+	qIntegrityCases = querySpec{
+		name:    "integrity_cases",
+		columns: []string{"id", "contest_id", "contest_slug", "contest_title", "decision", "decided_at"},
+		sql: `SELECT ic.id, ic.contest_id, c.slug AS contest_slug, c.title AS contest_title, ic.decision, ic.decided_at
+			FROM integrity_cases ic
+			JOIN contests c ON c.id = ic.contest_id
+			WHERE ic.user_id = ?
+			ORDER BY ic.decided_at ASC, ic.id ASC`,
+	}
 )
 
 var sectionQueries = []querySpec{
@@ -167,6 +269,16 @@ var sectionQueries = []querySpec{
 	qBans,
 	qDrafts,
 	qQuestions,
+	qSubmissions,
+	qSubmissionSampleTests,
+	qBattleName,
+	qBattleRating,
+	qBattleRatingChanges,
+	qBattleRatingAdjustments,
+	qBattleRooms,
+	qBattleSubmissions,
+	qIntegrityEvents,
+	qIntegrityCases,
 }
 
 func checkColumns(got, allowed []string) error {
@@ -397,6 +509,88 @@ func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, se
 		return queryRows(ctx, tx, qDrafts, userID)
 	case SectionQuestions:
 		return queryRows(ctx, tx, qQuestions, userID)
+	case SectionSubmissions:
+		subs, err := queryRows(ctx, tx, qSubmissions, userID)
+		if err != nil {
+			return nil, err
+		}
+		tests, err := queryRows(ctx, tx, qSubmissionSampleTests, userID)
+		if err != nil {
+			return nil, err
+		}
+		bySub := make(map[int64][]map[string]any, len(subs))
+		for _, t := range tests {
+			sid, _ := t["submission_id"].(int64)
+			bySub[sid] = append(bySub[sid], map[string]any{
+				"idx":       t["idx"],
+				"verdict":   t["verdict"],
+				"time_ms":   t["time_ms"],
+				"memory_kb": t["memory_kb"],
+			})
+		}
+		for _, sub := range subs {
+			sid, _ := sub["id"].(int64)
+			st := bySub[sid]
+			if st == nil {
+				st = []map[string]any{}
+			}
+			sub["sample_tests"] = st
+		}
+		return subs, nil
+	case SectionBattles:
+		names, err := queryRows(ctx, tx, qBattleName, userID)
+		if err != nil {
+			return nil, err
+		}
+		ratings, err := queryRows(ctx, tx, qBattleRating, userID)
+		if err != nil {
+			return nil, err
+		}
+		changes, err := queryRows(ctx, tx, qBattleRatingChanges, userID)
+		if err != nil {
+			return nil, err
+		}
+		adjs, err := queryRows(ctx, tx, qBattleRatingAdjustments, userID)
+		if err != nil {
+			return nil, err
+		}
+		rooms, err := queryRows(ctx, tx, qBattleRooms, userID)
+		if err != nil {
+			return nil, err
+		}
+		subs, err := queryRows(ctx, tx, qBattleSubmissions, userID)
+		if err != nil {
+			return nil, err
+		}
+		var nameObj any
+		if len(names) > 0 {
+			nameObj = names[0]
+		}
+		var ratingObj any
+		if len(ratings) > 0 {
+			ratingObj = ratings[0]
+		}
+		return map[string]any{
+			"name":               nameObj,
+			"rating":             ratingObj,
+			"rating_changes":     changes,
+			"rating_adjustments": adjs,
+			"rooms":              rooms,
+			"submissions":        subs,
+		}, nil
+	case SectionIntegrity:
+		events, err := queryRows(ctx, tx, qIntegrityEvents, userID)
+		if err != nil {
+			return nil, err
+		}
+		cases, err := queryRows(ctx, tx, qIntegrityCases, userID)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"events": events,
+			"cases":  cases,
+		}, nil
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrInvalidSection, section)
 	}
