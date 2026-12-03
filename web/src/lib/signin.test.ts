@@ -99,3 +99,11 @@ describe('startHref with the keep-me-signed-in tick', () => {
     expect(startHref('//evil.example', true)).toBe('/api/auth/google/start?next=%2F&remember=1');
   });
 });
+
+describe('a site ban', () => {
+  it('says until when, or until an admin lifts it', () => {
+    expect(errorMessage('banned', CONTACT)).toEqual(['Your account is banned until an admin lifts the ban.']);
+    expect(errorMessage('banned', CONTACT, Date.UTC(2026, 11, 20, 12, 0))).toEqual([expect.stringMatching(/^Your account is banned until \d{1,2} \w{3} \d{4} \d\d:\d\d\.$/)]);
+    expect(parseErrorCode('banned')).toBe('banned');
+  });
+});

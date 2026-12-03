@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -150,5 +151,47 @@ func TestBansRoutes(t *testing.T) {
 	}
 	if code, _ := r.student.do("GET", "/api/me", nil, ""); code != 401 {
 		t.Errorf("a site-banned student keeps a session: %d", code)
+	}
+}
+
+// A banned student is told the scope and the end of the ban on the contest
+// and on the battles refusal, and never the reason.
+func TestStudentSeesBanScopeAndEndNotReason(t *testing.T) {
+	s := newSite(t)
+	r := newBattleRoles(s)
+	s.battlePool(r)
+	s.battlesOn(true)
+	problem := s.importProblem(r.owner, "ban-note-problem")
+	start := time.Now().Add(-time.Hour).Truncate(time.Minute)
+	cid := s.createContest(r.owner, "ban-note", start, map[string]int64{"A": problem}, nil)
+	reason := "Secret reason for staff"
+	until := s.clock.now().Add(24 * time.Hour).UnixMilli()
+	for _, body := range []map[string]any{
+		{"email": "asha@college.edu", "scope": "contest", "contest_id": cid, "reason": reason, "until": until},
+		{"email": "asha@college.edu", "scope": "battles", "reason": reason},
+	} {
+		if code, out := r.admin.do("POST", "/api/admin/bans", body, s.srv.URL); code != 201 {
+			t.Fatalf("ban: %d %v", code, out)
+		}
+	}
+	code, out := r.student.do("GET", "/api/contests/ban-note", nil, "")
+	if code != 200 {
+		t.Fatalf("contest: %d %v", code, out)
+	}
+	ban, _ := out["ban"].(map[string]any)
+	if ban["scope"] != "contest" || int64(ban["until"].(float64)) != until {
+		t.Errorf("contest ban note: %v", out["ban"])
+	}
+	if strings.Contains(fmt.Sprint(out), reason) {
+		t.Errorf("the reason reached the student: %v", out)
+	}
+	code, out = r.student.do("POST", "/api/battles/rooms", roomBody, s.srv.URL)
+	e, _ := out["error"].(map[string]any)
+	ban, _ = e["ban"].(map[string]any)
+	if code != 403 || e["code"] != "battle_blocked" || ban["scope"] != "battles" || ban["until"] != nil {
+		t.Errorf("battles refusal: %d %v", code, out)
+	}
+	if strings.Contains(fmt.Sprint(out), reason) {
+		t.Errorf("the reason reached the student: %v", out)
 	}
 }

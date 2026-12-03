@@ -1,6 +1,10 @@
 package battles
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/Sarthaks-24/podium/internal/auth"
+)
 
 // RoomError is a refusal the routes show as it is: a status, a stable code
 // and a message that says what happened and what to do.
@@ -8,9 +12,18 @@ type RoomError struct {
 	Status  int
 	Code    string
 	Message string
+	// Ban is the scope and end of the ban behind a battle_blocked refusal.
+	Ban *auth.BanNote
 }
 
 func (e *RoomError) Error() string { return e.Message }
+
+// blockedErr is ErrBlocked carrying what the ban lets the student know.
+func blockedErr(b *auth.Ban) *RoomError {
+	e := *ErrBlocked
+	e.Ban = b.Note()
+	return &e
+}
 
 func refuse(status int, code, msg string) *RoomError {
 	return &RoomError{Status: status, Code: code, Message: msg}

@@ -218,6 +218,10 @@ func (d Deps) battleError(w http.ResponseWriter, r *http.Request, err error) {
 	var refusal *battles.RoomError
 	switch {
 	case errors.As(err, &refusal):
+		if refusal.Ban != nil {
+			httpx.WriteJSON(w, refusal.Status, map[string]httpx.APIError{"error": {Code: refusal.Code, Message: refusal.Message, Ban: refusal.Ban}})
+			break
+		}
 		httpx.WriteError(w, refusal.Status, refusal.Code, refusal.Message)
 	case errors.Is(err, battles.ErrNameTaken):
 		httpx.WriteError(w, http.StatusConflict, "name_taken", err.Error())

@@ -262,7 +262,7 @@ func ActiveBan(ctx context.Context, q Queryer, userID int64, scope string, conte
 		return nil, errors.New("unknown ban scope " + scope)
 	}
 	b, err := scanBan(q.QueryRowContext(ctx, `SELECT `+banColumns+` FROM bans b JOIN users u ON u.id = b.user_id
-		WHERE b.user_id = ? AND `+liveBan+` AND `+cond+` ORDER BY b.id LIMIT 1`, args...))
+		WHERE b.user_id = ? AND `+liveBan+` AND `+cond+` ORDER BY `+widestFirst+` LIMIT 1`, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -310,3 +310,25 @@ func (s *Service) ListBans(ctx context.Context, f BanFilter, by Actor) ([]Ban, e
 	}
 	return out, rows.Err()
 }
+
+// widestFirst orders live bans for ActiveBan: the widest scope first (site,
+// contests, contest, battles), then the latest end, a ban with no end
+// counting as the latest, then the oldest row.
+const widestFirst = `CASE b.scope WHEN 'site' THEN 0 WHEN 'contests' THEN 1 WHEN 'contest' THEN 2 ELSE 3 END, b.until IS NULL DESC, b.until DESC, b.id`
+
+// BanNote is what a banned student may be told: the scope and the end, never
+// the reason. Until is Unix ms, nil for a ban with no end.
+type BanNote struct {
+	Scope string `json:"scope"`
+	Until *int64 `json:"until"`
+}
+
+// Note returns the part of a ban a student may see.
+func (b *Ban) Note() *BanNote { return &BanNote{Scope: b.Scope, Until: b.Until} }
+
+// BannedError is a refused sign-in under a site ban. It counts as a disabled
+// account (errors.Is ErrDisabled) and carries the end for the sign-in page.
+type BannedError struct{ Until *int64 }
+
+func (e *BannedError) Error() string        { return "account banned" }
+func (e *BannedError) Is(target error) bool { return target == ErrDisabled }

@@ -2,12 +2,13 @@
 // routes of tests/mocks/bans.ts: an admin bans, sees the ban listed, and lifts
 // it; reasons are required; the server's refusals show; the tab is a lazy
 // chunk and works by keyboard. Sweeps at 375, 768, 1024 and 1440 px, light
-// and dark, check overflow, one h1 and axe. The student's own message is
-// F3b and is tested there.
+// and dark, check overflow, one h1 and axe. F3b adds the organiser's ban
+// control in the contest console and the student's message.
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { AXE_TAGS } from './axe';
 import { install } from './mocks/bans';
+import { mockApi } from './mocks/contests';
 import { THEMES, WIDTHS } from './audit/paths';
 
 async function open(page: Page, who: 'admin' | 'owner' = 'admin', path = '/admin/dashboard?tab=bans') {
@@ -138,5 +139,54 @@ test.describe('bans tab', () => {
     expect(chunks).toEqual([]);
     await page.getByRole('tab', { name: 'Bans' }).click();
     await ready(page);
+  });
+});
+
+test.describe('F3b: the console and the student', () => {
+  test('an organiser bans a student from their own contest only', async ({ page }) => {
+    await mockApi(page, { who: 'organiser', phase: 'during', rowEmails: true });
+    const sent: unknown[] = [];
+    await page.route('**/api/admin/bans', async (route) => {
+      sent.push(route.request().postDataJSON());
+      await route.fulfill({ status: 201, contentType: 'application/json', body: '{}' });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/admin/contests/4/console');
+    await page.getByRole('group', { name: 'Contest actions' }).getByRole('button', { name: 'Ban a student' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Ban a student from this contest' });
+    // The dialog has no scope choice: the ban is always for this contest.
+    await expect(dialog.getByLabel('Scope')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Ban', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('Choose a student.');
+    await dialog.locator('#cban-user').selectOption({ label: 'Asha Rao, student7@college.edu' });
+    await dialog.getByRole('button', { name: 'Ban', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('Write a reason of 10 to 500 characters.');
+    await dialog.getByLabel('Reason').fill('Shared code during the round');
+    await dialog.getByRole('button', { name: 'Ban', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(sent).toEqual([{ email: 'student7@college.edu', scope: 'contest', contest_id: 4, reason: 'Shared code during the round' }]);
+  });
+
+  test('a student mid-contest sees the ban message, without a reason', async ({ page }) => {
+    const api = await mockApi(page, { who: 'student', phase: 'during' });
+    await page.goto('/contests/week-6');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    api.ban = { scope: 'contest', until: null };
+    api.stream.push({ type: 'contest', data: { contest: 4 } });
+    const main = page.getByRole('main');
+    await expect(main).toContainText("You can't take part in Week 6 contest until the organiser lifts the ban.");
+    await expect(main).not.toContainText('Shared code');
+  });
+
+  test('a contests ban names the end in the browser time zone', async ({ page }) => {
+    await mockApi(page, { who: 'student', phase: 'during', ban: { scope: 'contests', until: Date.now() + 3 * 86_400_000 } });
+    await page.goto('/contests/week-6');
+    await expect(page.getByRole('main')).toContainText(/You can.t take part in contests until \d{1,2} \w{3} \d{4} \d\d:\d\d\./);
+  });
+
+  test('a banned student sees the message on first load', async ({ page }) => {
+    await mockApi(page, { who: 'student', phase: 'during', ban: { scope: 'contest', until: null } });
+    await page.goto('/contests/week-6');
+    await expect(page.getByRole('main')).toContainText("You can't take part in Week 6 contest until the organiser lifts the ban.");
   });
 });

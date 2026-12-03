@@ -61,6 +61,7 @@
   import { keepHeadingFocus } from '../lib/focus';
   import { jitter } from '../lib/jitter';
   import { formatDateTime, formatDayTime, scoreParts } from '../lib/format';
+  import { banMessage } from '../lib/bans';
   import { setTitle } from '../lib/head';
   import { routeTitle } from '../lib/routing';
   import { navigate } from '../lib/router.svelte';
@@ -497,6 +498,9 @@
   {:else if page.state === 'error'}
     <PageState kind="error" message={page.error} onretry={() => load()} />
   {/if}
+{:else if contest.ban && !contest.organiser}
+  <PageHeader title={contest.title} back={{ href: '/', label: 'Your contests' }} />
+  <PageState kind="forbidden" message={banMessage(contest.ban, contest.title)} />
 {:else if showWorkspace && currentProblem}
   {#key `${current}:${phase}`}
     <Workspace

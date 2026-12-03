@@ -50,6 +50,8 @@ type APIError struct {
 	// Existing describes what a conflict is with, when the caller needs more
 	// than a sentence to choose: the problem a pack's slug collides with.
 	Existing any `json:"existing,omitempty"`
+	// Ban tells a banned student the scope and end of the ban, never its reason.
+	Ban any `json:"ban,omitempty"`
 	// SentBack is what an AI edit refused: the model's own answers, shown
 	// with the refusal and never stored.
 	SentBack any `json:"sent_back,omitempty"`

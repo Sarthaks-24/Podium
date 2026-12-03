@@ -12,6 +12,7 @@
  * rate limit). A network failure throws ApiError with code "network". A
  * 204 response resolves to undefined.
  */
+import { parseBan, type BanNote } from './bans';
 
 /** An API failure with the server's machine code and human sentence. */
 export class ApiError extends Error {
@@ -29,12 +30,14 @@ export class ApiError extends Error {
   readonly existing: unknown;
   /** What a refused AI edit says the model sent back, as the server wrote it, or null. */
   readonly sentBack: unknown;
+  /** The scope and end of the ban behind a battle_blocked refusal, or null. */
+  readonly ban: BanNote | null;
 
   constructor(
     status: number,
     code: string,
     message: string,
-    details: { fields?: Record<string, string>; problems?: string[]; retryAfter?: number | null; suggestedSlug?: string; existing?: unknown; sentBack?: unknown } = {},
+    details: { fields?: Record<string, string>; problems?: string[]; retryAfter?: number | null; suggestedSlug?: string; existing?: unknown; sentBack?: unknown; ban?: BanNote | null } = {},
   ) {
     super(message);
     this.name = 'ApiError';
@@ -46,6 +49,7 @@ export class ApiError extends Error {
     this.suggestedSlug = details.suggestedSlug ?? '';
     this.existing = details.existing ?? null;
     this.sentBack = details.sentBack ?? null;
+    this.ban = details.ban ?? null;
   }
 }
 
@@ -85,7 +89,7 @@ function errorFromBody(status: number, body: unknown): ApiError {
   if (typeof body === 'object' && body !== null && 'error' in body) {
     const err = (body as { error: unknown }).error;
     if (typeof err === 'object' && err !== null) {
-      const { code, message, fields, problems, retry_after_s: retry, suggested_slug: suggested, existing, sent_back: sentBack } = err as Record<string, unknown>;
+      const { code, message, fields, problems, retry_after_s: retry, suggested_slug: suggested, existing, sent_back: sentBack, ban } = err as Record<string, unknown>;
       if (typeof code === 'string' && typeof message === 'string' && message !== '') {
         return new ApiError(status, code, message, {
           fields: stringMap(fields),
@@ -94,6 +98,7 @@ function errorFromBody(status: number, body: unknown): ApiError {
           suggestedSlug: typeof suggested === 'string' ? suggested : '',
           existing,
           sentBack,
+          ban: parseBan(ban),
         });
       }
     }

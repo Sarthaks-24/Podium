@@ -10,16 +10,17 @@
   import { onMount } from 'svelte';
   import PageHeader from '../../components/PageHeader.svelte';
   import PageState from '../../components/PageState.svelte';
-  import { errorText } from '../../lib/api';
+  import { ApiError, errorText } from '../../lib/api';
   import { setTitle } from '../../lib/head';
   import { navigate } from '../../lib/router.svelte';
   import { routeTitle } from '../../lib/routing';
   import { battlesAreOff, isBlocked, isMissing, joinRoom, normaliseCode, roomPath, validCode } from './api';
   import Refusal from './Refusal.svelte';
+  import type { BanNote } from '../../lib/bans';
 
   let { code }: { code: string } = $props();
-
   let phase = $state<'joining' | 'off' | 'blocked' | 'failed'>('joining');
+  let ban = $state<BanNote | null>(null);
   let message = $state('');
 
   async function join() {
@@ -34,7 +35,10 @@
       const room = await joinRoom(wanted);
       navigate(roomPath(room), { replace: true });
     } catch (e) {
-      if (isBlocked(e)) phase = 'blocked';
+      if (isBlocked(e)) {
+        phase = 'blocked';
+        ban = e instanceof ApiError ? e.ban : null;
+      }
       else if (isMissing(e)) {
         if (await battlesAreOff()) phase = 'off';
         else {
@@ -61,7 +65,7 @@
 {:else if phase === 'off'}
   <Refusal kind="off" />
 {:else if phase === 'blocked'}
-  <Refusal kind="blocked" />
+  <Refusal kind="blocked" {ban} />
 {:else}
   <div class="banner banner-error msg" role="alert"><p>{message}</p></div>
   <p class="action-row again">

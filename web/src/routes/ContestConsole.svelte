@@ -2,7 +2,7 @@
   ContestConsole: the organiser's live view of one contest at
   /admin/contests/{id}/console, laid out for contest day. One sentence
   says how it is going, with a late judge or a slow queue first; the
-  actions (Announce, Extend, Extra time, Pause judging) are dialogs that
+  actions (Announce, Extend, Extra time, Ban a student, Pause judging) are dialogs that
   stay closed until used, and banners appear only when something needs
   action. Questions sit beside the overview and the submissions feed from
   1024 px and become tabs on phones. Actions that change what students see
@@ -23,6 +23,7 @@
   import PageState from '../components/PageState.svelte';
   import Tabs from '../components/Tabs.svelte';
   import AnnounceDialog from '../components/console/AnnounceDialog.svelte';
+  import BanStudentDialog from '../components/console/BanStudentDialog.svelte';
   import ChangesDialog from '../components/console/ChangesDialog.svelte';
   import ExtendDialog from '../components/console/ExtendDialog.svelte';
   import ExtraTimeDialog from '../components/console/ExtraTimeDialog.svelte';
@@ -69,7 +70,7 @@
   let sideError = $state('');
   let clarifications = $state.raw<Clarification[]>([]);
   let announcements = $state.raw<Announcement[]>([]);
-  let students = $state.raw<{ user_id: number; name: string }[]>([]);
+  let students = $state.raw<{ user_id: number; name: string; email?: string }[]>([]);
   let autoRefresh = $state(true);
   let feed: ReturnType<typeof Feed> | undefined = $state();
   let viewedCode = $state<{ name: string; label: string; source: string } | null>(null);
@@ -119,6 +120,7 @@
   let announcePending = false;
   let extendOpen = $state(false);
   let extraOpen = $state(false);
+  let banOpen = $state(false);
   let changesOpen = $state(false);
   let changesKey = $state(0);
   let troubleOpen = $state(false);
@@ -221,7 +223,7 @@
   async function loadStudents() {
     try {
       const s = await getJSON<Standings>(`${base}/standings`);
-      students = s.rows.map((r) => ({ user_id: r.user_id, name: studentChoice(r) })).sort((a, b) => a.name.localeCompare(b.name));
+      students = s.rows.map((r) => ({ user_id: r.user_id, name: studentChoice(r), email: r.email })).sort((a, b) => a.name.localeCompare(b.name));
     } catch (e) {
       // Keep the last list: an empty one would read as "nobody started".
       handleAuth(e);
@@ -436,6 +438,12 @@
     await loadContest(true);
   }
 
+  async function afterBan(message: string) {
+    banOpen = false;
+    showToast(message);
+    await loadContest(true);
+  }
+
   async function afterPost() {
     announceOpen = false;
     showToast('Posted the announcement');
@@ -570,6 +578,7 @@
       <button type="button" class="btn btn-secondary btn-compact" onclick={() => (announceOpen = true)}>Announce</button>
       <button type="button" class="btn btn-secondary btn-compact" onclick={() => (extendOpen = true)}>Extend</button>
       <button type="button" class="btn btn-secondary btn-compact" onclick={() => (extraOpen = true)}>Extra time</button>
+      <button type="button" class="btn btn-secondary btn-compact" onclick={() => (banOpen = true)}>Ban a student</button>
       {#if contest.paused}
         <button type="button" class="btn btn-primary btn-compact" onclick={resume}>Resume judging</button>
       {:else}
@@ -702,6 +711,7 @@
     onclose={() => (extraOpen = false)}
     ondone={afterExtra}
   />
+  <BanStudentDialog open={banOpen} contestId={contest.id} {students} onclose={() => (banOpen = false)} ondone={afterBan} />
   <ChangesDialog open={changesOpen} {base} {names} refresh={changesKey} onclose={() => (changesOpen = false)} />
   <TroubleDialog open={troubleOpen} onclose={() => (troubleOpen = false)} />
 

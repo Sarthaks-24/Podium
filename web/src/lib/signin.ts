@@ -6,13 +6,15 @@
  * so nothing is ever rendered with {@html}.
  */
 
+import { banMessage } from './bans';
+
 /** A piece of a message: text, or an email address shown as a mailto link. */
 export type MessagePart = string | { email: string };
 
 /** The error codes /api/auth/google/callback can send back (docs/API.md). */
-export type SignInErrorCode = 'not_listed' | 'closed' | 'unverified' | 'disabled' | 'account' | 'expired' | 'google' | 'server' | 'rate_limited';
+export type SignInErrorCode = 'not_listed' | 'closed' | 'unverified' | 'disabled' | 'banned' | 'account' | 'expired' | 'google' | 'server' | 'rate_limited';
 
-const ERROR_CODES: readonly SignInErrorCode[] = ['not_listed', 'closed', 'unverified', 'disabled', 'account', 'expired', 'google', 'server', 'rate_limited'];
+const ERROR_CODES: readonly SignInErrorCode[] = ['not_listed', 'closed', 'unverified', 'disabled', 'banned', 'account', 'expired', 'google', 'server', 'rate_limited'];
 
 /** Narrows a ?error= value to a known code, or null. A bookmarked v3 "domain" reads as not on the list. */
 export function parseErrorCode(value: string | null): SignInErrorCode | null {
@@ -33,6 +35,7 @@ function contact(email: string): MessagePart {
 export function errorMessage(
   code: SignInErrorCode | null,
   contactEmail: string,
+  bannedUntil: number | null = null,
 ): MessagePart[] | null {
   const who = contact(contactEmail);
   switch (code) {
@@ -44,6 +47,8 @@ export function errorMessage(
       return ['Google has not verified this email address yet. Verify it with Google, then try again.'];
     case 'disabled':
       return ['This account has been disabled. Ask ', who, ' if you think this is a mistake.'];
+    case 'banned':
+      return [banMessage({ scope: 'site', until: bannedUntil })];
     case 'account':
       return [
         'This email is linked to a different Google account. Ask ',

@@ -34,6 +34,8 @@ type contestSummaryJSON struct {
 	State        string      `json:"state"`
 	MyScore      *int        `json:"my_score"`
 	MyWindow     *windowJSON `json:"my_window"`
+	// Ban is the live ban that stops this student, without its reason.
+	Ban *auth.BanNote `json:"ban,omitempty"`
 }
 
 type rulesJSON struct {
@@ -210,6 +212,9 @@ func (d *Handlers) summary(ctx context.Context, c *Contest, userID int64, organi
 		return out, st, nil
 	}
 	out.State = c.StateFor(st, now)
+	if st.Ban != nil {
+		out.Ban = st.Ban.Note()
+	}
 	if st.HasClock {
 		out.MyWindow = &windowJSON{StartedAt: st.Window.Opens.UnixMilli(), EndsAt: st.Window.Ends.UnixMilli()}
 	}

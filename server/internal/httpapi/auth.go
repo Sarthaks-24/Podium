@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -271,6 +272,7 @@ func (d Deps) googleCallback(w http.ResponseWriter, r *http.Request) {
 		fail("google")
 		return
 	}
+	var banned *auth.BannedError
 	u, token, st, err := d.Auth.SignInKeep(r.Context(), id, httpx.ClientIP(r), r.UserAgent(), f.Remember)
 	switch {
 	case errors.Is(err, auth.ErrNotListed):
@@ -282,6 +284,14 @@ func (d Deps) googleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, auth.ErrUnverified):
 		fail("unverified")
+		return
+	case errors.As(err, &banned):
+		d.Log.Info("sign-in refused: site ban", "domain", auth.DomainOf(id.Email))
+		until := int64(0)
+		if banned.Until != nil {
+			until = *banned.Until
+		}
+		fail("banned&until=" + strconv.FormatInt(until, 10))
 		return
 	case errors.Is(err, auth.ErrDisabled):
 		d.Log.Info("sign-in refused: account disabled", "domain", auth.DomainOf(id.Email))

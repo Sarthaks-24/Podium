@@ -89,6 +89,7 @@ const SUMMARY: Keys<ContestSummary> = {
   my_score: 'required',
   max_score: 'optional',
   my_window: 'required',
+  ban: 'optional',
 };
 const LIST: Keys<ContestList> = { live: 'required', upcoming: 'required', past: 'required', server_now: 'optional' };
 const RULES: Keys<ContestRules> = {

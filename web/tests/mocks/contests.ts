@@ -82,6 +82,10 @@ export interface Options {
   shownInPractice?: number[];
   /** A validated problem still tagged "AI draft", which a contest refuses. */
   aiDraftInBank?: boolean;
+  /** The live ban on this student, as the contest answers it: scope and end, never the reason (F3b). */
+  ban?: { scope: string; until: number | null };
+  /** Console standings rows carry an email, as the server sends them (F3b). */
+  rowEmails?: boolean;
   /** A second live contest in the student's list, under the pinned one (C1-031). */
   secondLive?: boolean;
   /** PUT settings may publish (by default it refuses with a changed problem, P3). */
@@ -215,6 +219,8 @@ export async function mockApi(page: Page, options: Options = {}) {
     announcements: [] as Json[],
     clarifications: [] as Json[],
     stream: [] as { type: string; data: Json }[],
+    /** The ban the contest answers with; a test sets it, then pushes a contest event. */
+    ban: (options.ban ?? null) as { scope: string; until: number | null } | null,
     starts: 0,
     submits: [] as Json[],
     /** Draft saves on the contest's workspace routes (P5 sign-out guard). */
@@ -341,6 +347,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     organiser: state.who === 'organiser',
     organised_by: ['Priya Sharma', 'Ravi Kumar'],
     contact_email: options.contestContact ?? '',
+    ...(state.ban ? { ban: state.ban } : {}),
     graded: options.graded ?? false,
     announcements: state.announcements,
     my_clarifications: state.clarifications,
@@ -778,7 +785,9 @@ export async function mockApi(page: Page, options: Options = {}) {
       }
       if (path === '/api/admin/contests/4/standings' && method === 'GET') {
         const updated = options.zeroB ? { board_updated_at: now - 3_600_000, board_update_reason: 'review_decision' } : { board_updated_at: null, board_update_reason: null };
-        return json(route, 200, url.searchParams.get('variant') === 'frozen' ? { ...frozenBoard(), me: null, ...updated } : { ...fullBoard(), me: null, final: true, ...updated });
+        const board: Json = url.searchParams.get('variant') === 'frozen' ? { ...frozenBoard(), me: null, ...updated } : { ...fullBoard(), me: null, final: true, ...updated };
+        if (options.rowEmails) board.rows = (board.rows as Json[]).map((r) => ({ ...r, email: `student${r.user_id}@college.edu` }));
+        return json(route, 200, board);
       }
       if (path === '/api/admin/contests/4/class' && method === 'GET') {
         if (options.notFinal) return apiError(route, 409, 'not_final', 'The class view opens when the results are final.');

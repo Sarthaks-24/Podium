@@ -106,6 +106,14 @@ for (const theme of THEMES) {
   });
 }
 
+test('a site ban refuses sign-in with the ban message, never a reason (F3b)', async ({ page }) => {
+  await mockApi(page, 'signed-out');
+  await page.goto('/signin?error=banned');
+  await expect(page.getByRole('alert')).toHaveText('Your account is banned until an admin lifts the ban.');
+  await page.goto('/signin?error=banned&until=' + (Date.now() + 86_400_000));
+  await expect(page.getByRole('alert')).toHaveText(/^Your account is banned until \d{1,2} \w{3} \d{4} \d\d:\d\d\.$/);
+});
+
 test('sign-in names the organisation and how to reach it, and explains a rate limit (FP.3)', async ({ page }) => {
   await mockApi(page, 'signed-out');
   await page.goto('/signin?error=rate_limited');

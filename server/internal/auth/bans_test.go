@@ -298,3 +298,58 @@ func TestSiteBanStopsStream(t *testing.T) {
 		t.Errorf("%d sessions left", n)
 	}
 }
+
+// Several live bans: the widest scope is the one a student sees, and equal
+// scopes show the latest end, a ban with no end counting as the latest.
+func TestActiveBanShowsWidestThenLatest(t *testing.T) {
+	f := newBanFixture(t)
+	id := f.actor("stu@college.edu").ID
+	soon := f.c.now().Add(time.Hour).UnixMilli()
+	later := f.c.now().Add(48 * time.Hour).UnixMilli()
+	add := func(scope string, contest any, until any) {
+		t.Helper()
+		if _, err := f.s.DB.Exec(`INSERT INTO bans (user_id, scope, contest_id, reason, at, until) VALUES (?, ?, ?, 'a long enough reason', 0, ?)`, id, scope, contest, until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := func(scope string, contest int64) *auth.Ban {
+		t.Helper()
+		b, err := auth.ActiveBan(context.Background(), f.s.DB, id, scope, contest, f.c.now())
+		if err != nil || b == nil {
+			t.Fatalf("%s: %v %v", scope, b, err)
+		}
+		return b
+	}
+	add("battles", nil, soon)
+	add("contest", 5, soon)
+	add("contests", nil, soon)
+	if b := ask("contest", 5); b.Scope != "contests" {
+		t.Errorf("contests beats contest: %s", b.Scope)
+	}
+	add("contests", nil, later)
+	if b := ask("contest", 5); b.Scope != "contests" || b.Until == nil || *b.Until != later {
+		t.Errorf("equal scopes, latest end: %+v", b)
+	}
+	add("contests", nil, nil)
+	if b := ask("contest", 5); b.Until != nil {
+		t.Errorf("no end is the latest: %+v", b)
+	}
+	add("site", nil, soon)
+	if b := ask("battles", 0); b.Scope != "site" {
+		t.Errorf("site beats battles: %s", b.Scope)
+	}
+}
+
+// A site ban refuses sign-in with an error that carries the end and still
+// counts as a refused account.
+func TestBannedErrorCarriesTheEnd(t *testing.T) {
+	until := int64(5)
+	err := error(&auth.BannedError{Until: &until})
+	if !errors.Is(err, auth.ErrDisabled) {
+		t.Error("a site ban is not a disabled account")
+	}
+	var be *auth.BannedError
+	if !errors.As(err, &be) || be.Until == nil || *be.Until != 5 {
+		t.Errorf("end lost: %+v", be)
+	}
+}

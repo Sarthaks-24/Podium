@@ -40,6 +40,7 @@
   } from './api';
   import { watchRoom } from './live';
   import Refusal from './Refusal.svelte';
+  import type { BanNote } from '../../lib/bans';
   import RoomForm from './RoomForm.svelte';
 
   let { code: raw }: { code: string } = $props();
@@ -48,6 +49,7 @@
 
   let room = $state<Room | null>(null);
   let phase = $state<'loading' | 'ready' | 'gone' | 'off' | 'blocked' | 'error'>('loading');
+  let ban = $state<BanNote | null>(null);
   let loadError = $state('');
   let pool = $state<Pool | null>(null);
   let editing = $state(false);
@@ -101,7 +103,10 @@
     try {
       await run();
     } catch (e) {
-      if (isBlocked(e)) phase = 'blocked';
+      if (isBlocked(e)) {
+        phase = 'blocked';
+        ban = e instanceof ApiError ? e.ban : null;
+      }
       else {
         error = errorText(e);
         if (e instanceof ApiError) fields = { ...e.fields };
@@ -144,7 +149,7 @@
 <PageHeader title="Waiting room" back={{ href: '/battles', label: 'Battles' }} />
 
 {#if phase === 'blocked'}
-  <Refusal kind="blocked" />
+  <Refusal kind="blocked" {ban} />
 {:else if phase === 'off'}
   <Refusal kind="off" />
 {:else if phase === 'gone'}

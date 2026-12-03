@@ -164,6 +164,7 @@ On failure it redirects to `/signin?error=<code>`:
 | `not_listed` | the email is not on the list of people; the page says "Your email is not on the list for this site. Ask the organiser to add it." (a v1.2 `domain` link reads the same) |
 | `unverified` | Google has not verified the address |
 | `disabled` | an owner disabled the account |
+| `banned` | a site ban; the sign-in page also gets `until`, the end as Unix ms, or `0` for a ban with no end. The reason is never sent |
 | `account` | the address is linked to a different Google account (an owner can reset the link) |
 | `expired` | the attempt took too long, was started in another tab, or was already finished once |
 | `google` | Google refused, or the person cancelled, or the answer could not be verified |
@@ -564,7 +565,7 @@ A room is one battle from its waiting time to its end. A host makes it, others j
 - Join is one transaction: the room must be waiting, under `players_max` (the settings route) and the student not blocked. A player who left may rejoin until the end, including a running room.
 - Limits: 10 rooms created per hour per student (counted from stored rows), 30 joins per hour per student (in memory, reset by a restart): 429 `rate_limited`.
 - The battle sweep runs every 10 seconds on the server: it ends running rooms at `ends_at` (`timer`), ends rooms where every player is finished (`all_finished`), and closes rooms that waited 30 minutes.
-- Refusals: 400 `bad_request` (the message says which field); 403 `battle_blocked` "You can't play battles right now. Ask an admin."; 403 `not_host`; 404 `not_found`; 409 `contest_running` "Battles can't start while a contest is running. Try again after it ends." (when `battles_during_contest` is off and a contest is in progress); 409 `has_open_room`, `in_other_room`, `room_full`, `not_waiting`, `not_running`, `not_open`, `not_player`, `no_players`, `no_problems`, `gave_up`; 429 `rate_limited`; 503 `code_busy` "Try again." after 10 codes were taken. A contest is in progress when it is published, not archived, started, and not yet over for everyone.
+- Refusals: 400 `bad_request` (the message says which field); 403 `battle_blocked` "You can't play battles right now. Ask an admin." with `error.ban` `{scope, until}` (never the reason); 403 `not_host`; 404 `not_found`; 409 `contest_running` "Battles can't start while a contest is running. Try again after it ends." (when `battles_during_contest` is off and a contest is in progress); 409 `has_open_room`, `in_other_room`, `room_full`, `not_waiting`, `not_running`, `not_open`, `not_player`, `no_players`, `no_problems`, `gave_up`; 429 `rate_limited`; 503 `code_busy` "Try again." after 10 codes were taken. A contest is in progress when it is published, not archived, started, and not yet over for everyone.
 - Every student room route answers 404 while `battles_on` is off.
 
 ### Battle judging (stage F)
@@ -930,6 +931,7 @@ Every route needs a signed-in user. A published, unarchived contest is open to s
 | `state` | for this student: `upcoming`, `live`, `frozen` (during the freeze), `ended`, or `practice` (ended, practice open). Extra time keeps it `live` for them |
 | `my_score` | their total from their own submissions, never frozen; `null` before they accept the rules |
 | `my_window` | their own time: the contest's start to its close plus their extra time |
+| `ban` | only when a live ban stops this student: `{scope, until}`, `until` in Unix ms or `null`. The reason is never sent |
 
 `Contest` adds:
 

@@ -13,6 +13,7 @@
  * the console's opening sentence, and the templates and standard answers
  * the console offers.
  */
+import type { BanNote } from './bans';
 import { countOf, formatDateTime } from './format';
 import type { ProblemPin } from './history';
 import { LANGUAGES, type Language } from './problems';
@@ -28,6 +29,8 @@ export interface StudentWindow {
 /** One row of GET /api/contests. ends_at includes any contest-wide extension. */
 export interface ContestSummary {
   slug: string;
+  /** The live ban that stops this student, without its reason. */
+  ban?: BanNote;
   title: string;
   starts_at: number;
   ends_at: number;

@@ -35,7 +35,7 @@
   const ready = $derived(runMode.status !== 'loading');
   const testing = $derived(runMode.mode === 'testing');
   const org = $derived(runMode.organisation);
-  const error = $derived(ready ? errorMessage(errorCode, runMode.contactEmail) : null);
+  const error = $derived(ready ? errorMessage(errorCode, runMode.contactEmail, Number(router.query.get('until')) || null) : null);
   const keep = $derived(runMode.keep);
   let remember = $state(false);
 

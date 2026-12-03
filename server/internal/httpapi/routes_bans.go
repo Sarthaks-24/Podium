@@ -151,6 +151,7 @@ func (d Deps) makeBan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.recordContestBan(r.Context(), u, b, contests.AuditBan, b.Reason)
+	d.nudgeBanned(b)
 	httpx.WriteJSON(w, http.StatusCreated, b)
 }
 
@@ -212,5 +213,20 @@ func (d Deps) liftBan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.recordContestBan(r.Context(), u, b, contests.AuditBanLifted, req.Reason)
+	d.nudgeBanned(b)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// nudgeBanned tells the student's open contest pages to reload, so a ban or a
+// lift shows at once. A contest ban names its contest; a contests ban names
+// none, which every contest page of that student takes as its own.
+func (d Deps) nudgeBanned(b *auth.Ban) {
+	if d.Hub == nil || (b.Scope != auth.BanContest && b.Scope != auth.BanContests) {
+		return
+	}
+	v := map[string]any{}
+	if b.ContestID != nil {
+		v["contest"] = *b.ContestID
+	}
+	d.Hub.Publish(b.UserID, contests.EventContest, v)
 }

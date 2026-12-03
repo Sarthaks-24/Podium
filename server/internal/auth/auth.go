@@ -234,7 +234,7 @@ func (s *Service) SignInKeep(ctx context.Context, id Identity, ip, userAgent str
 	if b, err := ActiveBan(ctx, tx, userID, BanSite, 0, s.now()); err != nil {
 		return User{}, "", Started{}, err
 	} else if b != nil {
-		return User{}, "", Started{}, ErrDisabled
+		return User{}, "", Started{}, &BannedError{Until: b.Until}
 	}
 	// A closed switch keeps everyone below admin out, so admins and owners
 	// can always get in to open it again.

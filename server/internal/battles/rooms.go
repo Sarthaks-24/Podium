@@ -337,11 +337,10 @@ func (s *Service) newCode() string {
 	return string(b)
 }
 
-// blockedTx reports whether a battles or site ban refuses the student, inside
-// tx. A database error is returned, so every caller refuses.
-func (s *Service) blockedTx(ctx context.Context, q querier, id int64) (bool, error) {
-	b, err := auth.ActiveBan(ctx, q, id, auth.BanBattles, 0, s.now())
-	return b != nil, err
+// blockedTx returns the battles or site ban that refuses the student, inside
+// tx, or nil. A database error is returned, so every caller refuses.
+func (s *Service) blockedTx(ctx context.Context, q querier, id int64) (*auth.Ban, error) {
+	return auth.ActiveBan(ctx, q, id, auth.BanBattles, 0, s.now())
 }
 
 // inOtherRoom reports whether the student is, or hosts, an open room other
@@ -409,8 +408,8 @@ func (s *Service) Create(ctx context.Context, hostID int64, in RoomInput) (*Room
 	}
 	if b, err := s.blockedTx(ctx, tx, hostID); err != nil {
 		return nil, err
-	} else if b {
-		return nil, ErrBlocked
+	} else if b != nil {
+		return nil, blockedErr(b)
 	}
 	now := s.now()
 	var recent int
@@ -508,8 +507,8 @@ func (s *Service) Join(ctx context.Context, code string, userID int64) (*Room, e
 	}
 	if b, err := s.blockedTx(ctx, tx, userID); err != nil {
 		return nil, err
-	} else if b {
-		return nil, ErrBlocked
+	} else if b != nil {
+		return nil, blockedErr(b)
 	}
 	r, err := openRoom(ctx, tx, code)
 	if err != nil {

@@ -186,7 +186,7 @@ func TestBattleCreateRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out := ben.do("POST", "/api/battles/rooms", roomBody, s.srv.URL)
-	if code != 403 || fmt.Sprint(out) != "map[error:map[code:battle_blocked message:You can't play battles right now. Ask an admin.]]" {
+	if code != 403 || fmt.Sprint(out) != "map[error:map[ban:map[scope:battles until:<nil>] code:battle_blocked message:You can't play battles right now. Ask an admin.]]" {
 		t.Errorf("blocked create: %d %v", code, out)
 	}
 }
