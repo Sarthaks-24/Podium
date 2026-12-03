@@ -199,6 +199,9 @@ func settingChanges(c *Contest, e Edit) map[string]change {
 	add("count_focus", c.Exam.CountFocus, e.Exam.CountFocus)
 	add("block_paste", c.Exam.BlockPaste, e.Exam.BlockPaste)
 	add("block_copy", c.Exam.BlockCopy, e.Exam.BlockCopy)
+	add("exam_mode", c.Exam.ExamMode, e.Exam.ExamMode)
+	add("exam_exit_limit", c.Exam.ExamExitLimit, e.Exam.ExamExitLimit)
+	add("exam_on_limit", c.Exam.ExamOnLimit, e.Exam.ExamOnLimit)
 	return out
 }
 

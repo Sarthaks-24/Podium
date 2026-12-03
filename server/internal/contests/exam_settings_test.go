@@ -1,0 +1,90 @@
+package contests
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Sarthaks-24/podium/internal/auth"
+)
+
+func examEdit(c *Contest, mutate func(*Edit)) Edit {
+	e := Edit{Title: c.Title, StartsAt: c.Schedule.StartsAt, EndsAt: c.Schedule.EndsAt, PracticeAfterEnd: true, MinGapS: 30,
+		MaxPerProblem: 15, Languages: c.Languages, FreezeMinutes: 30, Exam: c.Exam}
+	mutate(&e)
+	return e
+}
+
+func TestExamModeForcesOptions(t *testing.T) {
+	r := newSvc(t)
+	c := r.contest(t, func(e *Edit) { e.Exam = ExamOptions{ExamMode: true, ExamExitLimit: 2} })
+	x := c.Exam
+	if !x.ExamMode || !x.FullScreen || !x.CountFocus || !x.BlockPaste || !x.BlockCopy || x.ExamExitLimit != 2 || x.ExamOnLimit != OnLimitEnd {
+		t.Fatalf("created exam options %+v", x)
+	}
+	u, err := r.svc.Update(context.Background(), c.ID, examEdit(c, func(e *Edit) { e.Exam = ExamOptions{ExamMode: true, ExamExitLimit: 2, ExamOnLimit: OnLimitRecord} }), owner)
+	if err != nil || !u.Exam.FullScreen || !u.Exam.BlockCopy || u.Exam.ExamOnLimit != OnLimitRecord {
+		t.Fatalf("update: %v %+v", err, u)
+	}
+	if _, err := r.svc.Update(context.Background(), c.ID, examEdit(c, func(e *Edit) { e.Exam = ExamOptions{ExamMode: true, ExamExitLimit: 21} }), owner); err == nil {
+		t.Error("limit 21 accepted")
+	}
+}
+
+func TestExamModeLockedAfterStart(t *testing.T) {
+	r := newSvc(t)
+	ctx := context.Background()
+	c := r.contest(t, func(e *Edit) { e.Exam = ExamOptions{ExamMode: true, ExamExitLimit: 3} })
+	*r.now = at(1)
+	_, err := r.svc.Update(ctx, c.ID, examEdit(c, func(e *Edit) { e.Exam.ExamMode = false }), owner)
+	if fe, ok := err.(FieldErrors); !ok || fe["exam_mode"] == "" {
+		t.Fatalf("turning exam mode off after the start: %v", err)
+	}
+	_, err = r.svc.Update(ctx, c.ID, examEdit(c, func(e *Edit) { e.Exam.ExamExitLimit = 5 }), owner)
+	if fe, ok := err.(FieldErrors); !ok || fe["exam_exit_limit"] == "" {
+		t.Fatalf("changing the limit after the start: %v", err)
+	}
+}
+
+func TestOnLimitChangeableAfterStart(t *testing.T) {
+	r := newSvc(t)
+	c := r.contest(t, func(e *Edit) { e.Exam = ExamOptions{ExamMode: true, ExamExitLimit: 3} })
+	*r.now = at(1)
+	u, err := r.svc.Update(context.Background(), c.ID, examEdit(c, func(e *Edit) { e.Exam.ExamOnLimit = OnLimitRecord }), owner)
+	if err != nil || u.Exam.ExamOnLimit != OnLimitRecord {
+		t.Fatalf("on limit after the start: %v", err)
+	}
+}
+
+func TestForgetRemovesExamRows(t *testing.T) {
+	r := newSvc(t)
+	c := r.contest(t, nil)
+	execNoFK(t, r, `INSERT INTO users (id, email, name, role, created_at) VALUES (9, 'ana@college.edu', 'Ana', 'student', 0)`)
+	execNoFK(t, r, `INSERT INTO exam_exits (contest_id, user_id, client_id, window_id, at) VALUES (1, 9, 'c1', 'w', 5), (1, 2, 'c2', 'w', 5)`)
+	execNoFK(t, r, `INSERT INTO exam_signals (contest_id, user_id, kind, window_id, at) VALUES (1, 9, 'devtools_key', 'w', 5), (1, 2, 'devtools_key', 'w', 5)`)
+	_ = c
+	ctx := auth.WithActor(context.Background(), auth.Actor{ID: 1, Email: "owner@college.edu", Role: auth.Owner})
+	a := &auth.Service{DB: r.svc.DB, OwnerEmail: "owner@college.edu", Now: func() time.Time { return *r.now }}
+	if _, err := a.Forget(ctx, "ana@college.edu", true, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, r, `SELECT count(*) FROM exam_exits WHERE user_id = 9`); n != 0 {
+		t.Errorf("%d exit rows left", n)
+	}
+	if n := count(t, r, `SELECT count(*) FROM exam_signals WHERE user_id = 9`); n != 0 {
+		t.Errorf("%d sign rows left", n)
+	}
+	if n := count(t, r, `SELECT count(*) FROM exam_exits`) + count(t, r, `SELECT count(*) FROM exam_signals`); n != 2 {
+		t.Errorf("%d other rows left, want 2", n)
+	}
+}
+
+func TestExamModeCannotTurnOnAfterStart(t *testing.T) {
+	r := newSvc(t)
+	c := r.contest(t, nil)
+	*r.now = at(1)
+	_, err := r.svc.Update(context.Background(), c.ID, examEdit(c, func(e *Edit) { e.Exam.ExamMode = true }), owner)
+	if fe, ok := err.(FieldErrors); !ok || fe["exam_mode"] == "" {
+		t.Fatalf("turning exam mode on after the start: %v", err)
+	}
+}

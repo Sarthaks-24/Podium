@@ -58,6 +58,9 @@
     "block_copy": false,
     "block_paste": false,
     "count_focus": false,
+    "exam_exit_limit": 3,
+    "exam_mode": false,
+    "exam_on_limit": "end",
     "freeze_minutes": 30,
     "full_screen": false,
     "languages": [

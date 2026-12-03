@@ -261,7 +261,8 @@ func (d *Handlers) CreateContest(w http.ResponseWriter, r *http.Request) {
 		ClientKey string `json:"client_key"`
 	}
 	req.contestEdit = contestEdit{PracticeAfterEnd: true, MinGapS: 30, MaxPerProblem: 15,
-		Languages: []string{"cpp17", "java21", "python3", "node22"}}
+		ExamOptions: ExamOptions{ExamExitLimit: 3},
+		Languages:   []string{"cpp17", "java21", "python3", "node22"}}
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}

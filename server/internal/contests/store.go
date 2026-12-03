@@ -120,7 +120,20 @@ type ExamOptions struct {
 	BlockPaste bool `json:"block_paste"`
 	// BlockCopy refuses copies out of the statement.
 	BlockCopy bool `json:"block_copy"`
+	// ExamMode forces the four options above on and turns on the exit
+	// limit. It is fixed once the contest starts.
+	ExamMode bool `json:"exam_mode"`
+	// ExamExitLimit is how many full-screen exits a student may make, 0 to 20.
+	ExamExitLimit int `json:"exam_exit_limit"`
+	// ExamOnLimit is OnLimitEnd or OnLimitRecord. It may change at any time.
+	ExamOnLimit string `json:"exam_on_limit"`
 }
+
+// What happens to a student's attempt when the exit limit is passed.
+const (
+	OnLimitEnd    = "end"
+	OnLimitRecord = "record"
+)
 
 // Honour returns the contest's honour code, or the default.
 func (c *Contest) Honour() string {
@@ -317,6 +330,18 @@ func (e *Edit) check() FieldErrors {
 			errs["languages"] = "Choose languages from the list."
 		}
 	}
+	if e.Exam.ExamOnLimit == "" {
+		e.Exam.ExamOnLimit = OnLimitEnd
+	}
+	if e.Exam.ExamOnLimit != OnLimitEnd && e.Exam.ExamOnLimit != OnLimitRecord {
+		errs["exam_on_limit"] = "Choose end the attempt or record only."
+	}
+	if e.Exam.ExamExitLimit < 0 || e.Exam.ExamExitLimit > 20 {
+		errs["exam_exit_limit"] = "Choose a limit from 0 to 20."
+	}
+	if e.Exam.ExamMode {
+		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy = true, true, true, true
+	}
 	if e.Audience == "" {
 		e.Audience = AudienceEveryone
 	}
@@ -374,11 +399,11 @@ func (s *Service) Create(ctx context.Context, e Edit, by int64, key string) (*Co
 		var id int64
 		err = tx.QueryRowContext(ctx, `INSERT INTO contests (slug, title, description_md, starts_at, ends_at,
 			freeze_minutes, published, practice_after_end, min_gap_s, max_per_problem, unlimited_submissions, languages, honour_text, hold_reveal,
-			full_screen, count_focus, block_paste, block_copy, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 			slug, e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 			e.FreezeMinutes, e.PracticeAfterEnd, e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
-			e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy,
+			e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit,
 			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded).Scan(&id)
 		if db.IsUnique(err) {
 			tx.Rollback()
@@ -464,6 +489,16 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 	if e.Graded != c.Graded && !s.now().Before(c.Schedule.StartsAt) {
 		return nil, FieldErrors{"graded": "Graded can't change after the contest starts."}
 	}
+	// Exam mode and its limit are part of what students sign up for, so they
+	// are fixed once the contest has started. What happens at the limit is not.
+	if !s.now().Before(c.Schedule.StartsAt) {
+		if e.Exam.ExamMode != c.Exam.ExamMode {
+			return nil, FieldErrors{"exam_mode": "Exam mode can't change after the contest starts."}
+		}
+		if (e.Exam.ExamMode || c.Exam.ExamMode) && e.Exam.ExamExitLimit != c.Exam.ExamExitLimit {
+			return nil, FieldErrors{"exam_exit_limit": "The exit limit can't change after the contest starts."}
+		}
+	}
 	// The slug was derived at create and stays, so links keep working.
 	e.Slug = c.Slug
 	if e.LockedCode == "" {
@@ -472,11 +507,11 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 	langs, _ := json.Marshal(e.Languages)
 	_, err = tx.ExecContext(ctx, `UPDATE contests SET title = ?, description_md = ?, starts_at = ?, ends_at = ?,
 		freeze_minutes = ?, published = ?, practice_after_end = ?, min_gap_s = ?, max_per_problem = ?, unlimited_submissions = ?, languages = ?, honour_text = ?,
-		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, updated_at = ? WHERE id = ?`,
+		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, exam_mode = ?, exam_exit_limit = ?, exam_on_limit = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, updated_at = ? WHERE id = ?`,
 		e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 		e.FreezeMinutes, e.Published, e.PracticeAfterEnd,
 		e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
-		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, s.now().UnixMilli(), id)
+		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, s.now().UnixMilli(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -529,7 +564,7 @@ func (s *Service) repeated(ctx context.Context, byKey string, by int64, key stri
 const contestColumns = `id, slug, title, description_md, starts_at, ends_at, freeze_minutes,
 	published, practice_after_end, min_gap_s, max_per_problem, unlimited_submissions,
 	languages, honour_text, editorial_md, editorial_published, paused, extended_minutes, hold_reveal, coalesce(revealed_at, 0),
-	full_screen, count_focus, block_paste, block_copy, archived,
+	full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, archived,
 	coalesce(created_by, 0), created_at, updated_at,
 	(SELECT coalesce(max(minutes), 0) FROM contest_extensions e WHERE e.contest_id = contests.id), audience, archived_slug, contact_email, locked_code, graded`
 
@@ -541,7 +576,7 @@ func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	err := sc.Scan(&c.ID, &c.Slug, &c.Title, &c.Description, &starts, &ends, &freeze,
 		&c.Published, &c.PracticeAfterEnd, &gap,
 		&c.MaxPerProblem, &c.UnlimitedSubmissions, &langs, &c.HonourText, &c.Editorial, &c.EditorialPublished, &c.Paused, &extended, &c.HoldReveal, &revealed,
-		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded)
+		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Exam.ExamMode, &c.Exam.ExamExitLimit, &c.Exam.ExamOnLimit, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
