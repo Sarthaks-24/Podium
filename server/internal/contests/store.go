@@ -1339,7 +1339,9 @@ type StudentState struct {
 	Window   Window
 	HasClock bool // always true since the start window was cut; kept for the handlers
 	Open     bool // may submit for the score now
-	Over     bool // their window has ended, or a ban closed it
+	Over     bool // their window has ended, or a ban or an early end closed it
+	// EndedEarly is true when exam mode ended the attempt (exit limit).
+	EndedEarly bool
 	// Ban is the live ban that closed the window, nil when there is none.
 	// Lifting it reopens the window; the personal end never moves.
 	Ban *auth.Ban
@@ -1356,8 +1358,9 @@ func (s *Service) State(ctx context.Context, c *Contest, userID int64) (StudentS
 func (s *Service) StateAt(ctx context.Context, c *Contest, userID int64, now time.Time) (StudentState, error) {
 	var st StudentState
 	var started, accepted int64
-	err := s.DB.QueryRowContext(ctx, "SELECT started_at, honour_accepted_at FROM contest_starts WHERE contest_id = ? AND user_id = ?", c.ID, userID).
-		Scan(&started, &accepted)
+	var endedEarly sql.NullInt64
+	err := s.DB.QueryRowContext(ctx, "SELECT started_at, honour_accepted_at, ended_early_at FROM contest_starts WHERE contest_id = ? AND user_id = ?", c.ID, userID).
+		Scan(&started, &accepted, &endedEarly)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return st, err
 	}
@@ -1370,7 +1373,8 @@ func (s *Service) StateAt(ctx context.Context, c *Contest, userID int64, now tim
 	}
 	st.Extension = ext
 	st.Window, st.HasClock = c.Schedule.StudentWindow(ext), true
-	st.Over = !now.Before(st.Window.Ends)
+	st.Over = !now.Before(st.Window.Ends) || endedEarly.Valid
+	st.EndedEarly = endedEarly.Valid
 	// A failed check refuses: the error is returned and no state with an open window.
 	ban, err := auth.ActiveBan(ctx, s.DB, userID, auth.BanContest, c.ID, now)
 	if err != nil {

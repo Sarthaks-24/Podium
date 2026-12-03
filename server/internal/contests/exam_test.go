@@ -1,0 +1,163 @@
+package contests
+
+import (
+	"context"
+	"testing"
+)
+
+// examRig starts student 2 in an exam contest whose current window is "w1".
+func examRig(t *testing.T, limit int, mutate func(*Edit)) (*svcRig, *Contest) {
+	t.Helper()
+	r := newSvc(t)
+	c := r.contest(t, func(e *Edit) {
+		e.Exam = ExamOptions{ExamMode: true, ExamExitLimit: limit}
+		if mutate != nil {
+			mutate(e)
+		}
+	})
+	*r.now = at(10)
+	if err := r.svc.Start(context.Background(), c, 2, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`UPDATE contest_starts SET window_id = 'w1' WHERE contest_id = ? AND user_id = 2`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	return r, c
+}
+
+func (r *svcRig) exit(t *testing.T, c *Contest, clientID, windowID string, clientAt int64) ExitState {
+	t.Helper()
+	s, err := r.svc.RecordExit(context.Background(), c, 2, clientID, windowID, clientAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestExitsEndAttemptAfterLimit(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	for i, id := range []string{"a", "b", "c"} {
+		if got, want := r.exit(t, c, id, "w1", 0), (ExitState{i + 1, 3, false}); got != want {
+			t.Fatalf("exit %d: %+v want %+v", i+1, got, want)
+		}
+	}
+	if got, want := r.exit(t, c, "d", "w1", 0), (ExitState{4, 3, true}); got != want {
+		t.Fatalf("fourth exit: %+v want %+v", got, want)
+	}
+	st, _ := r.svc.State(context.Background(), c, 2)
+	if st.Open || !st.Over {
+		t.Errorf("window still open after the early end: %+v", st)
+	}
+	var n int
+	r.svc.DB.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = 'exam_ended'`, c.ID).Scan(&n)
+	if n != 1 {
+		t.Errorf("%d exam_ended audit rows", n)
+	}
+	if got := r.exit(t, c, "e", "w1", 0); !got.Ended || got.Exits != 4 {
+		t.Errorf("exit after the end changed state: %+v", got)
+	}
+}
+
+func TestLimitZeroFirstExitEnds(t *testing.T) {
+	r, c := examRig(t, 0, nil)
+	if got, want := r.exit(t, c, "a", "w1", 0), (ExitState{1, 0, true}); got != want {
+		t.Fatalf("%+v want %+v", got, want)
+	}
+}
+
+func TestExitsCountedOnceAcrossRetries(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	for i := 0; i < 5; i++ {
+		if got := r.exit(t, c, "same", "w1", 0); got.Exits != 1 {
+			t.Fatalf("retry %d: %+v", i, got)
+		}
+	}
+}
+
+func TestExitsNotRateLimited(t *testing.T) {
+	r, c := examRig(t, 20, nil)
+	var got ExitState
+	for i := 0; i < 10; i++ {
+		got = r.exit(t, c, string(rune('a'+i)), "w1", 0)
+	}
+	if got.Exits != 10 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestExitsAcrossProblemsCountTogether(t *testing.T) {
+	// An exit belongs to the contest and the student, not to a problem.
+	r, c := examRig(t, 3, nil)
+	r.exit(t, c, "p1", "w1", 0)
+	if got := r.exit(t, c, "p2", "w1", 0); got.Exits != 2 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestExitTimeIsServerTime(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	if _, err := r.svc.DB.Exec(`UPDATE contest_starts SET exits_reset_at = ? WHERE contest_id = ? AND user_id = 2`, at(5).UnixMilli(), c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.exit(t, c, "a", "w1", at(1).UnixMilli()); got.Exits != 1 {
+		t.Fatalf("a back-dated client_at was not counted: %+v", got)
+	}
+}
+
+func TestRecordOnlyNeverEnds(t *testing.T) {
+	r, c := examRig(t, 1, func(e *Edit) { e.Exam.ExamOnLimit = OnLimitRecord })
+	var got ExitState
+	for _, id := range []string{"a", "b", "c"} {
+		got = r.exit(t, c, id, "w1", 0)
+	}
+	if got.Exits != 3 || got.Ended {
+		t.Fatalf("%+v", got)
+	}
+	if st, _ := r.svc.State(context.Background(), c, 2); !st.Open {
+		t.Error("record only closed the window")
+	}
+}
+
+func TestExemptNeverEnds(t *testing.T) {
+	r, c := examRig(t, 1, nil)
+	if _, err := r.svc.DB.Exec(`UPDATE contest_starts SET exempt = 1 WHERE contest_id = ? AND user_id = 2`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	var got ExitState
+	for _, id := range []string{"a", "b", "c"} {
+		got = r.exit(t, c, id, "w1", 0)
+	}
+	if got.Exits != 3 || got.Ended {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestOldWindowExitIgnored(t *testing.T) {
+	r, c := examRig(t, 0, nil)
+	if got := r.exit(t, c, "a", "old", 0); got.Exits != 0 || got.Ended {
+		t.Fatalf("an old window's exit counted: %+v", got)
+	}
+	if got := r.exit(t, c, "b", "", 0); got.Exits != 0 || got.Ended {
+		t.Fatalf("an empty window id counted: %+v", got)
+	}
+}
+
+func TestExitIgnoredWhenNotExamOrNotOpen(t *testing.T) {
+	r, c := examRig(t, 0, func(e *Edit) { e.Exam = ExamOptions{} })
+	if got := r.exit(t, c, "a", "w1", 0); got.Exits != 0 || got.Ended {
+		t.Fatalf("exam mode off: %+v", got)
+	}
+	r2, c2 := examRig(t, 3, nil)
+	*r2.now = at(200) // past the end
+	if got := r2.exit(t, c2, "a", "w1", 0); got.Exits != 0 {
+		t.Fatalf("closed window: %+v", got)
+	}
+	if _, err := r2.svc.RecordExit(context.Background(), c2, 3, "a", "w1", 0); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	r2.svc.DB.QueryRow(`SELECT count(*) FROM exam_exits WHERE user_id = 3`).Scan(&n)
+	if n != 0 {
+		t.Errorf("a student who never started got %d rows", n)
+	}
+}

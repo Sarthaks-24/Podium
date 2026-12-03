@@ -372,6 +372,37 @@ func (d *Handlers) StartContest(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
+// RecordExamExit is POST exam/exit: one full-screen exit, counted once per
+// client id. It answers the student's count and whether the attempt ended.
+func (d *Handlers) RecordExamExit(w http.ResponseWriter, r *http.Request) {
+	c, access, ok := d.studentContest(w, r)
+	if !ok {
+		return
+	}
+	if access != AccessParticipate {
+		d.contestError(w, r, ErrNotFound)
+		return
+	}
+	var req struct {
+		ClientID string `json:"client_id"`
+		WindowID string `json:"window_id"`
+		ClientAt int64  `json:"client_at"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if l := len(req.ClientID); l == 0 || l > 64 || len(req.WindowID) == 0 || len(req.WindowID) > 64 {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_exit", "Send a client id and a window id.")
+		return
+	}
+	out, err := d.Contests.RecordExit(r.Context(), c, auth.UserFrom(r.Context()).ID, req.ClientID, req.WindowID, req.ClientAt)
+	if err != nil {
+		d.internalError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
 // contestTarget is the contest problem a workspace request is about and
 // the rules that apply to the viewer.
 type contestTarget struct {

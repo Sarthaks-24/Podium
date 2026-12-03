@@ -289,6 +289,7 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/run", signedIn(console.RunContestCode))
 	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/submit", signedIn(console.SubmitContestCode))
 	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/events", signedIn(console.RecordContestEvents))
+	mux.HandleFunc("POST /api/contests/{slug}/exam/exit", signedIn(console.RecordExamExit))
 	mux.HandleFunc("GET /api/contests/{slug}/standings", signedIn(d.limitReads(console.GetStandings)))
 	mux.HandleFunc("POST /api/contests/{slug}/clarifications", signedIn(console.AskClarification))
 
