@@ -68,14 +68,20 @@ func (s *Service) publish(ctx context.Context, c *Contest, organisersOnly bool, 
 	}
 	ids, _ := json.Marshal(users)
 	publicEvents := !organisersOnly && c.Published && !c.Archived
+	nowMS := s.now().UnixMilli()
 	rows, err := s.DB.QueryContext(ctx, `SELECT u.id FROM users u
-		WHERE u.id IN (SELECT value FROM json_each(?)) AND u.disabled = 0 AND (
+		WHERE u.id IN (SELECT value FROM json_each(?)) AND u.disabled = 0
+		AND NOT EXISTS (
+			SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.lifted_at IS NULL
+			AND (b.until IS NULL OR b.until > ?)
+			AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = ?))
+		) AND (
 			u.role IN ('admin', 'owner')
 			OR (u.role = 'organiser' AND EXISTS (SELECT 1 FROM contest_organisers o WHERE o.contest_id = ? AND o.user_id = u.id))
 			OR (? AND u.role = 'organiser')
 			OR (? AND u.role = 'student' AND (? = 'everyone'
 				OR EXISTS (SELECT 1 FROM contest_invites i WHERE i.contest_id = ? AND i.user_id = u.id)))
-		)`, string(ids), c.ID, publicEvents, publicEvents, c.Audience, c.ID)
+		)`, string(ids), nowMS, c.ID, c.ID, publicEvents, publicEvents, c.Audience, c.ID)
 	if err != nil {
 		return
 	}

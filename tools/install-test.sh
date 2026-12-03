@@ -875,5 +875,18 @@ else
   fail "schema-unchanged rollback harness failed: $out"
 fi
 
+# Rollback safety: restore_previous_files must not start Litestream before
+# podium-server, and podium-litestream.service must set UMask=0007.
+if grep -q 'podium-litestream' <(fn restore_previous_files | grep -E 'systemctl\s+(start|restart)'); then
+  fail "restore_previous_files starts or restarts podium-litestream before podium-server"
+else
+  pass "restore_previous_files does not start Litestream before podium-server"
+fi
+if grep -Eq '^UMask=0007$' deploy/systemd/podium-litestream.service; then
+  pass "podium-litestream.service sets UMask=0007"
+else
+  fail "podium-litestream.service is missing UMask=0007"
+fi
+
 if (( fails > 0 )); then echo "$fails install.sh check(s) failed"; exit 1; fi
 echo "install.sh checks passed"

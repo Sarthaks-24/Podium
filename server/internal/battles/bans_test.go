@@ -147,3 +147,26 @@ func TestBattlesBannedHostCannotManageRoom(t *testing.T) {
 		t.Errorf("banned host HostEnd: %v, want ErrBlocked", err)
 	}
 }
+
+func TestBanClosesHostedWaitingRoom(t *testing.T) {
+	ctx := context.Background()
+	r := newRoomRig(t)
+	asvc := &auth.Service{DB: r.svc.DB, Now: r.svc.Now, OnBanned: r.svc.OnBanned}
+	if _, err := r.svc.DB.Exec(`INSERT INTO users (id, email, name, role, created_at) VALUES (99, 'owner@college.edu', 'Owner', 'owner', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	owner := auth.Actor{ID: 99, Email: "owner@college.edu", Role: auth.Owner}
+	room := r.create(t, 1)
+	r.joinAll(t, room.Code, 2)
+
+	if _, err := asvc.Ban(ctx, auth.BanInput{Email: "a@college.edu", Scope: auth.BanBattles, Reason: "Abusing battle rooms"}, owner); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := r.svc.DB.QueryRow(`SELECT state FROM battle_rooms WHERE id = ?`, room.ID).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "closed" {
+		t.Errorf("hosted waiting room state after banning host = %q, want closed", state)
+	}
+}

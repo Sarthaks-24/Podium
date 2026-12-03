@@ -53,8 +53,18 @@ async function checkCell(page: Page, s: AuditScreen, width: number, theme: strin
     }
     if (results.violations.length > 0) cell.failures.push(`axe: ${results.violations.map((v) => `${v.id} (${v.nodes.length})`).join(', ')}`);
 
+    // A cover that cannot be dismissed (the exam cover) must survive Escape and keep focus inside itself.
+    if ((await page.locator('dialog[open][data-undismissable]').count()) > 0) {
+      await page.keyboard.press('Escape');
+      if ((await page.locator('dialog[open][data-undismissable]').count()) === 0) cell.failures.push('focus: Escape closed a cover that must stay');
+      const inside = await page.evaluate(() => {
+        const d = document.querySelector('dialog[open][data-undismissable]');
+        return Boolean(d && document.activeElement && d.contains(document.activeElement));
+      });
+      if (!inside) cell.failures.push('focus: focus is not inside the cover');
+    }
     // A dialog open here must give focus back when Escape closes it.
-    if ((await page.locator('dialog[open]').count()) > 0) {
+    if ((await page.locator('dialog[open]:not([data-undismissable])').count()) > 0) {
       await page.keyboard.press('Escape');
       let owner = '';
       try {
@@ -62,7 +72,7 @@ async function checkCell(page: Page, s: AuditScreen, width: number, theme: strin
       } catch {
         // Falls through to the message below.
       }
-      if ((await page.locator('dialog[open]').count()) > 0) cell.failures.push('focus: Escape did not close the dialog');
+      if ((await page.locator('dialog[open]:not([data-undismissable])').count()) > 0) cell.failures.push('focus: Escape did not close the dialog');
       else if (owner === '') cell.failures.push('focus: after Escape, focus is on body');
     }
   } catch (e) {

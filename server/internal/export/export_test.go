@@ -585,6 +585,11 @@ func TestExportCSVNeutralizesFormulas(t *testing.T) {
 	if got := safeSeg("../a\\b", "fallback"); strings.Contains(got, "/") || strings.Contains(got, "\\") || strings.Contains(got, "..") {
 		t.Errorf("safeSeg traversal left unsafe chars: %q", got)
 	}
+	for _, raw := range []string{"\n=cmd", "  +SUM(A1)", "\t-1", " @A1"} {
+		if got := csvNeutralize(raw); !strings.HasPrefix(got, "'") {
+			t.Errorf("csvNeutralize(%q) = %q, want leading apostrophe", raw, got)
+		}
+	}
 }
 
 func TestExportIncludesOwnExamExitsAndSignalsOnly(t *testing.T) {

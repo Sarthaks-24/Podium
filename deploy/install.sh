@@ -936,6 +936,13 @@ finish_upgrade() {
       upgrade_recovery_message "podium-judge did not start." "$ids" "$reason" "$by" "$operation_output"
       return 2
     fi
+    if operation_output=$(db_group_rw 2>&1); then
+      :
+    else
+      stop_failed_finish
+      upgrade_recovery_message "Could not set the database permissions for Litestream." "$ids" "$reason" "$by" "$operation_output"
+      return 2
+    fi
     if litestream_configured; then systemctl start podium-litestream.service >/dev/null 2>&1 || true; fi
     if operation_output=$(systemctl start podium-backup.timer 2>&1); then
       :
@@ -949,13 +956,6 @@ finish_upgrade() {
   fi
 
   if [[ $mode == resume ]]; then
-    if operation_output=$(db_group_rw 2>&1); then
-      :
-    else
-      stop_failed_finish
-      upgrade_recovery_message "Could not set the database permissions for Litestream." "$ids" "$reason" "$by" "$operation_output"
-      return 2
-    fi
     if operation_output=$(write_manifest 2>&1); then
       :
     else
@@ -1214,6 +1214,7 @@ EOF
     # Checked by the previous binary: it must accept the restored schema.
     runuser -u podium -- env PODIUM_SERVER_BIN="$PREVIOUS/bin/podium-server" "$LIB/podium-restore" nightly "$backup" "$scratch" \
       || { rm -rf "$work"; die "the backup in $backup failed its check (above); nothing changed"; }
+    systemctl stop podium-backup.timer || true
     systemctl stop podium-judge.service
     systemctl stop podium-litestream.service podium-server.service
     mv "$(dirname "$db")" "$(dirname "$db").before-rollback-$stamp"
@@ -1288,8 +1289,9 @@ restore_previous_files() {
   local lsdir owner
   lsdir="$(dirname "$(db_path)")/.$(basename "$(db_path)")-litestream"
   owner=$(sed -n 's/^User=//p' /etc/systemd/system/podium-litestream.service 2>/dev/null | head -n1)
-  [[ -d $lsdir && -n $owner ]] && id "$owner" >/dev/null 2>&1 && chown -R "$owner:podium" "$lsdir"
-  if systemctl is-enabled --quiet podium-litestream.service 2>/dev/null; then systemctl restart podium-litestream.service || true; fi
+  if [[ -d $lsdir && -n $owner ]] && id "$owner" >/dev/null 2>&1; then
+    chown -R "$owner:podium" "$lsdir"
+  fi
 }
 
 # verify: the state the gate needs, as ok, warn or FAIL lines. Exit 1 on any

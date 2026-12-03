@@ -348,3 +348,26 @@ func TestStaleWindowExitDoesNotEndAfterOnLimitSwitch(t *testing.T) {
 		t.Fatalf("stale window exit ended attempt after on_limit switch: %+v", got)
 	}
 }
+
+// TestClaimWindowCapsTakeOverLogs: alternating takeovers cap stored
+// window_take_over signals and audit rows at maxTakeOverLogs.
+func TestClaimWindowCapsTakeOverLogs(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	ctx := context.Background()
+	for i := 0; i < maxTakeOverLogs+10; i++ {
+		win := "wA"
+		if i%2 == 1 {
+			win = "wB"
+		}
+		ok, err := r.svc.ClaimWindow(ctx, c, 2, win, true)
+		if err != nil || !ok {
+			t.Fatalf("takeover %d: ok=%v err=%v", i, ok, err)
+		}
+	}
+	var sigs, audits int
+	r.svc.DB.QueryRow(`SELECT count(*) FROM exam_signals WHERE contest_id = ? AND user_id = 2 AND kind = 'window_take_over'`, c.ID).Scan(&sigs)
+	r.svc.DB.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = ?`, c.ID, AuditExamWindowTaken).Scan(&audits)
+	if sigs != maxTakeOverLogs || audits != maxTakeOverLogs {
+		t.Fatalf("sigs=%d audits=%d, want %d", sigs, audits, maxTakeOverLogs)
+	}
+}

@@ -672,7 +672,7 @@ func (s *Service) loadProblemsOf(ctx context.Context, list []*Contest) error {
 	rows, err := s.DB.QueryContext(ctx, `SELECT cp.contest_id, cp.label, cp.problem_id, coalesce(r.title, p.title), coalesce(r.content_hash, ''), cp.points,
 		coalesce(p.deleted = 0 AND coalesce(p.validated_hash, '') = r.content_hash AND p.content_hash = r.content_hash, 0),
 		coalesce(r.id, 0), coalesce(r.rev, 0), coalesce(r.reconstructed, 0), coalesce(l.id, 0), coalesce(l.rev, 0),
-		l.id IS NOT NULL AND l.reconstructed = 0 AND p.deleted = 0 AND NOT EXISTS (SELECT 1 FROM json_each(p.tags) WHERE value = ?) AND coalesce(p.validated_hash, '') = l.content_hash AND p.content_hash = l.content_hash,
+		l.id IS NOT NULL AND l.reconstructed = 0 AND p.deleted = 0 AND (NOT EXISTS (SELECT 1 FROM json_each(p.tags) WHERE lower(trim(value)) = ?) OR EXISTS (SELECT 1 FROM problem_acceptances pa WHERE pa.problem_id = p.id AND pa.content_hash = p.content_hash AND pa.withdrawn_at IS NULL)) AND coalesce(p.validated_hash, '') = l.content_hash AND p.content_hash = l.content_hash,
 		coalesce(l.id IS NOT NULL AND l.content_hash = r.content_hash, 0), p.deleted
 		FROM contest_problems cp JOIN problems p ON p.id = cp.problem_id
 		LEFT JOIN problem_revisions r ON r.id = cp.revision_id

@@ -638,8 +638,12 @@
           }}
           onpaste={(n) => integrity?.paste(n)}
           onblur={() => void draft.save()}
-          onsubmit={() => void judging.submit()}
-          onrun={() => judging.runExamples()}
+          onsubmit={() => {
+            if (!document.querySelector('[role="alertdialog"]')) void judging.submit();
+          }}
+          onrun={() => {
+            if (!document.querySelector('[role="alertdialog"]')) judging.runExamples();
+          }}
         />
       </div>
       {#if lockedParts && lockedParts.top !== ''}<p class="imports">{IMPORTS_HINT}</p>{/if}

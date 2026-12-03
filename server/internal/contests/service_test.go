@@ -230,6 +230,33 @@ func TestRetentionWaitsForExtraTime(t *testing.T) {
 	}
 }
 
+func TestRetentionDeletesExamExitsAndSignals(t *testing.T) {
+	r := newSvc(t)
+	ctx := context.Background()
+	c := r.contest(t, nil)
+	end := t0.Add(-RetentionPeriod - time.Hour)
+	if _, err := r.svc.DB.Exec("UPDATE contests SET starts_at = ?, ends_at = ? WHERE id = ?", end.Add(-time.Hour).UnixMilli(), end.UnixMilli(), c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`INSERT INTO exam_exits (contest_id, user_id, client_id, window_id, at, client_at) VALUES (?, 2, 'c1', 'w1', 100, 100)`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`INSERT INTO exam_signals (contest_id, user_id, kind, window_id, at) VALUES (?, 2, 'devtools_key', 'w1', 100)`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	*r.now = t0
+	events, _, err := r.svc.Retain(ctx)
+	if err != nil || events != 2 {
+		t.Fatalf("retain exam rows: events=%d err=%v, want 2", events, err)
+	}
+	var exitsLeft, sigsLeft int
+	r.svc.DB.QueryRow(`SELECT count(*) FROM exam_exits WHERE contest_id = ?`, c.ID).Scan(&exitsLeft)
+	r.svc.DB.QueryRow(`SELECT count(*) FROM exam_signals WHERE contest_id = ?`, c.ID).Scan(&sigsLeft)
+	if exitsLeft != 0 || sigsLeft != 0 {
+		t.Fatalf("leftover exam rows: exits=%d signals=%d", exitsLeft, sigsLeft)
+	}
+}
+
 func TestSecondSessionRecordedOncePerQuietPeriod(t *testing.T) {
 	r := newSvc(t)
 	ctx := context.Background()

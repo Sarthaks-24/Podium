@@ -1034,7 +1034,7 @@ Precedence when several apply, highest first: Banned, Finished, Ended early, Oth
 
 | State | Server knows | What the student sees | Run and Submit |
 |---|---|---|---|
-| Rules | no start row | Rules: full screen required; leaving it is recorded; after N exits the attempt ends (or "exits are recorded" when on limit is `record`); the clock keeps running; paste is blocked; using AI or other people is not allowed; contest rules apply. Button "Start the exam" (enters full screen). Exempt students see the rules without the full screen lines | not started |
+| Rules | no start row | Rules: full screen required; leaving it is recorded; after N exits the attempt ends (or "exits are recorded" when on limit is `record`); the clock keeps running; paste is blocked; using AI or other people is not allowed; contest rules apply. Button "Start the exam" (enters full screen). If the browser cannot use full screen, a note tells the student to ask the organiser for an exemption after starting | not started |
 | In | open window | The contest, with "Exits left: k" | allowed |
 | Out | nothing (page only) | Cover screen: "You left full screen. The clock is still running. Exits left: k." Button "Return to full screen". | blocked by the page only; the server accepts a request already sent |
 | Other window | `window_id` differs | "This exam is now open in another window." Button "Use this window instead" | refused, 409 `other_window` |
@@ -1059,14 +1059,14 @@ Run this once on the real lab machines before exam mode is used in a graded exam
 | Second tab | Open the contest in a second tab or window | The first shows "This exam is now open in another window"; "Use this window instead" moves it back; Run and Submit in the old one are refused |
 | Limit | Leave full screen until the limit is passed | Ended early: own code read-only, Run and Submit refused |
 | Let back | On the Exam page, let that student back with a reason | The student returns to In; the audit rows show the action and reason |
-| Exempt | Mark one student exempt | They see the rules without the full screen lines and can work in a normal window |
+| Exempt | Mark one student exempt on the Exam page after they start | Their exam cover clears and they can work in a normal window |
 | Ban | Ban one student mid-contest | They see the ban message in place of the contest |
 
 If a row does not match, do not use exam mode in the graded exam; keep the screen and note the browser, Windows version and what happened.
 
 ## Upgrading to v2.2.5
 
-v2.2.5 adds migrations `0020_v225_acceptance`, `0021_v225_unlimited`, `0022_v225_bans` and `0023_v225_exam` and keeps judge protocol 4. After upgrading, `/healthz` reports version `v2.2.5` and schema `0023_v225_exam`. A normal `sudo ./install.sh upgrade` follows the existing upgrade flow. To accept validated AI drafts without review into the battle pool during the upgrade, pass all three options together:
+v2.2.5 adds migrations `0020_v225_acceptance`, `0021_v225_unlimited`, `0022_v225_bans` and `0023_v225_exam` and keeps judge protocol 4. Upgrading directly from `v2.1.1` also applies `0018_v220_battles` and `0019_v220_points` in the same upgrade: never upgrade during an exam week, `battles_on` starts off (no existing problem is marked allowed in battles, so `--accept-ai-drafts` is not needed when jumping directly from `v2.1.1`), `points_on` starts on, and existing contests stay ungraded, capped and non-exam. After upgrading, `/healthz` reports version `v2.2.5` and schema `0023_v225_exam`. A normal `sudo ./install.sh upgrade` follows the existing upgrade flow. To accept validated AI drafts without review into the battle pool during an upgrade from `v2.2.0`, pass all three options together:
 
 ```sh
 sudo ./install.sh upgrade \
@@ -1075,7 +1075,7 @@ sudo ./install.sh upgrade \
   --accept-by owner@college.edu
 ```
 
-The id file has one problem id per line. Before using it, review the list with `sudo -u podium /usr/local/bin/podium-server battle-ai-drafts -db /var/lib/podium/db/podium.db -ids /var/tmp/accept-ids.txt`. The installer takes its normal pre-upgrade backup and installs the release, then stops `podium-backup.timer`, Litestream and the server. It checks that `podium-server`, `podium-litestream` and `podium-backup.service` are inactive before it runs `accept-ai-drafts` and checks the listed ids against the battle pool. The judge is already stopped. During this window Litestream and the nightly backup timer are paused.
+The id file has one problem id per line. Before using it, rehearse migrations on a copy of the latest backup and run the unpacked new release binary against that migrated copy: `sudo -u podium ./bin/podium-server battle-ai-drafts -db /var/tmp/rehearse/podium.db` (the ship script does this automatically in step 6 and saves the list to `cache/v2.2.5/battle-ai-drafts.txt`). Do not run the old installed `/usr/local/bin/podium-server` binary before upgrading, and do not run `battle-ai-drafts` against an unmigrated `v2.1.1` database. The installer takes its normal pre-upgrade backup and installs the release, then stops `podium-backup.timer`, Litestream and the server. It checks that `podium-server`, `podium-litestream` and `podium-backup.service` are inactive before it runs `accept-ai-drafts` and checks the listed ids against the battle pool. The judge is already stopped. During this window Litestream and the nightly backup timer are paused.
 
 On success the installer starts the server and waits for health, starts the judge, starts Litestream when configured, starts the backup timer, fixes database group permissions, writes the installed manifest and verifies the installation. Litestream starts a new B2 history from the offline database writes. Point-in-time restore across this upgrade window is unavailable. A `podium-check` alert that Litestream is inactive during the window is expected. After the upgrade, the next `sudo /usr/local/lib/podium/podium-check restore-proof` checks the new B2 snapshot.
 

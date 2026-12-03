@@ -209,3 +209,36 @@ func TestStudentSeesBanScopeAndEndNotReason(t *testing.T) {
 		t.Errorf("the reason reached the student: %v", out)
 	}
 }
+
+func TestContestBanBlocksStandingsAndContestFeeds(t *testing.T) {
+	s := newSite(t)
+	r := newBattleRoles(s)
+	problem := s.importProblem(r.owner, "ban-feed-problem")
+	start := time.Now().Add(-time.Hour).Truncate(time.Minute)
+	cid := s.createContest(r.owner, "ban-feed", start, map[string]int64{"A": problem}, nil)
+
+	// Post an announcement before banning so we verify it is hidden after ban.
+	if code, out := r.owner.do("POST", fmt.Sprintf("/api/admin/contests/%d/announcements", cid),
+		map[string]any{"body_md": "Secret exam update", "client_key": "k1"}, s.srv.URL); code != 201 {
+		t.Fatalf("announce: %d %v", code, out)
+	}
+	if code, out := r.admin.do("POST", "/api/admin/bans", map[string]any{
+		"email": "asha@college.edu", "scope": "contest", "contest_id": cid, "reason": "Caught copying solutions",
+	}, s.srv.URL); code != 201 {
+		t.Fatalf("ban: %d %v", code, out)
+	}
+	if code, out := r.student.do("GET", "/api/contests/ban-feed/standings", nil, ""); code != 403 || banErrCode(out) != "banned" {
+		t.Errorf("banned standings: %d %v, want 403 banned", code, out)
+	}
+	if code, out := r.student.do("POST", "/api/contests/ban-feed/clarifications",
+		map[string]any{"question": "Can I ask?", "client_key": "q1"}, s.srv.URL); code != 403 || banErrCode(out) != "banned" {
+		t.Errorf("banned clarification: %d %v, want 403 banned", code, out)
+	}
+	code, out := r.student.do("GET", "/api/contests/ban-feed", nil, "")
+	if code != 200 {
+		t.Fatalf("banned detail: %d %v", code, out)
+	}
+	if strings.Contains(fmt.Sprint(out), "Secret exam update") {
+		t.Errorf("banned student received announcement: %v", out)
+	}
+}

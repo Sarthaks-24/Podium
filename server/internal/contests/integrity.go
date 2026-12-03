@@ -78,6 +78,16 @@ func (s *Service) Retain(ctx context.Context) (events, subs int64, err error) {
 		return 0, 0, err
 	}
 	events, _ = res.RowsAffected()
+	if res, err = tx.ExecContext(ctx, "DELETE FROM exam_exits WHERE contest_id IN ("+old+")", cutoff); err != nil {
+		return 0, 0, err
+	} else if n, _ := res.RowsAffected(); n > 0 {
+		events += n
+	}
+	if res, err = tx.ExecContext(ctx, "DELETE FROM exam_signals WHERE contest_id IN ("+old+")", cutoff); err != nil {
+		return 0, 0, err
+	} else if n, _ := res.RowsAffected(); n > 0 {
+		events += n
+	}
 	res, err = tx.ExecContext(ctx, `UPDATE submissions SET client_hash = '', typed_chars = 0, pasted_chars = 0, focus_losses = 0, fullscreen_exits = 0
 		WHERE contest_id IN (`+old+`) AND (client_hash <> '' OR typed_chars <> 0 OR pasted_chars <> 0 OR focus_losses <> 0 OR fullscreen_exits <> 0)`, cutoff)
 	if err != nil {

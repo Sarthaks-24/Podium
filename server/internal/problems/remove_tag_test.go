@@ -38,8 +38,8 @@ func TestRemoveTagFromMany(t *testing.T) {
 		if err := s.DB.QueryRow(`SELECT tags FROM problems WHERE id = ?`, id).Scan(&tags); err != nil || tags != want {
 			t.Errorf("problem %d tags = %q, %v; want %q", id, tags, err, want)
 		}
-		if n := revCount(t, s, id); n != 2 {
-			t.Errorf("problem %d has %d revisions, want 2", id, n)
+		if n := revCount(t, s, id); n != 1 {
+			t.Errorf("problem %d has %d revisions, want 1 (tag removal is a bank detail and makes no spurious revision)", id, n)
 		}
 	}
 	var audited int

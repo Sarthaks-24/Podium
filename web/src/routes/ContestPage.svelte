@@ -148,8 +148,26 @@
   const secondSession = $derived(!sessionNoticeHidden && (otherTab || contest?.second_session === true));
   const exam = $derived(contest && !contest.organiser ? contest.rules : null);
   const examText = $derived(examLine(exam));
+  let prevExamEnded = false;
   $effect(() => {
-    if (exam?.exam_mode && phase === 'during' && !ExamLayer) void import('../components/ExamCover.svelte').then((m) => (ExamLayer = m.default));
+    if (!exam?.exam_mode || phase !== 'during' || ExamLayer) return;
+    let alive = true;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const loadLayer = () => {
+      void import('../components/ExamCover.svelte').then(
+        (m) => {
+          if (alive) ExamLayer = m.default;
+        },
+        () => {
+          if (alive) retryTimer = setTimeout(loadLayer, 2000);
+        },
+      );
+    };
+    loadLayer();
+    return () => {
+      alive = false;
+      clearTimeout(retryTimer);
+    };
   });
   const startNow = $derived(contest ? startLine(contest, ticker.now) : { kind: 'before' as const, ms: 0 });
   const used = $derived(
@@ -225,6 +243,9 @@
     (data) => {
       refreshTicker();
       const restore = keepHeadingFocus();
+      const nextEnded = data.my_exam?.ended === true;
+      if (prevExamEnded && !nextEnded) letBackKey++;
+      prevExamEnded = nextEnded;
       contest = data;
       setTitle(data.title);
       void restore();

@@ -219,7 +219,7 @@ func (d *Handlers) summary(ctx context.Context, c *Contest, userID int64, organi
 	if st.HasClock {
 		out.MyWindow = &windowJSON{StartedAt: st.Window.Opens.UnixMilli(), EndsAt: st.Window.Ends.UnixMilli()}
 	}
-	if st.Accepted && !c.ViewOptions(st).Hide {
+	if st.Ban == nil && st.Accepted && !c.ViewOptions(st).Hide {
 		total, _, err := d.Contests.MyScore(ctx, c, st, userID)
 		if err != nil {
 			return out, st, err
@@ -318,11 +318,17 @@ func (d *Handlers) contestDetail(ctx context.Context, c *Contest, u auth.User, a
 	if out.OrganisedBy, err = d.Contests.OrganiserNames(ctx, c.ID, organiser); err != nil {
 		return nil, err
 	}
-	if out.Announcements, err = d.Contests.Announcements(ctx, c.ID); err != nil {
-		return nil, err
-	}
-	if out.MyClarifications, out.PublicClarifications, err = d.Contests.StudentClarifications(ctx, c.ID, u.ID); err != nil {
-		return nil, err
+	if organiser || st.Ban == nil {
+		if out.Announcements, err = d.Contests.Announcements(ctx, c.ID); err != nil {
+			return nil, err
+		}
+		if out.MyClarifications, out.PublicClarifications, err = d.Contests.StudentClarifications(ctx, c.ID, u.ID); err != nil {
+			return nil, err
+		}
+	} else {
+		out.Announcements = []Announcement{}
+		out.MyClarifications = []Clarification{}
+		out.PublicClarifications = []Clarification{}
 	}
 	if organiser || (access != AccessView && c.EditorialVisible(st, now)) {
 		if c.Editorial != "" && (c.EditorialPublished || organiser) {
@@ -781,6 +787,10 @@ func (d *Handlers) GetStandings(w http.ResponseWriter, r *http.Request) {
 			d.internalError(w, r, err)
 			return
 		}
+		if !organiser && st.Ban != nil {
+			d.contestError(w, r, ErrBanned)
+			return
+		}
 		if variant, err = d.Contests.StudentVariant(r.Context(), c, st); err != nil {
 			d.contestError(w, r, err)
 			return
@@ -832,6 +842,10 @@ func (d *Handlers) AskClarification(w http.ResponseWriter, r *http.Request) {
 		st, err := d.Contests.State(r.Context(), c, u.ID)
 		if err != nil {
 			d.internalError(w, r, err)
+			return
+		}
+		if st.Ban != nil {
+			d.contestError(w, r, ErrBanned)
 			return
 		}
 		// Practice after the end keeps Messages open (walk bug B4); otherwise the end closes questions.

@@ -208,6 +208,10 @@ func (s *Service) RecordSign(ctx context.Context, c *Contest, userID int64, kind
 // window.
 const AuditExamWindowTaken = "exam_window_taken"
 
+// maxTakeOverLogs bounds how many window_take_over signals and audit rows one
+// attempt can record so alternating takeovers cannot flood append-only tables.
+const maxTakeOverLogs = 50
+
 // ClaimWindow makes windowID the student's current exam window and reports
 // whether it is. The first claim, or a claim by the current window, succeeds
 // and changes nothing. Another window succeeds only with takeOver, which
@@ -246,17 +250,24 @@ func (s *Service) ClaimWindow(ctx context.Context, c *Contest, userID int64, win
 		return false, err
 	}
 	if cur != "" {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO exam_signals (contest_id, user_id, kind, window_id, at) VALUES (?, ?, 'window_take_over', ?, ?)`,
-			c.ID, userID, windowID, now.UnixMilli()); err != nil {
+		var taken int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM exam_signals WHERE contest_id = ? AND user_id = ? AND kind = 'window_take_over'`,
+			c.ID, userID).Scan(&taken); err != nil {
 			return false, err
 		}
-		var email, role string
-		if err := tx.QueryRowContext(ctx, `SELECT email, role FROM users WHERE id = ?`, userID).Scan(&email, &role); err != nil {
-			return false, err
-		}
-		if err := recordAt(ctx, tx, c.ID, Actor{ID: userID, Email: email, Role: role}, AuditExamWindowTaken,
-			map[string]any{"user_id": userID}, now.UnixMilli()); err != nil {
-			return false, err
+		if taken < maxTakeOverLogs {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO exam_signals (contest_id, user_id, kind, window_id, at) VALUES (?, ?, 'window_take_over', ?, ?)`,
+				c.ID, userID, windowID, now.UnixMilli()); err != nil {
+				return false, err
+			}
+			var email, role string
+			if err := tx.QueryRowContext(ctx, `SELECT email, role FROM users WHERE id = ?`, userID).Scan(&email, &role); err != nil {
+				return false, err
+			}
+			if err := recordAt(ctx, tx, c.ID, Actor{ID: userID, Email: email, Role: role}, AuditExamWindowTaken,
+				map[string]any{"user_id": userID}, now.UnixMilli()); err != nil {
+				return false, err
+			}
 		}
 	}
 	return true, tx.Commit()

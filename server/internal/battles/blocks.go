@@ -12,14 +12,19 @@ import (
 const maxReason = 200
 
 // OnBanned removes a person from every waiting battle room inside the ban
-// transaction when the ban covers battles or the whole site (V225-48). Rooms
+// transaction when the ban covers battles or the whole site (V225-48), and
+// closes any waiting room they host so other players are not stranded. Rooms
 // already running are left alone.
 func (s *Service) OnBanned(ctx context.Context, tx *sql.Tx, userID int64, scope string) error {
 	if scope != auth.BanBattles && scope != auth.BanSite {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM battle_players WHERE user_id = ?
-		AND room_id IN (SELECT id FROM battle_rooms WHERE state = 'waiting')`, userID)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM battle_players WHERE user_id = ?
+		AND room_id IN (SELECT id FROM battle_rooms WHERE state = 'waiting')`, userID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE battle_rooms SET state = 'closed', ended_at = ?, ended_by = 'admin'
+		WHERE host_id = ? AND state = 'waiting'`, s.now().UnixMilli(), userID)
 	return err
 }
 

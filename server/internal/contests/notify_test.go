@@ -272,3 +272,37 @@ func TestInvitedContestEventsReachInvitedStudents(t *testing.T) {
 		t.Errorf("invites after the student left the list = %d, err %v; want 0", left, err)
 	}
 }
+
+func TestPublishSkipsBannedStudents(t *testing.T) {
+	r := newSvc(t)
+	ctx := context.Background()
+	hub := &events.Hub{}
+	r.svc.Hub = hub
+	c := r.contest(t, nil)
+	if _, err := r.svc.DB.Exec(`INSERT INTO bans (user_id, scope, contest_id, reason, at) VALUES (2, 'contest', ?, 'Caught copying', 0)`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`INSERT INTO bans (user_id, scope, reason, at) VALUES (3, 'contests', 'Banned from contests', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	clients := map[int64]*events.Client{}
+	for _, id := range []int64{1, 2, 3} {
+		cl, err := hub.SubscribeTagged(id, "t")
+		if err != nil {
+			t.Fatal(err)
+		}
+		clients[id] = cl
+	}
+	r.svc.publish(ctx, c, false, EventAnnouncement, map[string]any{"body_md": "Secret update"})
+	got := map[int64]bool{}
+	for id, cl := range clients {
+		select {
+		case <-cl.C:
+			got[id] = true
+		default:
+		}
+	}
+	if !got[1] || got[2] || got[3] {
+		t.Errorf("announcement reached %v, want owner 1 only (banned students 2 and 3 excluded)", got)
+	}
+}

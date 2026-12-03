@@ -45,22 +45,32 @@
   } = $props();
 
   let answer = $state.raw<ExitAnswer | null>(null);
+  let coverDialog = $state<HTMLDialogElement | null>(null);
   let button = $state<HTMLButtonElement | null>(null);
   let other = $state(false);
   let takeButton = $state<HTMLButtonElement | null>(null);
   let switchedAway = $state(false);
   let switchButton = $state<HTMLButtonElement | null>(null);
   let wasEnded = false;
+  let localEnded = false;
 
   const exempt = $derived(initial?.exempt === true);
   const ended = $derived(answer?.ended ?? initial?.ended ?? false);
+  const coverKind = $derived<'ended' | 'other' | 'fullscreen' | 'switched' | null>(
+    ended ? 'ended' : other ? 'other' : !exempt && !fullscreen ? 'fullscreen' : !exempt && switchedAway ? 'switched' : null,
+  );
 
   // Keep local state in sync with server truth on load, reload, reset exits, or let back.
   // Never clear switchedAway on routine background refetches unless transitioning out of ended.
+  // Ignore a stale pre-exit snapshot when a local exit just ended the attempt.
   $effect(() => {
     if (initial) {
+      if (localEnded && !initial.ended && !wasEnded) return;
       answer = { exits: initial.exits, allowed: initial.allowed, ended: initial.ended };
-      if (wasEnded && !initial.ended) switchedAway = false;
+      if (wasEnded && !initial.ended) {
+        switchedAway = false;
+        localEnded = false;
+      }
       wasEnded = initial.ended;
     }
   });
@@ -88,6 +98,7 @@
       answer = { exits: 0, allowed: 1, ended: false };
       switchedAway = false;
       wasEnded = false;
+      localEnded = false;
     }
   });
 
@@ -115,6 +126,7 @@
         api,
         (a) => {
           answer = a;
+          if (a.ended) localEnded = true;
         },
         () => {
           if (!exempt) switchedAway = true;
@@ -123,51 +135,120 @@
     );
   });
 
+  // Open the cover in the browser Top Layer via showModal() so it sits above
+  // any open modal dialog and natively traps Tab focus away from the workspace.
   $effect(() => {
-    if (other && !ended) takeButton?.focus();
-    else if (!exempt && !fullscreen && !ended) button?.focus();
-    else if (!exempt && switchedAway && !ended) switchButton?.focus();
+    const el = coverDialog;
+    if (!el || !coverKind) return;
+    if (!el.open) {
+      try {
+        el.showModal();
+      } catch {
+        // Fallback for non-modal test environments.
+      }
+    }
+    if (coverKind === 'other') takeButton?.focus();
+    else if (coverKind === 'fullscreen') button?.focus();
+    else if (coverKind === 'switched') switchButton?.focus();
+    return () => {
+      if (el.open) el.close();
+    };
   });
+
+  function blockEscape(e: KeyboardEvent) {
+    if (e.key === 'Escape') e.preventDefault();
+  }
 </script>
 
-{#if ended}
-  <div class="cover" role="alertdialog" aria-modal="true" aria-labelledby="exam-ended-title" aria-describedby="exam-ended-text">
+{#if coverKind === 'ended'}
+  <dialog
+    bind:this={coverDialog}
+    class="cover"
+    data-undismissable
+    role="alertdialog"
+    aria-modal="true"
+    aria-labelledby="exam-ended-title"
+    aria-describedby="exam-ended-text"
+    oncancel={(e) => e.preventDefault()}
+    onkeydown={blockEscape}
+  >
     <h1 id="exam-ended-title">Exam ended</h1>
     <p id="exam-ended-text" class="lead">
       Your exam ended because you left full screen more than {limit} {limit === 1 ? 'time' : 'times'}. Your code is saved. Ask the person running the exam if this was a mistake.
     </p>
     <a class="btn btn-secondary" href="/">Your contests</a>
-  </div>
-{:else if other}
-  <div class="cover" role="alertdialog" aria-modal="true" aria-label="Exam open in another window" aria-describedby="exam-other-text">
+  </dialog>
+{:else if coverKind === 'other'}
+  <dialog
+    bind:this={coverDialog}
+    class="cover"
+    data-undismissable
+    role="alertdialog"
+    aria-modal="true"
+    aria-label="Exam open in another window"
+    aria-describedby="exam-other-text"
+    oncancel={(e) => e.preventDefault()}
+    onkeydown={blockEscape}
+  >
     <p id="exam-other-text" class="lead">This exam is now open in another window.</p>
     <button bind:this={takeButton} type="button" class="btn btn-primary" onclick={takeOver}>Use this window instead</button>
-  </div>
-{:else if !exempt && !fullscreen}
-  <div class="cover" role="alertdialog" aria-modal="true" aria-label="You left full screen" aria-describedby="exam-cover-text">
+  </dialog>
+{:else if coverKind === 'fullscreen'}
+  <dialog
+    bind:this={coverDialog}
+    class="cover"
+    data-undismissable
+    role="alertdialog"
+    aria-modal="true"
+    aria-label="You left full screen"
+    aria-describedby="exam-cover-text"
+    oncancel={(e) => e.preventDefault()}
+    onkeydown={blockEscape}
+  >
     <p id="exam-cover-text" class="lead">You left full screen. The clock is still running.{left === null ? '' : ` Exits left: ${left}.`}</p>
     <button bind:this={button} type="button" class="btn btn-primary" onclick={returnToFullscreen}>Return to full screen</button>
-  </div>
-{:else if !exempt && switchedAway}
-  <div class="cover" role="alertdialog" aria-modal="true" aria-label="You left the exam window" aria-describedby="exam-switch-text">
+  </dialog>
+{:else if coverKind === 'switched'}
+  <dialog
+    bind:this={coverDialog}
+    class="cover"
+    data-undismissable
+    role="alertdialog"
+    aria-modal="true"
+    aria-label="You left the exam window"
+    aria-describedby="exam-switch-text"
+    oncancel={(e) => e.preventDefault()}
+    onkeydown={blockEscape}
+  >
     <p id="exam-switch-text" class="lead">You left the exam window. The clock is still running.{left === null ? '' : ` Exits left: ${left}.`}</p>
     <button bind:this={switchButton} type="button" class="btn btn-primary" onclick={() => (switchedAway = false)}>Return to the exam</button>
-  </div>
+  </dialog>
 {/if}
 
 <style>
   .cover {
     position: fixed;
     inset: 0;
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
     z-index: var(--z-toast);
+    padding: var(--space-5);
+    background: var(--paper);
+    color: var(--ink);
+    text-align: center;
+  }
+  .cover[open] {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: var(--space-5);
-    padding: var(--space-5);
+  }
+  .cover::backdrop {
     background: var(--paper);
-    color: var(--ink);
-    text-align: center;
   }
 </style>

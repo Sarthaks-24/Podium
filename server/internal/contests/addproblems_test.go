@@ -36,6 +36,13 @@ func TestContestTakesAcceptedAIDraftWithoutReason(t *testing.T) {
 	if _, err := r.svc.applyPin(context.Background(), c, read, "A", from, to, owner, false); err != nil {
 		t.Fatalf("applyPin accepted AI draft: %v", err)
 	}
+	loaded, err := r.svc.Get(context.Background(), c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Problems) != 1 || !loaded.Problems[0].LatestReady {
+		t.Errorf("accepted AI draft LatestReady = %v, want true", loaded.Problems)
+	}
 }
 
 func TestContestRefusesLapsedAcceptance(t *testing.T) {

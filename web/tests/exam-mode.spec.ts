@@ -234,3 +234,28 @@ test('problem shortcut keys cannot dismiss the exam cover', async ({ page }) => 
   await page.keyboard.press(']');
   await expect(cover).toBeVisible();
 });
+
+test('exam cover opens as a modal dialog that blocks Escape, Tab escape and Ctrl+Enter submit', async ({ page }) => {
+  let submitted = 0;
+  await page.route('**/submit', async (route) => {
+    submitted++;
+    await route.fallback();
+  });
+  await startExam(page);
+  await leave(page);
+  const cover = page.getByRole('alertdialog', { name: 'You left full screen' });
+  await expect(cover).toBeVisible();
+  await expect(cover).toHaveAttribute('open', '');
+  await page.keyboard.press('Escape');
+  await expect(cover).toBeVisible();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Control+Enter');
+  const insideCover = await page.evaluate(() => {
+    const active = document.activeElement;
+    const dlg = document.querySelector('dialog.cover[open]');
+    return Boolean(dlg && active && dlg.contains(active));
+  });
+  expect(insideCover).toBe(true);
+  expect(submitted).toBe(0);
+});

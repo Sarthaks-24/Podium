@@ -1007,7 +1007,7 @@ func (s *Service) RemoveTag(ctx context.Context, ids []int64, tag string, by int
 		}
 		p.Tags = tags
 		p.UpdatedAt = now
-		if err := s.save(ctx, tx, p, RevisionNote{By: by, Reason: "Removed tag " + tag, Force: true}); err != nil {
+		if err := s.save(ctx, tx, p, RevisionNote{By: by, Reason: "Removed tag " + tag, Force: false}); err != nil {
 			return nil, err
 		}
 		changed = append(changed, id)
