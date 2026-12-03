@@ -805,7 +805,7 @@ Admins and owners run battles and contest points from the Ratings tab of the Das
 | Set players per room or allow battles during a contest | owner | Same form: "Players per room" (2 to 15), "Allow battles while a contest is running", Save battle settings |
 | Turn contest points on or off | owner | Ratings, "Contest points", tick "Contest points are on", Save points setting. Off keeps every stored award and stops the sweep |
 | Show or hide a leaderboard to students | admin, owner | Tick or clear "Show the battle leaderboard to students" or "Show the points leaderboard to students". It takes effect at once. The points box shows while points are on |
-| Block a student from battles | admin, owner | Students, find the student (real name, email or battle name), Block, write the reason, Block. They leave waiting rooms and cannot create or join one; a battle already running continues. Unblock reverses it |
+| Ban someone from battles | admin, owner | Use the Dashboard's Bans tab (`/admin/dashboard?tab=bans`) with scope `battles` (or `site`) and a reason. They leave waiting rooms at once and cannot create, join or play in a room; a battle already running continues. Lift the ban on the Bans tab to reverse it |
 | Reset a battle name | admin, owner | Students, Reset name, confirm. The name goes back to the default and the student can choose another |
 | Edit a rating | owner | Students, Edit rating, enter the new rating (-5000 to 5000) and the reason, Edit rating. The next battle starts from it. The reason stays with the adjustment; the site audit row "Battle rating edited" carries the old and new values |
 | Set a student's contest points | owner | Students, Set points, enter the new total (0 or more) and the reason, Set points. The student's history shows "Adjusted by staff"; the site audit row "Contest points adjusted" carries the old and new totals |
@@ -821,6 +821,19 @@ Battle Submits and Runs are jobs in the same queue as contest work, at priority 
 The battle sweep runs every 10 seconds. Once a day it empties the submitted source and drafts of rooms that ended more than 30 days ago, and the payloads and output excerpts of their battle jobs, 500 rows at a time. Verdicts, rooms and ratings stay. Nothing needs doing by hand; the figures are not part of the retention table above because the battle sweep, not the retention job, does the work.
 
 Each change writes a site audit row. Admins and owners keep a student out of battles with a `battles` ban (or a site ban), which stops them creating, joining or playing in rooms until it is lifted or ends; blocks made before v2.2.5 were copied into battles bans. Admins and owners can also reset a battle name to its default (`POST /api/admin/battles/names/{user}/reset`). Routes and shapes are in `docs/API.md`. The list of blocked name words is in `server/internal/battles/blocked_words.go` (48 whole words, approved 2026-11-26); changing it needs a new build. A name chosen before a word was added stays until the student changes it or an admin resets it.
+
+## Bans
+
+Staff manage bans from the Dashboard's Bans tab (`/admin/dashboard?tab=bans`) or, for a single contest, from that contest's Console. Every ban requires an existing account, a reason (10 to 500 characters) and an optional end date, and writes an audit row (`ban_created` and `ban_lifted` in the site audit, plus `ban` and `ban_lifted` in the contest audit for `contest` bans).
+
+| Scope | What it stops | Who can make and lift it |
+|---|---|---|
+| `site` | All API routes and event streams (refused in session auth); also removes the person from battle waiting rooms | admin (students only), owner (any account except another owner without demotion) |
+| `contests` | Opening, running, submitting or practicing in any contest | admin (students only), owner |
+| `contest` | Opening, running, submitting or practicing in that one contest (returns the ban screen in place of the statement and workspace) | organiser of that contest (students only), admin (students only), owner |
+| `battles` | Creating, joining or playing in battle rooms; removes the person from waiting rooms inside the same transaction (running rooms finish) | admin (students only), owner |
+
+Students never see the staff reason, only the ban scope and end time when set. Existing `battle_blocks` rows from v2.2.0 are copied into `battles` bans by migration `0022_v225_bans` (blank reasons are filled with "Copied from the battles block list").
 
 ## Site settings
 
@@ -1000,6 +1013,21 @@ The judge now asks the server to hold an empty claim for up to 20 seconds, so a 
 - **Stopping.** `systemctl stop podium-server` ends held claims at once (they answer "no job") and does not use up the 10 s the web server gets to finish requests. Stopping the judge cuts a held claim one second after the stop, so a drain is not slowed; a job that was being handed out in that second is requeued when its 60 s lease runs out, as after a crash.
 - **If it misbehaves,** nothing needs configuring: a held claim also looks at the queue every 2 seconds, so the worst case is what polling cost before. At most 64 claims are held at once; any more are answered "no job" at once and the judge waits its normal 2 to 3 seconds.
 
+### Migrations 0020 to 0023 (v2.2.5): acceptance, unlimited submissions, bans and exam mode
+
+- `0020_v225_acceptance.sql`: adds `problem_acceptances` for accepting validated AI drafts without review (tied to content hash, withdrawable, audited).
+- `0021_v225_unlimited_submissions.sql`: adds `contests.unlimited_submissions` (default 0). Existing contests stay capped as configured.
+- `0022_v225_bans.sql`: adds `bans` (scopes `site`, `contests`, `contest`, `battles`) and copies existing rows from `battle_blocks` into `battles` bans (filling empty reasons with "Copied from the battles block list"). `battle_blocks` is left unread until a later release.
+- `0023_v225_exam.sql`: adds `contests.exam_mode`, `contests.exam_exit_limit`, `contests.exam_on_limit`, per-attempt exit and window columns on `contest_starts`, and the `exam_exits` and `exam_signals` tables.
+
+All four migrations are additive and keep judge protocol 4. Rolling back to v2.2.0 restores the pre-upgrade backup and loses everything written since.
+
+## Exam mode
+
+An organiser enables exam mode in the contest editor before the contest starts, sets the exit limit (default 3, range 0 to 20) and chooses what happens when the limit is passed (`end` or `record`). Exam mode forces full screen, paste blocking and tab/window rules on and locks the setting and limit once the contest starts; `exam_on_limit` can be switched between `end` and `record` before or during the contest.
+
+During the contest, organisers of that contest, admins and owners use the contest's **Exam** page (`/admin/contests/{id}/exam`) to view every student's state (`not_started`, `in`, `ended_early`, `banned`, `finished`), exit count, allowed limit, signs and last exit time, and to undo false exits with a reason (all audited): **Let back in** (clears the early end, resets the exit count, allows 1 more exit, optionally adds 0 to 240 extra personal minutes, and pushes an event to unlock the student's screen), **Reset exits** (resets count and restores the contest limit), **Exempt from full screen**, or **Switch to record only**.
+
 Student states in an exam contest:
 
 Precedence when several apply, highest first: Banned, Finished, Ended early, Other window, Out, Exempt or In.
@@ -1038,7 +1066,7 @@ If a row does not match, do not use exam mode in the graded exam; keep the scree
 
 ## Upgrading to v2.2.5
 
-v2.2.5 adds migration `0020_v225_acceptance`. A normal `sudo ./install.sh upgrade` follows the existing upgrade flow. To accept reviewed AI drafts into the battle pool during the upgrade, pass all three options together:
+v2.2.5 adds migrations `0020_v225_acceptance`, `0021_v225_unlimited_submissions`, `0022_v225_bans` and `0023_v225_exam` and keeps judge protocol 4. After upgrading, `/healthz` reports version `v2.2.5` and schema `0023_v225_exam`. A normal `sudo ./install.sh upgrade` follows the existing upgrade flow. To accept reviewed AI drafts into the battle pool during the upgrade, pass all three options together:
 
 ```sh
 sudo ./install.sh upgrade \
@@ -1159,7 +1187,7 @@ After an update of any of them: `sudo systemctl restart podium-judge` (it report
 
 | Case | What happens |
 |---|---|
-| Same schema (the upgrade applied no migration) | stop the judge (gracefully) and the server, put the previous binaries, units and sandbox slice drop-in back (a release that predates the kept drop-in leaves the current one in place), start, wait for `/healthz`, verify |
+| Same schema (the upgrade applied no migration) | stop the judge (gracefully) and the server, put the previous binaries, units and sandbox slice drop-in back (a release that predates the kept drop-in leaves the current one in place), start the server, wait for `/healthz`, start the judge, start Litestream (when configured) and `podium-backup.timer`, verify |
 | Newer schema (the upgrade applied a migration the previous server does not know, so it would refuse to start) | it names the backup taken just before the upgrade and what is lost: everything written since that backup, with the count of submissions and runs, plus sign-ins, drafts, clarifications and settings. It also counts the accounts erased with `podium-server forget-user` since that backup: the restore brings their data back, so after the rollback it writes the forget-user commands to run again to `/var/tmp/podium-rollback-forget-<time>.<random>.txt` (root only, since it holds addresses) and prints the name. You type `ROLLBACK` to go on. The backup is restored into a scratch folder and checked by the previous binary; the current database folder is kept as `db.before-rollback-<time>` (the nightly backup deletes it after `PODIUM_BACKUP_KEEP_DAYS`, 14 by default); the backup goes in place (folder group podium, mode 2770, files 660, so Litestream can write), missing test files are copied back, the previous binaries start, Litestream starts a new history |
 
 Both cases are rehearsed on the VM before the first contest and before each schema-changing release (`docs/RUNBOOK.md`, "Proving the safety net"), with builds named so they never share a name with a real release (for example `v3.0.90` installed, `v3.0.91` with the same schema, `v3.0.92` with one extra migration file that is never committed). The new-schema build is made with `make package VERSION=v3.0.92 UPGRADES_FROM=v3.0.90`: `package` is `release` without `make check`, whose migration tests list the real migrations and fail on that tree by design. Not yet proven on the VM: the drill has not run.

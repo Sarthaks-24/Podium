@@ -1,10 +1,10 @@
 # podium
 
-A self-hosted platform for weekly programming contests at a college. Students sign in with their college Google account, solve problems in C++, Java, Python or JavaScript, and get IOI-style partial scores from a sandboxed judge. A live leaderboard freezes near the end and is revealed afterwards. Organisers write problems by hand, from a problem pack, or with an AI assistant that uses a temporary key. Only people on the sign-in list get in; admins and the owner keep that list on the Dashboard.
+A self-hosted platform for weekly programming contests at a college. Students sign in with their college Google account, solve problems in C++, Java, Python or JavaScript, and get IOI-style partial scores from a sandboxed judge. A live leaderboard freezes near the end and is revealed afterwards. Contests support exam mode (full screen, exit limits, one window at a time, and a staff Exam page) and unlimited submissions with a minimum wait between submits. Organisers write problems by hand, from a problem pack, or with an AI assistant that uses a temporary key; admins and owners can accept validated AI drafts without review. Only people on the sign-in list get in; admins and the owner manage accounts, bans, and personal data exports on the Dashboard.
 
 Everything runs on one small Linux VM (Ubuntu 24.04, amd64 or arm64). The design floor is 2 GB of RAM, so every dependency has to fit there; production is a Google Cloud e2-standard-2 with 2 vCPUs and 8 GB. A 700 student k6 load test on a 2 vCPU, 8 GB test VM (2026-11-14) gave a p95 of 276 ms with no failed requests (`docs/OPERATIONS.md`, "Replay corpus and speed comparison").
 
-Status (2026-11-26): `v2.1.1` Billota is live on a Google Cloud VM at podium-sst.tech (V4-26, see `docs/OPERATIONS.md`, "Google Cloud"). `v2.2.0` (battles and contest points) is built on `main` and not yet released. `CHANGELOG.md` lists what changed in each release, and `docs/` describes the code on `main`.
+Status (2026-12-03): `v2.1.1` Billota is live on a Google Cloud VM at podium-sst.tech (V4-26, see `docs/OPERATIONS.md`, "Google Cloud"). `v2.2.5` (AI draft acceptance without review, bulk tag removal, unlimited submissions, staff in battles, unified bans, exam mode and personal data export) is built on `main` and ready for the VM drill. `CHANGELOG.md` lists what changed in each release, and `docs/` describes the code on `main`.
 
 **Version names.** Releases are numbered from `v2.0.0`. The builds before it were never released, and the docs give them `v1.x` names:
 
