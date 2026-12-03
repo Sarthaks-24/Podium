@@ -684,10 +684,18 @@ else
 fi
 
 rb_c4=$(fn cmd_rollback)
-litestream_start_line=$(grep -nF 'systemctl start podium-litestream.service || true' <<<"$rb_c4" | cut -d: -f1)
-backup_timer_line=$(grep -nF 'systemctl start podium-backup.timer || true' <<<"$rb_c4" | cut -d: -f1)
-if [[ -n $litestream_start_line && -n $backup_timer_line ]] && (( backup_timer_line > litestream_start_line )); then
-  pass "rollback starts the backup timer after Litestream"
+mapfile -t litestream_start_lines < <(grep -nF 'systemctl start podium-litestream.service || true' <<<"$rb_c4" | cut -d: -f1)
+mapfile -t backup_timer_lines < <(grep -nF 'systemctl start podium-backup.timer || true' <<<"$rb_c4" | cut -d: -f1)
+if (( ${#litestream_start_lines[@]} >= 2 && ${#litestream_start_lines[@]} == ${#backup_timer_lines[@]} )); then
+  rb_order_ok=1
+  for i in "${!litestream_start_lines[@]}"; do
+    (( backup_timer_lines[i] > litestream_start_lines[i] )) || rb_order_ok=0
+  done
+  if (( rb_order_ok )); then
+    pass "rollback starts the backup timer after Litestream in both branches"
+  else
+    fail "rollback must restart the backup timer after Litestream"
+  fi
 else
   fail "rollback must restart the backup timer after Litestream"
 fi
@@ -829,6 +837,42 @@ else
   else
     fail "upgrade-finish active-server result was exit $code, calls '$calls', output '$out'"
   fi
+fi
+
+# RC-3 (C4): rolling back before migrations ran must still start Litestream and
+# the backup timer, because step 6 stopped them before accept-ai-drafts ran.
+run_rollback_same_schema() (
+  local calls="$tmp/c4-rollback-same.calls"
+  : > "$calls"
+  export CALLS="$calls"
+  export PREVIOUS="$tmp/prev-same" MANIFEST="$tmp/manifest-same"
+  rm -rf "$PREVIOUS" "$PREVIOUS".rolled-back-* "$MANIFEST"
+  mkdir -p "$PREVIOUS/bin"
+  : > "$PREVIOUS/bin/podium-server"
+  : > "$PREVIOUS/bin/podium-judge"
+  printf 'release=podium-v2.2.0\nmigrations_before_upgrade=0001,0019\nbackup_before_upgrade=%s\n' "$tmp/bak" > "$PREVIOUS/MANIFEST"
+  : > "$tmp/podium-same.db"
+  db_path() { echo "$tmp/podium-same.db"; }
+  migrations() { echo "0001,0019"; }
+  log() { :; }
+  die() { echo "$*"; return 1; }
+  restore_previous_files() { printf 'restore_previous_files\n' >> "$CALLS"; }
+  wait_healthz() { printf 'wait_healthz\n' >> "$CALLS"; return 0; }
+  litestream_configured() { return 0; }
+  cmd_verify() { printf 'cmd_verify\n' >> "$CALLS"; return 0; }
+  systemctl() { printf 'systemctl %s\n' "$*" >> "$CALLS"; return 0; }
+  eval "$(fn cmd_rollback)"
+  cmd_rollback
+)
+if out=$(run_rollback_same_schema 2>&1); then
+  calls=$(cat "$tmp/c4-rollback-same.calls")
+  if [[ $calls == *"systemctl start podium-litestream.service"* && $calls == *"systemctl start podium-backup.timer"* ]]; then
+    pass "schema-unchanged rollback starts Litestream and podium-backup.timer"
+  else
+    fail "schema-unchanged rollback missed backups: $calls"
+  fi
+else
+  fail "schema-unchanged rollback harness failed: $out"
 fi
 
 if (( fails > 0 )); then echo "$fails install.sh check(s) failed"; exit 1; fi
