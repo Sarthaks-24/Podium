@@ -37,18 +37,21 @@ type Queryer interface {
 // Ban is one row of the bans table. At, Until and LiftedAt are Unix
 // milliseconds; Until is nil for a ban with no end date.
 type Ban struct {
-	ID         int64  `json:"id"`
-	UserID     int64  `json:"user_id"`
-	Email      string `json:"email,omitempty"`
-	Scope      string `json:"scope"`
-	ContestID  *int64 `json:"contest_id"`
-	Reason     string `json:"reason"`
-	ByUser     *int64 `json:"by_user"`
-	At         int64  `json:"at"`
-	Until      *int64 `json:"until"`
-	LiftedAt   *int64 `json:"lifted_at"`
-	LiftedBy   *int64 `json:"lifted_by"`
-	LiftReason string `json:"lift_reason"`
+	ID            int64  `json:"id"`
+	UserID        int64  `json:"user_id"`
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+	Scope         string `json:"scope"`
+	ContestID     *int64 `json:"contest_id"`
+	ContestTitle  string `json:"contest_title"`
+	Reason        string `json:"reason"`
+	ByEmail       string `json:"by_email"`
+	At            int64  `json:"at"`
+	Until         *int64 `json:"until"`
+	LiftedAt      *int64 `json:"lifted_at"`
+	LiftedByEmail string `json:"lifted_by_email"`
+	LiftReason    string `json:"lift_reason"`
+	Active        bool   `json:"active"`
 }
 
 // BanInput is what a new ban needs. Until is Unix milliseconds, nil for no
@@ -68,16 +71,26 @@ type BanFilter struct {
 	ContestID  int64
 }
 
-const banColumns = `b.id, b.user_id, u.email, b.scope, b.contest_id, b.reason, b.by_user, b.at, b.until, b.lifted_at, b.lifted_by, b.lift_reason`
+const banSelect = `SELECT b.id, b.user_id, u.email, u.name, b.scope, b.contest_id, coalesce(c.title, ''),
+	b.reason, coalesce(ub.email, ''), b.at, b.until, b.lifted_at, coalesce(ul.email, ''), b.lift_reason
+	FROM bans b
+	JOIN users u ON u.id = b.user_id
+	LEFT JOIN contests c ON c.id = b.contest_id
+	LEFT JOIN users ub ON ub.id = b.by_user
+	LEFT JOIN users ul ON ul.id = b.lifted_by`
 
 // liveBan is the SQL that holds for a ban in force at the Unix ms ?.
 const liveBan = `b.lifted_at IS NULL AND (b.until IS NULL OR b.until > ?)`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
-func scanBan(r rowScanner) (*Ban, error) {
+func scanBan(r rowScanner, now time.Time) (*Ban, error) {
 	var b Ban
-	err := r.Scan(&b.ID, &b.UserID, &b.Email, &b.Scope, &b.ContestID, &b.Reason, &b.ByUser, &b.At, &b.Until, &b.LiftedAt, &b.LiftedBy, &b.LiftReason)
+	err := r.Scan(&b.ID, &b.UserID, &b.Email, &b.Name, &b.Scope, &b.ContestID, &b.ContestTitle,
+		&b.Reason, &b.ByEmail, &b.At, &b.Until, &b.LiftedAt, &b.LiftedByEmail, &b.LiftReason)
+	if err == nil {
+		b.Active = b.Live(now)
+	}
 	return &b, err
 }
 
@@ -173,7 +186,7 @@ func (s *Service) Ban(ctx context.Context, in BanInput, by Actor) (*Ban, error) 
 	if err := s.recordSite(WithActor(ctx, by), tx, AuditBanMade, a.Email, details); err != nil {
 		return nil, err
 	}
-	b, err := scanBan(tx.QueryRowContext(ctx, `SELECT `+banColumns+` FROM bans b JOIN users u ON u.id = b.user_id WHERE b.id = ?`, id))
+	b, err := scanBan(tx.QueryRowContext(ctx, banSelect+` WHERE b.id = ?`, id), time.UnixMilli(now))
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +239,7 @@ func (s *Service) Lift(ctx context.Context, id int64, reason string, by Actor) e
 // GetBan returns one ban by id, whether or not it is still in force, or a
 // not_found ChangeError.
 func (s *Service) GetBan(ctx context.Context, id int64) (*Ban, error) {
-	b, err := scanBan(s.DB.QueryRowContext(ctx, `SELECT `+banColumns+` FROM bans b JOIN users u ON u.id = b.user_id WHERE b.id = ?`, id))
+	b, err := scanBan(s.DB.QueryRowContext(ctx, banSelect+` WHERE b.id = ?`, id), s.now())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("There is no ban with that id.")
 	}
@@ -261,8 +274,8 @@ func ActiveBan(ctx context.Context, q Queryer, userID int64, scope string, conte
 	default:
 		return nil, errors.New("unknown ban scope " + scope)
 	}
-	b, err := scanBan(q.QueryRowContext(ctx, `SELECT `+banColumns+` FROM bans b JOIN users u ON u.id = b.user_id
-		WHERE b.user_id = ? AND `+liveBan+` AND `+cond+` ORDER BY `+widestFirst+` LIMIT 1`, args...))
+	b, err := scanBan(q.QueryRowContext(ctx, banSelect+`
+		WHERE b.user_id = ? AND `+liveBan+` AND `+cond+` ORDER BY `+widestFirst+` LIMIT 1`, args...), now)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -278,7 +291,8 @@ func (s *Service) ListBans(ctx context.Context, f BanFilter, by Actor) ([]Ban, e
 	if by.Role != Owner && by.Role != Admin && by.Role != Organiser {
 		return nil, forbidden("Only staff can see bans.")
 	}
-	q := `SELECT ` + banColumns + ` FROM bans b JOIN users u ON u.id = b.user_id WHERE 1 = 1`
+	now := s.now()
+	q := banSelect + ` WHERE 1 = 1`
 	var args []any
 	if by.Role == Organiser {
 		q += ` AND b.scope = 'contest'`
@@ -293,7 +307,7 @@ func (s *Service) ListBans(ctx context.Context, f BanFilter, by Actor) ([]Ban, e
 	}
 	if f.ActiveOnly {
 		q += ` AND ` + liveBan
-		args = append(args, s.now().UnixMilli())
+		args = append(args, now.UnixMilli())
 	}
 	rows, err := s.DB.QueryContext(ctx, q+` ORDER BY b.id DESC`, args...)
 	if err != nil {
@@ -302,7 +316,7 @@ func (s *Service) ListBans(ctx context.Context, f BanFilter, by Actor) ([]Ban, e
 	defer rows.Close()
 	out := []Ban{}
 	for rows.Next() {
-		b, err := scanBan(rows)
+		b, err := scanBan(rows, now)
 		if err != nil {
 			return nil, err
 		}

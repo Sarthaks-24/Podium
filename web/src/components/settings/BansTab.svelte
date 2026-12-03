@@ -29,13 +29,18 @@
     id: number;
     user_id: number;
     email: string;
+    name: string;
     scope: string;
     contest_id: number | null;
+    contest_title: string;
     reason: string;
+    by_email: string;
     at: number;
     until: number | null;
     lifted_at: number | null;
+    lifted_by_email: string;
     lift_reason: string;
+    active: boolean;
   }
   interface ContestOption {
     id: number;
@@ -60,12 +65,17 @@
   let find = $state(router.query.get('email') ?? '');
   let busy = $state(false);
 
-  const shown = $derived(bans.filter((b) => find.trim() === '' || b.email.toLowerCase().includes(find.trim().toLowerCase())));
-  const contestTitle = (id: number | null) => contests.find((c) => c.id === id)?.title ?? (id === null ? '' : `Contest ${id}`);
+  const shown = $derived(
+    bans.filter((b) => {
+      const q = find.trim().toLowerCase();
+      return q === '' || b.email.toLowerCase().includes(q) || b.name.toLowerCase().includes(q);
+    }),
+  );
+  const contestTitle = (b: BanRow) => b.contest_title || contests.find((c) => c.id === b.contest_id)?.title || (b.contest_id === null ? '' : `Contest ${b.contest_id}`);
 
   function statusOf(b: BanRow): string {
     if (b.lifted_at !== null) return 'Lifted';
-    if (b.until !== null && b.until <= Date.now()) return 'Ended';
+    if (!b.active || (b.until !== null && b.until <= Date.now())) return 'Ended';
     return 'Active';
   }
 
@@ -242,10 +252,10 @@
         <tbody>
           {#each shown as b (b.id)}
             <tr data-focus-row={b.id}>
-              <th scope="row" class="person">{b.email}</th>
-              <td class="cell"><span class="cell-label">Scope</span>{scopeLabel(b.scope)}{#if b.contest_id !== null}<span class="muted note">{contestTitle(b.contest_id)}</span>{/if}</td>
-              <td class="cell"><span class="cell-label">Reason</span>{b.reason}{#if b.lift_reason !== ''}<span class="muted note">Lifted: {b.lift_reason}</span>{/if}</td>
-              <td class="cell"><span class="cell-label">Made</span>{formatDateTime(b.at)}</td>
+              <th scope="row" class="person">{b.email}{#if b.name !== ''}<span class="muted note">{b.name}</span>{/if}</th>
+              <td class="cell"><span class="cell-label">Scope</span>{scopeLabel(b.scope)}{#if b.contest_id !== null}<span class="muted note">{contestTitle(b)}</span>{/if}</td>
+              <td class="cell"><span class="cell-label">Reason</span>{b.reason}{#if b.lift_reason !== ''}<span class="muted note">Lifted{#if b.lifted_by_email !== ''} by {b.lifted_by_email}{/if}: {b.lift_reason}</span>{/if}</td>
+              <td class="cell"><span class="cell-label">Made</span>{formatDateTime(b.at)}{#if b.by_email !== ''}<span class="muted note">{b.by_email}</span>{/if}</td>
               <td class="cell"><span class="cell-label">Ends</span>{#if b.until !== null}{formatDateTime(b.until)}{:else}<span class="muted">No end date</span>{/if}</td>
               <td class="cell"><span class="cell-label">Status</span>{statusOf(b)}</td>
               <td class="cell actions">
