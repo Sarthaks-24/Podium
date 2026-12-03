@@ -34,6 +34,8 @@ var rules = []rule{
 		imports: modulePath + "/internal/battles",
 		allowed: []string{
 			"internal/battles/", "internal/db/migrations/", "internal/separation/",
+			// Read-only personal data export (V225-25).
+			"internal/export/",
 			"cmd/podium-server/wire.go", "internal/httpapi/routes_battles.go",
 			"internal/db/migrate_v220_test.go", "internal/db/migrate_v225_bans_test.go", "internal/db/db_test.go",
 		},
@@ -44,6 +46,8 @@ var rules = []rule{
 		imports: modulePath + "/internal/points",
 		allowed: []string{
 			"internal/points/", "internal/db/migrations/", "internal/separation/",
+			// Read-only personal data export (V225-25).
+			"internal/export/",
 			"cmd/podium-server/wire.go", "internal/httpapi/routes_points.go",
 			"internal/db/migrate_v220_points_test.go", "internal/db/db_test.go",
 		},

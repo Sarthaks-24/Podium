@@ -26,13 +26,25 @@ const AuditSettingsChanged = "settings_changed"
 // settingsKey is the settings row that holds the organisation.
 const settingsKey = "organisation"
 
+// ExportRoles values: who may export a person's data (V225-13).
+const (
+	ExportRolesOwner      = "owner"
+	ExportRolesOwnerAdmin = "owner_admin"
+)
+
 // Organisation is what the public pages say about who runs the site. An
-// empty field is shown as nothing.
+// empty field is shown as nothing. ExportRoles defaults to owner.
 type Organisation struct {
 	Name           string `json:"name"`
 	ContactEmail   string `json:"contact_email"`
 	Phone          string `json:"phone"`
 	PrivacyContact string `json:"privacy_contact"`
+	ExportRoles    string `json:"export_roles"`
+}
+
+// ExportAllowed reports whether role may export personal data under o.
+func (o Organisation) ExportAllowed(role Role) bool {
+	return role == Owner || (role == Admin && o.ExportRoles == ExportRolesOwnerAdmin)
 }
 
 // FieldErrors maps a form field to what is wrong with it.
@@ -69,6 +81,7 @@ func (s *Service) Organisation(ctx context.Context) (Organisation, error) {
 	var raw string
 	err := s.DB.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = ?", settingsKey).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
+		c.org = Organisation{ExportRoles: ExportRolesOwner}
 		c.loaded = true
 		return c.org, nil
 	}
@@ -78,6 +91,9 @@ func (s *Service) Organisation(ctx context.Context) (Organisation, error) {
 	var o Organisation
 	if err := json.Unmarshal([]byte(raw), &o); err != nil {
 		return Organisation{}, err
+	}
+	if o.ExportRoles == "" {
+		o.ExportRoles = ExportRolesOwner
 	}
 	c.org, c.loaded = o, true
 	return o, nil
@@ -126,7 +142,14 @@ func checkOrganisation(o *Organisation) FieldErrors {
 	o.ContactEmail = strings.ToLower(strings.TrimSpace(o.ContactEmail))
 	o.Phone = strings.TrimSpace(o.Phone)
 	o.PrivacyContact = strings.TrimSpace(o.PrivacyContact)
+	o.ExportRoles = strings.TrimSpace(o.ExportRoles)
+	if o.ExportRoles == "" {
+		o.ExportRoles = ExportRolesOwner
+	}
 	f := FieldErrors{}
+	if o.ExportRoles != ExportRolesOwner && o.ExportRoles != ExportRolesOwnerAdmin {
+		f["export_roles"] = "Choose owner only or owner and admins."
+	}
 	if utf8.RuneCountInString(o.Name) > 120 || !singleLine(o.Name) {
 		f["name"] = "Use one line of at most 120 characters for the name."
 	}
@@ -173,7 +196,8 @@ func (s *Service) SetOrganisation(ctx context.Context, o Organisation) (Organisa
 		name     string
 		was, now string
 	}{{"name", old.Name, o.Name}, {"contact_email", old.ContactEmail, o.ContactEmail},
-		{"phone", old.Phone, o.Phone}, {"privacy_contact", old.PrivacyContact, o.PrivacyContact}} {
+		{"phone", old.Phone, o.Phone}, {"privacy_contact", old.PrivacyContact, o.PrivacyContact},
+		{"export_roles", old.ExportRoles, o.ExportRoles}} {
 		if c.was != c.now {
 			changed = append(changed, c.name)
 		}

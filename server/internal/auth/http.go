@@ -391,6 +391,7 @@ func (d *Handlers) SetSiteSettings(w http.ResponseWriter, r *http.Request) {
 		ContactEmail   *string `json:"contact_email"`
 		Phone          *string `json:"phone"`
 		PrivacyContact *string `json:"privacy_contact"`
+		ExportRoles    *string `json:"export_roles"`
 	}
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
@@ -399,8 +400,19 @@ func (d *Handlers) SetSiteSettings(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "bad_request", "Send all four fields: name, contact_email, phone and privacy_contact.")
 		return
 	}
+	exportRoles := ""
+	if req.ExportRoles != nil {
+		exportRoles = *req.ExportRoles
+	} else {
+		cur, err := d.Auth.Organisation(r.Context())
+		if err != nil {
+			d.internalError(w, r, err)
+			return
+		}
+		exportRoles = cur.ExportRoles
+	}
 	o, err := d.Auth.SetOrganisation(r.Context(), Organisation{Name: *req.Name, ContactEmail: *req.ContactEmail,
-		Phone: *req.Phone, PrivacyContact: *req.PrivacyContact})
+		Phone: *req.Phone, PrivacyContact: *req.PrivacyContact, ExportRoles: exportRoles})
 	var fields FieldErrors
 	switch {
 	case errors.As(err, &fields):

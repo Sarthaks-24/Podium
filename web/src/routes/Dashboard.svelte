@@ -136,6 +136,7 @@
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const forbid = () => page.forbid();
   const viewer = $derived({ id: session.user?.id ?? 0, role: session.user?.role ?? 'student' });
+  const exportAllowed = $derived(isOwner || (viewer.role === 'admin' && org.export_roles === 'owner_admin'));
 
   onMount(() => {
     setTitle(routeTitle('dashboard'));
@@ -163,7 +164,7 @@
 {:else}
   <div class="panels">
     <div id="settings-panel-people" role="tabpanel" aria-labelledby="settings-tab-people" hidden={tab !== 'people'}>
-      <PeopleTab {list} {counts} {refused} {viewer} {origin} onreload={reload} onforbidden={forbid} />
+      <PeopleTab {list} {counts} {refused} {viewer} {origin} {exportAllowed} onreload={reload} onforbidden={forbid} />
     </div>
     <div id="settings-panel-live" role="tabpanel" aria-labelledby="settings-tab-live" hidden={tab !== 'live'}>
       <LiveTab active={tab === 'live'} onforbidden={forbid} />

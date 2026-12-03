@@ -40,6 +40,8 @@ const (
 	AuditPromptSaved    = "prompt_saved"
 	AuditPromptRestored = "prompt_restored"
 	AuditPromptReset    = "prompt_reset"
+	// AuditPersonalDataExported is written after a personal data export succeeds.
+	AuditPersonalDataExported = "personal_data_exported"
 )
 
 // Actor is the person an audit row names, as they were when they acted.

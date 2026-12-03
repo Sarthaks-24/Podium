@@ -164,9 +164,16 @@ func (d Deps) authConfig(w http.ResponseWriter, r *http.Request) {
 		periods = retention.PeriodsKept(keep.Days, keep.UntilSignOut)
 	}
 	// The codename is public (owner, 2026-11-04: the footer shows it); the
-	// version number stays loopback-only, see ops.Health.
+	// version number stays loopback-only, see ops.Health. Only the four public
+	// organisation contact fields leave this unauthenticated route.
+	publicOrg := map[string]string{
+		"name":            org.Name,
+		"contact_email":   org.ContactEmail,
+		"phone":           org.Phone,
+		"privacy_contact": org.PrivacyContact,
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"contact_email": contactEmail, "mode": mode, "signin_open": open,
-		"organisation": org, "retention": periods, "codename": buildinfo.Codename,
+		"organisation": publicOrg, "retention": periods, "codename": buildinfo.Codename,
 		"keep_signed_in": map[string]any{"offer_tick": keep.Students == auth.KeepChoose, "days": keep.Days, "until_sign_out": keep.UntilSignOut}})
 }
 

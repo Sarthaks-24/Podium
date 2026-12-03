@@ -16,19 +16,21 @@
   import PageHeader from '../components/PageHeader.svelte';
   import { setTitle } from '../lib/head';
   import { loadMode, runMode } from '../lib/mode.svelte';
-  import { privacyParts } from '../lib/privacy';
   import { router } from '../lib/router.svelte';
   import { routeTitle } from '../lib/routing';
   import { PRIVACY_LINKED } from '../lib/site';
 
   const draft = $derived(!PRIVACY_LINKED && router.query.has('draft'));
   const show = $derived(PRIVACY_LINKED || draft);
-  const parts = privacyParts();
+  let parts = $state({ before: '', after: '' });
   const askEmail = $derived(runMode.organisation.privacy_contact || runMode.contactEmail);
 
   onMount(() => {
     setTitle(routeTitle('privacy'));
     void loadMode();
+    void import('../lib/privacy').then((m) => {
+      parts = m.privacyParts();
+    });
   });
 </script>
 

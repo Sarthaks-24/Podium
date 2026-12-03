@@ -673,7 +673,7 @@ test('the owner saves the organisation details, and a bad field says what to fix
   await section.getByLabel('Contact email').fill('podium@college.edu');
   await section.getByRole('button', { name: 'Save organisation details' }).click();
   await expect(toasts(page).getByText('Saved the organisation details')).toBeVisible();
-  expect(state.settingsPuts.at(-1)).toEqual({ name: 'Example College of Engineering', contact_email: 'podium@college.edu', phone: '', privacy_contact: '' });
+  expect(state.settingsPuts.at(-1)).toEqual({ name: 'Example College of Engineering', contact_email: 'podium@college.edu', phone: '', privacy_contact: '', export_roles: 'owner' });
   // The footer reads the new contact address without a reload.
   await expect(page.locator('footer')).toContainText('podium@college.edu');
 });

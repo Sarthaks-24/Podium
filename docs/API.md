@@ -228,6 +228,7 @@ An admin acts only on students and organisers, and gives only the organiser role
 |---|---|---|---|
 | `GET /api/admin/people` | | 200 `{people, list, counts, refused, disabled, organisation}` (below) | |
 | `GET /api/admin/people/{id}/submissions` | `?page=1` (50 per page) | 200 `{submissions:[{id, contest_id, contest_title, problem_label, problem_id, created_at, state, verdict, score, max_score}], page, has_more, server_now}`; admin and owner only |
+| `POST /api/admin/people/{id}/export` | `{"sections":["profile","contests","bans","drafts","questions","submissions","battles","integrity"],"format":"json"\|"zip","reason":"..."}` (reason 10 to 500 characters); owner always, admin when `export_roles` is `owner_admin` | 200 file attachment (`podium-data-<user id>-<yyyy-mm-dd>.json` or `.zip`); records site audit `personal_data_exported` only after the file builds | `400 bad_request` with `fields`, `403 export_not_allowed`, `404 not_found`, `409 export_busy`, `413 export_too_large` |
 | `POST /api/admin/people` | `{"email":"ta@college.edu","role":"organiser"}`; `role` is `organiser`, `admin` or `owner`; the person need not have signed in, and the role is theirs at first sign-in | 200 the person, as in `people` | `400 bad_request` (email or role), `403 not_allowed` (an admin out of bounds), `409 conflict` (the configured owner, or the change would leave no owner) |
 | `DELETE /api/admin/people/{id}` | | 204: the person becomes a student and their sessions end | `404 not_found`, `403 not_allowed` (an admin out of bounds), `409 conflict` (the configured owner, or the last owner) |
 | `POST /api/admin/accounts/reset-google` | `{"email":"asha@college.edu"}` | 204: unlinks the Google account and ends their sessions; the next Google account to sign in with the address is linked | `404 not_found` |
@@ -239,7 +240,7 @@ An admin acts only on students and organisers, and gives only the organiser role
 | `POST /api/admin/people/remove` | `{"email"}` | 200 `{"deleted": true}` for someone who never signed in (the row goes); `{"deleted": false}` for someone who did: the account is disabled and every session ends, because their submissions point at it | `404 not_found`, `403 not_allowed` (an admin out of bounds), `409 conflict` (`PODIUM_OWNER_EMAIL`, yourself, the last owner) |
 | `PUT /api/admin/signin` | `{"open": false}` | 200 `{"open": false}`: closes (or opens) sign-in for everyone below admin; setting what it already is changes nothing | `400 bad_request` without `open` |
 | `POST /api/admin/people/let-in` | `{"email"}` | 204: the address is on the list as a student (if it was not) and its refused row is gone | `400 bad_request`, `403 not_allowed` |
-| `PUT /api/admin/site-settings` | `Organisation`, every field present (`""` clears one) | 200 the saved `Organisation` | `400 bad_request` with `fields` |
+| `PUT /api/admin/site-settings` | `Organisation`, every contact field present (`""` clears one), plus optional `export_roles` (`"owner"` or `"owner_admin"`, defaults to current value or `"owner"`) | 200 the saved `Organisation` | `400 bad_request` with `fields` |
 | `GET /api/admin/site-audit` | `?page=&action=&q=&since=&until=` | 200 `{entries, page, has_more, server_now}` (below) | |
 
 `GET /api/admin/people` answers (with `signin_open` beside the fields below):
@@ -255,7 +256,7 @@ An admin acts only on students and organisers, and gives only the organiser role
   "refused": [ { "email": "stranger@example.org", "count": 2, "first_at": 1792183000000, "last_at": 1792183100000 } ],
   "disabled": [ { "id": 7, "email": "asha@college.edu", "name": "Asha Rao", "role": "student",
                   "disabled": true, "last_login_at": 1792183100000 } ],
-  "organisation": { "name": "", "contact_email": "", "phone": "", "privacy_contact": "" } }
+  "organisation": { "name": "", "contact_email": "", "phone": "", "privacy_contact": "", "export_roles": "owner" } }
 ```
 
 `people` is everyone with the organiser, admin or owner role, owners first, then admins. `list` is everyone on the sign-in list, students included, by role then name; `counts` leaves disabled accounts out. `refused` is the refused addresses, newest first. `locked` is true for `PODIUM_OWNER_EMAIL`, whose owner role comes from the server configuration. `disabled` lists every disabled account, by email. The account lookup matches the address as sign-in stores it (trimmed, lower case) and never logs it.

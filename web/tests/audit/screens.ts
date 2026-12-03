@@ -626,6 +626,16 @@ export const AUDIT_SCREENS: AuditScreen[] = [
       await expect(p.getByRole('dialog', { name: 'Ban a student from this contest' })).toBeVisible();
     },
   },
+  {
+    name: 'dashboard-export-dialog',
+    path: '/admin/dashboard',
+    mock: owner,
+    ready: (p) => expect(p.getByRole('heading', { name: 'The list' })).toBeVisible(),
+    steps: async (p) => {
+      await p.getByRole('button', { name: 'Export data for Asha Rao' }).click();
+      await expect(p.getByRole('dialog', { name: 'Export data for Asha Rao' })).toBeVisible();
+    },
+  },
 
   // The Exam page and its let back dialog (stage G5b).
   {

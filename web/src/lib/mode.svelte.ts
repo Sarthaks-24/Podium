@@ -20,6 +20,7 @@ export interface Organisation {
   contact_email: string;
   phone: string;
   privacy_contact: string;
+  export_roles?: 'owner' | 'owner_admin';
 }
 
 /** One retention period, as the server applies it (server/internal/retention/periods.go). */
