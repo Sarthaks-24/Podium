@@ -987,6 +987,41 @@ The judge now asks the server to hold an empty claim for up to 20 seconds, so a 
 - **Stopping.** `systemctl stop podium-server` ends held claims at once (they answer "no job") and does not use up the 10 s the web server gets to finish requests. Stopping the judge cuts a held claim one second after the stop, so a drain is not slowed; a job that was being handed out in that second is requeued when its 60 s lease runs out, as after a crash.
 - **If it misbehaves,** nothing needs configuring: a held claim also looks at the queue every 2 seconds, so the worst case is what polling cost before. At most 64 claims are held at once; any more are answered "no job" at once and the judge waits its normal 2 to 3 seconds.
 
+Student states in an exam contest:
+
+Precedence when several apply, highest first: Banned, Finished, Ended early, Other window, Out, Exempt or In.
+
+| State | Server knows | What the student sees | Run and Submit |
+|---|---|---|---|
+| Rules | no start row | Rules: full screen required; leaving it is recorded; after N exits the attempt ends (or "exits are recorded" when on limit is `record`); the clock keeps running; paste is blocked; using AI or other people is not allowed; contest rules apply. Button "Start the exam" (enters full screen). Exempt students see the rules without the full screen lines | not started |
+| In | open window | The contest, with "Exits left: k" | allowed |
+| Out | nothing (page only) | Cover screen: "You left full screen. The clock is still running. Exits left: k." Button "Return to full screen". | blocked by the page only; the server accepts a request already sent |
+| Other window | `window_id` differs | "This exam is now open in another window." Button "Use this window instead" | refused, 409 `other_window` |
+| Ended early | `ended_early_at` set | "Your exam ended because you left full screen more than N times. Your code is saved. Ask the person running the exam if this was a mistake." Read-only view of own code; refreshes when staff let them back in | refused (contest over) |
+| Banned | live ban | The ban message, in place of the contest | refused |
+| Finished | personal end passed | Existing ended page | refused |
+
+## Mock exam before a graded exam
+
+Run this once on the real lab machines before exam mode is used in a graded exam. Make a 20 minute practice contest with exam mode on, an exit limit of 3 and on limit `end`, and invite two or three volunteers on each browser. Check each row against the student states table below and the Exam page and the staff Exam page. Write the result and the date in your own notes.
+
+| Check | Do this | Expect |
+|---|---|---|
+| Browsers | Repeat everything below on Windows with Chrome and with Edge | Same result in both |
+| Start | Open the contest, read the rules, press "Start the exam" | Full screen starts, the state is In, "Exits left: 3" |
+| Alt-tab | Switch to another program and back | Cover screen "You left full screen", one exit counted, "Return to full screen" restores the contest |
+| Notification | Let a system notification appear, then click it | Same as alt-tab, or nothing if full screen held; the Exam page shows the count either way |
+| Sleep | Close the lid or sleep the PC for a minute, wake it | The clock kept running; the student is Out until they return to full screen |
+| Projector switch | Plug in or switch a projector, change display mode | Exit counted at most once per event; the student can return to full screen |
+| Wifi drop | Turn wifi off for 30 seconds, then on | Code in the editor is kept; the exit is sent when the connection returns and counted once |
+| Second tab | Open the contest in a second tab or window | The first shows "This exam is now open in another window"; "Use this window instead" moves it back; Run and Submit in the old one are refused |
+| Limit | Leave full screen until the limit is passed | Ended early: own code read-only, Run and Submit refused |
+| Let back | On the Exam page, let that student back with a reason | The student returns to In; the audit rows show the action and reason |
+| Exempt | Mark one student exempt | They see the rules without the full screen lines and can work in a normal window |
+| Ban | Ban one student mid-contest | They see the ban message in place of the contest |
+
+If a row does not match, do not use exam mode in the graded exam; keep the screen and note the browser, Windows version and what happened.
+
 ## Upgrading to v2.2.5
 
 v2.2.5 adds migration `0020_v225_acceptance`. A normal `sudo ./install.sh upgrade` follows the existing upgrade flow. To accept reviewed AI drafts into the battle pool during the upgrade, pass all three options together:

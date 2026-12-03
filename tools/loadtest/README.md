@@ -51,6 +51,7 @@ Pass with `-e NAME=value`.
 | `INVITE_ONLY` | 1 | 1 makes the contest invite-only (v4.01): setup fetches the picker's candidates once (`name:candidates`, with its size in KB in the log) and invites the `VUS` seeded students in batches of 500 (`name:invite_add`), and every student request pays the invite check. 0 runs an open contest. `seed.py --users` must be at least `VUS` |
 | `CODE_VIEWS_PER_MIN` | 3 | one staff user opens a recent submission's code this often (`name:feed`, then `name:code_view`), so `code_viewed` audit rows are written through the write gate during the submit spike; 0 turns it off |
 | `GRADED` | 0 | 1 makes the load contest graded (v2.2.0): setup sends `graded: true`, so once the contest is final the points sweep computes awards for all `VUS` students. Run it once with 1 to time the sweep against a full contest; the sweep logs a warning only on failure, so read the awards from the database |
+| `EXAM` | 0 | 1 makes the load contest an exam contest (v2.2.5): setup turns exam mode on (limit 20, on limit `record`, so no attempt ends), each student claims a window once after starting, sends `X-Exam-Window` on the workspace, draft, run and submit requests, and posts one `exam/exit` every 5 minutes (the first after 2.5 to 7.5 minutes). The extra routes show as `name:exam_window` and `name:exam_exit` |
 | `RESULTS` | `results` | folder for the JSON summary |
 
 ## Run it in WSL2 or on Linux
@@ -86,6 +87,8 @@ taskset -c 2-15 k6 run -e BASE_URL=http://127.0.0.1:18080 -e VUS=700 -e MINUTES=
   --console-output results/console-fixed-700.log contest.js
 python3 -I summarize.py results/console-fixed-700.log
 ```
+
+Exam mode check (v2.2.5): run the same command with `-e EXAM=1` and a different `--console-output` name. Take medians of three runs each in the order a1 e1 e2 a2 a3 e3 (a without exam mode, e with it); it passes when the median "max submit wait p95" of the e runs is at most 1.10 times that of the a runs.
 
 Run the seed once per stack; every k6 run creates its own contest. Stop the stack with `sudo pkill -f /var/tmp/podium-load/podium-`.
 

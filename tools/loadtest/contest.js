@@ -56,6 +56,12 @@ const GRADED = num(__ENV.GRADED, 0) === 1;
 // Staff open a student's code (and write a code_viewed audit row) this
 // often across the contest: a few a minute, as during a real one.
 const CODE_VIEWS_PER_MIN = num(__ENV.CODE_VIEWS_PER_MIN, 3);
+// v2.2.5: EXAM=1 makes the load contest an exam contest. Each student claims a
+// window after starting, sends X-Exam-Window on the contest problem routes
+// and posts one full-screen exit every 5 minutes (the limit is 20 and the
+// contest only records, so no attempt ends).
+const EXAM = num(__ENV.EXAM, 0) === 1;
+const EXIT_EVERY_MS = 5 * 60000;
 const SLUGS = (__ENV.PROBLEMS || 'a-plus-b,average-speed,pair-with-sum,array-sum,largest-gap').split(',');
 const LABELS = SLUGS.map((_, i) => String.fromCharCode(65 + i));
 
@@ -91,7 +97,7 @@ export const options = {
   // A threshold that always holds makes k6 keep each route's own figures
   // for the summary.
   }, Object.fromEntries(['signin', 'me', 'contests', 'contest', 'start', 'workspace', 'draft', 'standings', 'integrity', 'run', 'submit',
-    'candidates', 'invite_add', 'feed', 'code_view']
+    'candidates', 'invite_add', 'feed', 'code_view', 'exam_window', 'exam_exit']
     .map((n) => [`http_req_duration{name:${n}}`, ['max>=0']]))),
   setupTimeout: '120s',
   discardResponseBodies: true,
@@ -233,6 +239,7 @@ export function setup() {
     audience: INVITE_ONLY ? 'invited' : 'everyone',
     graded: GRADED,
   };
+  if (EXAM) Object.assign(edit, { exam_mode: true, exam_exit_limit: 20, exam_on_limit: 'record' });
   const json = { headers: { 'Content-Type': 'application/json', Origin: ORIGIN }, responseType: 'text', tags: { kind: 'setup' } };
   const created = http.post(`${BASE}/api/admin/contests`, JSON.stringify(edit), json);
   if (created.status !== 201) throw new Error(`create contest: ${created.status} ${created.body}`);
@@ -329,6 +336,12 @@ export async function student(data) {
   await call('GET', c, null, 'contest');
   const started = await call('POST', `${c}/start`, { accept_honour: true }, 'start');
   check(started, { 'contest started': (r) => r.status === 200 });
+  const win = `load-${who}`;
+  const ex = EXAM ? { headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'X-Exam-Window': win } } : undefined;
+  if (EXAM) {
+    const claimed = await call('POST', `${c}/exam/window`, { window_id: win }, 'exam_window');
+    check(claimed, { 'window claimed': (r) => r.status === 200 });
+  }
 
   const st = { streams: 0 };
   openStream(st, to, 0);
@@ -339,6 +352,7 @@ export async function student(data) {
   let now = Date.now();
   let label = 0;
   let submits = 0;
+  let exitN = 0;
   let code = program(SLUGS[0], who, 0);
   let ran = null;
   const next = {
@@ -349,6 +363,7 @@ export async function student(data) {
     contest: now + expMs(120000),
     run: now + expMs(perVU(RUN_PER_MIN)),
     submit: now + expMs(perVU(SUBMIT_PER_MIN)),
+    exit: now + EXIT_EVERY_MS * (0.5 + Math.random()),
   };
   while ((now = Date.now()) < to) {
     if (!spiking && now >= spikeAt) {
@@ -357,18 +372,23 @@ export async function student(data) {
       next.submit = now + expMs(perVU(SPIKE_PER_MIN));
       next.run = now + expMs(perVU((RUN_PER_MIN * SPIKE_PER_MIN) / Math.max(SUBMIT_PER_MIN, 1e-9)));
     }
+    if (EXAM && now >= next.exit) {
+      exitN++;
+      await call('POST', `${c}/exam/exit`, { client_id: `${win}-${exitN}`, window_id: win, client_at: now }, 'exam_exit');
+      next.exit = now + EXIT_EVERY_MS;
+    }
     if (now >= next.workspace) {
       // Students move on through the problems as their time passes.
       const progress = (now - from) / Math.max(1, to - from);
       // Clamped: a timer may wake a few milliseconds before `from`.
       label = Math.max(0, Math.min(SLUGS.length - 1, Math.floor(progress * SLUGS.length + Math.random() * 0.8)));
       code = program(SLUGS[label], who, submits);
-      await call('GET', `${c}/problems/${LABELS[label]}`, null, 'workspace');
+      await call('GET', `${c}/problems/${LABELS[label]}`, null, 'workspace', ex);
       next.workspace = now + expMs(240000);
     }
     if (now >= next.draft) {
       code.source += ' ';
-      await call('PUT', `${c}/problems/${LABELS[label]}/draft`, code, 'draft');
+      await call('PUT', `${c}/problems/${LABELS[label]}/draft`, code, 'draft', ex);
       next.draft = now + jitter(DRAFT_EVERY_S * 1000);
     }
     if (now >= next.standings) {
@@ -386,7 +406,7 @@ export async function student(data) {
     }
     if (now >= next.run) {
       ran = { language: code.language, source: code.source, label };
-      const res = await call('POST', `${c}/problems/${LABELS[label]}/run`, { language: code.language, source: code.source }, 'run');
+      const res = await call('POST', `${c}/problems/${LABELS[label]}/run`, { language: code.language, source: code.source }, 'run', ex);
       if (res.status === 202) runsAccepted.add(1);
       next.run = res.status === 429 ? now + retryAfterMs(res, 5) + jitter(2000)
         : now + expMs(perVU(spiking ? (RUN_PER_MIN * SPIKE_PER_MIN) / Math.max(SUBMIT_PER_MIN, 1e-9) : RUN_PER_MIN));
@@ -404,7 +424,7 @@ export async function student(data) {
       const res = await call('POST', `${c}/problems/${LABELS[label]}/submit`, {
         language: code.language, source: code.source, client_key: `${who}-${submits}`,
         typed_chars: 200 + Math.floor(Math.random() * 800), pasted_chars: 0, focus_losses: 1,
-      }, 'submit');
+      }, 'submit', ex);
       if (res.status === 202 || res.status === 200) {
         submitsAccepted.add(1);
         next.submit = now + expMs(perVU(spiking ? SPIKE_PER_MIN : SUBMIT_PER_MIN));
