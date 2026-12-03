@@ -458,7 +458,11 @@ func (s *Service) Build(ctx context.Context, userID int64, sections []string, fo
 		}
 		return b, name, nil
 	case FormatZip:
-		return nil, "", errors.New("zip format not implemented yet")
+		b, err := buildZip(ordered, doc.Sections, s.limit())
+		if err != nil {
+			return nil, "", err
+		}
+		return b, name, nil
 	default:
 		return nil, "", ErrInvalidFormat
 	}

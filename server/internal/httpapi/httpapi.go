@@ -20,6 +20,7 @@ import (
 	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/contests"
 	"github.com/Sarthaks-24/podium/internal/events"
+	"github.com/Sarthaks-24/podium/internal/export"
 	"github.com/Sarthaks-24/podium/internal/httpx"
 	"github.com/Sarthaks-24/podium/internal/integrity"
 	"github.com/Sarthaks-24/podium/internal/jobs"
@@ -58,6 +59,8 @@ type Deps struct {
 	// AI is the wizard's in-memory state: pasted keys, one call per
 	// admin, wizard runs. Its routes are mounted only when it is set.
 	AI *ai.Wizard
+	// Export builds personal data exports; nil builds one from DB and now.
+	Export *export.Service
 
 	// reads limits heavy reads per user; New sets it.
 	reads *readLimiter
@@ -163,6 +166,7 @@ func New(d Deps) http.Handler {
 	bank.Prompts = prompts
 	work := &submissions.Handlers{Submissions: d.Submissions, Log: d.Log}
 	mux.HandleFunc("GET /api/admin/people/{id}/submissions", admin(work.ListPersonSubmissions))
+	d.exportRoutes(mux, admin)
 	if d.Contests != nil {
 		work.CanReadContestCode = func(ctx context.Context, contestID int64, u auth.User) (bool, error) {
 			c, err := d.Contests.Get(ctx, contestID)

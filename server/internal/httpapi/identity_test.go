@@ -28,6 +28,7 @@ import (
 	"github.com/Sarthaks-24/podium/internal/contests"
 	"github.com/Sarthaks-24/podium/internal/db"
 	"github.com/Sarthaks-24/podium/internal/events"
+	"github.com/Sarthaks-24/podium/internal/export"
 	"github.com/Sarthaks-24/podium/internal/integrity"
 	"github.com/Sarthaks-24/podium/internal/jobs"
 	"github.com/Sarthaks-24/podium/internal/jobs/judgeserver"
@@ -61,7 +62,8 @@ type site struct {
 	// ai is the wizard's state; the fake provider exists in testing mode.
 	ai *ai.Wizard
 	// authSvc applies the identity rules.
-	authSvc *auth.Service
+	authSvc   *auth.Service
+	exportSvc *export.Service
 	// restart replaces the handler with one built from fresh services on
 	// the same database, as a server restart does: every in-memory state
 	// (event hub, rate limits, boards) starts again, the database stays.
@@ -147,6 +149,7 @@ func newSiteMode(t *testing.T, mode string) *site {
 		dbPath: dbPath, logs: logs, logLevel: level, ai: &ai.Wizard{Keys: &ai.Keys{}, Slots: &ai.Slots{}}}
 	s.subs = &submissions.Service{DB: d, Jobs: jobSvc, Problems: s.bank, Hub: s.hub, Now: clock.now, HashKey: []byte("test-hash-key")}
 	s.authSvc = svc
+	s.exportSvc = &export.Service{DB: d, Now: clock.now}
 	jobSvc.Discard = func(shas []string) { blobs.DiscardUnrecorded(context.Background(), d, shas) }
 	// Boards recompute on the first read after a change, so a test reads
 	// what it just did; the rate limit has its own test.
@@ -174,7 +177,7 @@ func newSiteMode(t *testing.T, mode string) *site {
 			IdP:     auth.NewProvider(idp.Endpoints(), idp.ClientID, idp.ClientSecret, RedirectURL(s.srv.URL)),
 			BaseURL: s.srv.URL, SessionSecret: []byte(strings.Repeat("e", 32)),
 			Problems: s.bank, Submissions: s.subs, Hub: s.hub, Contests: s.contests, Integrity: s.integrity, Mode: mode,
-			AI: s.ai,
+			AI: s.ai, Export: s.exportSvc,
 		})
 	}
 	h = build()

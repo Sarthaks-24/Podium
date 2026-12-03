@@ -1,10 +1,13 @@
 package export
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -327,18 +330,39 @@ func seedRichFixture(t *testing.T, d *sql.DB) int64 {
 	return uid
 }
 
+func readZipText(t *testing.T, data []byte) (map[string]string, string) {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("zip.NewReader: %v", err)
+	}
+	files := make(map[string]string, len(zr.File))
+	var all strings.Builder
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatalf("open zip entry %s: %v", f.Name, err)
+		}
+		b, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatalf("read zip entry %s: %v", f.Name, err)
+		}
+		files[f.Name] = string(b)
+		all.WriteString(f.Name)
+		all.WriteByte('\n')
+		all.Write(b)
+		all.WriteByte('\n')
+	}
+	return files, all.String()
+}
+
 func TestExportExcludesOthersAndHidden(t *testing.T) {
 	d := openTestDB(t)
 	uid := seedRichFixture(t, d)
 
 	fixed := time.Date(2026, 12, 3, 12, 30, 0, 0, time.UTC)
 	svc := &Service{DB: d, Now: func() time.Time { return fixed }}
-
-	data, _, err := svc.Build(context.Background(), uid, AllSections, FormatJSON)
-	if err != nil {
-		t.Fatalf("Build JSON: %v", err)
-	}
-	raw := string(data)
 
 	forbidden := []string{
 		"Bob",
@@ -365,11 +389,28 @@ func TestExportExcludesOthersAndHidden(t *testing.T) {
 		"SECRET_INTEGRITY_STAFF_REASON",
 		"matched_user",
 	}
-	for _, s := range forbidden {
-		if strings.Contains(raw, s) {
-			t.Errorf("export leaked forbidden string %q", s)
+
+	var jsonData []byte
+	for _, format := range []string{FormatJSON, FormatZip} {
+		data, _, err := svc.Build(context.Background(), uid, AllSections, format)
+		if err != nil {
+			t.Fatalf("Build %s: %v", format, err)
+		}
+		var raw string
+		if format == FormatJSON {
+			jsonData = data
+			raw = string(data)
+		} else {
+			_, raw = readZipText(t, data)
+		}
+		for _, s := range forbidden {
+			if strings.Contains(raw, s) {
+				t.Errorf("%s export leaked forbidden string %q", format, s)
+			}
 		}
 	}
+
+	data := jsonData
 
 	var doc struct {
 		Sections struct {
@@ -452,5 +493,48 @@ func TestExportSubmissionsSampleOnly(t *testing.T) {
 	}
 	if sub.SampleTests[0]["idx"] != float64(1) || sub.SampleTests[0]["verdict"] != "AC" {
 		t.Errorf("sample test 1 = %v", sub.SampleTests[0])
+	}
+}
+
+func TestExportZipLayout(t *testing.T) {
+	d := openTestDB(t)
+	uid := seedRichFixture(t, d)
+	fixed := time.Date(2026, 12, 3, 12, 30, 0, 0, time.UTC)
+	svc := &Service{DB: d, Now: func() time.Time { return fixed }}
+
+	data, name, err := svc.Build(context.Background(), uid, AllSections, FormatZip)
+	if err != nil {
+		t.Fatalf("Build zip: %v", err)
+	}
+	if name != "podium-data-2-2026-12-03.zip" {
+		t.Errorf("filename = %q, want podium-data-2-2026-12-03.zip", name)
+	}
+	files, _ := readZipText(t, data)
+
+	for _, sec := range AllSections {
+		if _, ok := files[sec+".csv"]; !ok {
+			t.Errorf("missing %s.csv in zip", sec)
+		}
+	}
+	wantContest := "code/contest-midterm/A/30.cpp"
+	if got, ok := files[wantContest]; !ok || got != "int main(){}" {
+		t.Errorf("zip %s = %q (ok=%v), want %q", wantContest, got, ok, "int main(){}")
+	}
+	wantPractice := "code/practice/sum/31.py"
+	if got, ok := files[wantPractice]; !ok || got != "print(sum(map(int, input().split())))" {
+		t.Errorf("zip %s = %q (ok=%v)", wantPractice, got, ok)
+	}
+}
+
+func TestExportTooLarge(t *testing.T) {
+	d := openTestDB(t)
+	uid := seedRichFixture(t, d)
+	svc := &Service{DB: d, MaxBytes: 64}
+
+	for _, format := range []string{FormatJSON, FormatZip} {
+		_, _, err := svc.Build(context.Background(), uid, AllSections, format)
+		if !errors.Is(err, ErrTooLarge) {
+			t.Errorf("Build %s with MaxBytes=64: err = %v, want ErrTooLarge", format, err)
+		}
 	}
 }
