@@ -202,7 +202,7 @@ for (const theme of THEMES) {
       await page.goto('/admin/dashboard');
       await expect(page.getByRole('tab', { name: 'Organisation' })).toBeVisible();
       const names = await page.getByRole('tab').allTextContents();
-      expect(names.map((n) => n.trim())).toEqual(['People', 'Live', 'Sign-in', 'Staying signed in', 'Audit', 'AI prompts', 'Ratings', 'Organisation']);
+      expect(names.map((n) => n.trim())).toEqual(['People', 'Live', 'Sign-in', 'Staying signed in', 'Audit', 'AI prompts', 'Ratings', 'Bans', 'Organisation']);
       await page.getByRole('tab', { name: 'Sign-in' }).click();
       await expect(page.getByRole('region', { name: 'Account help' })).toBeVisible();
       await expect(page.getByRole('region', { name: 'Staying signed in' })).toHaveCount(0);

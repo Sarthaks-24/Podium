@@ -824,7 +824,7 @@ Each change writes a site audit row. Admins and owners keep a student out of bat
 
 ## Bans
 
-Staff manage bans from the Dashboard's Bans tab (`/admin/dashboard?tab=bans`) or, for a single contest, from that contest's Console. Every ban requires an existing account, a reason (10 to 500 characters) and an optional end date, and writes an audit row (`ban_created` and `ban_lifted` in the site audit, plus `ban` and `ban_lifted` in the contest audit for `contest` bans).
+Staff manage bans from the Dashboard's Bans tab (`/admin/dashboard?tab=bans`) or, for a single contest, from that contest's Console. Every ban requires an existing account, a reason (10 to 500 characters) and an optional end date, and writes an audit row (`ban_made` and `ban_lifted` in the site audit, plus `ban` and `ban_lifted` in the contest audit for `contest` bans).
 
 | Scope | What it stops | Who can make and lift it |
 |---|---|---|
@@ -864,7 +864,7 @@ sudo -u podium podium-server forget-user -db /var/lib/podium/db/podium.db -owner
 sudo -u podium podium-server forget-user -db /var/lib/podium/db/podium.db -owner owner@college.edu -apply asha@college.edu
 ```
 
-It deletes the account's sessions, drafts and integrity events, clears the browser hashes on its submissions and the reasons given for its extra time (an accommodation can be health data), replaces its clarification questions with a removal note (the answers stay), replaces the name and email with `Removed user N` and `removed-user-N@removed.invalid` (N is the account id), clears the Google link and disables the account. Submissions and scores stay, so past standings stay correct under the placeholder. The site audit gets one `user_forgotten` row as the owner account (`-owner`, default `PODIUM_OWNER_EMAIL`), naming the account by id only, with the counts. Refused: `PODIUM_OWNER_EMAIL` itself, another owner unless `-allow-owner` is given (better: remove the role in the Dashboard first), an account already forgotten, an address with no account, and any run without the configured owner's address: `sudo -u podium` does not load `/etc/podium/server.env`, so pass `-owner` with the `PODIUM_OWNER_EMAIL` value.
+It deletes the account's sessions, drafts, battle names, battle drafts, integrity events, exam exits and exam signals, clears the browser hashes on its submissions and the reasons given for its extra time (an accommodation can be health data), replaces its clarification questions with a removal note (the answers stay), replaces the name and email with `Removed user N` and `removed-user-N@removed.invalid` (N is the account id), clears the Google link and disables the account. Submissions and scores stay, so past standings stay correct under the placeholder. The site audit gets one `user_forgotten` row as the owner account (`-owner`, default `PODIUM_OWNER_EMAIL`), naming the account by id only, with the counts. Refused: `PODIUM_OWNER_EMAIL` itself, another owner unless `-allow-owner` is given (better: remove the role in the Dashboard first), an account already forgotten, an address with no account, and any run without the configured owner's address: `sudo -u podium` does not load `/etc/podium/server.env`, so pass `-owner` with the `PODIUM_OWNER_EMAIL` value.
 
 Not touched, by design, and listed by the command: submissions, scores and code (under the placeholder); integrity decisions about them and their reasons; audit rows written before the erasure, which keep the address and text they recorded; and backups until they age out (14 days). If the person signs in again with the same Google account, a new, empty account is made.
 
@@ -1016,7 +1016,7 @@ The judge now asks the server to hold an empty claim for up to 20 seconds, so a 
 ### Migrations 0020 to 0023 (v2.2.5): acceptance, unlimited submissions, bans and exam mode
 
 - `0020_v225_acceptance.sql`: adds `problem_acceptances` for accepting validated AI drafts without review (tied to content hash, withdrawable, audited).
-- `0021_v225_unlimited_submissions.sql`: adds `contests.unlimited_submissions` (default 0). Existing contests stay capped as configured.
+- `0021_v225_unlimited.sql`: adds `contests.unlimited_submissions` (default 0). Existing contests stay capped as configured.
 - `0022_v225_bans.sql`: adds `bans` (scopes `site`, `contests`, `contest`, `battles`) and copies existing rows from `battle_blocks` into `battles` bans (filling empty reasons with "Copied from the battles block list"). `battle_blocks` is left unread until a later release.
 - `0023_v225_exam.sql`: adds `contests.exam_mode`, `contests.exam_exit_limit`, `contests.exam_on_limit`, per-attempt exit and window columns on `contest_starts`, and the `exam_exits` and `exam_signals` tables.
 
@@ -1066,7 +1066,7 @@ If a row does not match, do not use exam mode in the graded exam; keep the scree
 
 ## Upgrading to v2.2.5
 
-v2.2.5 adds migrations `0020_v225_acceptance`, `0021_v225_unlimited_submissions`, `0022_v225_bans` and `0023_v225_exam` and keeps judge protocol 4. After upgrading, `/healthz` reports version `v2.2.5` and schema `0023_v225_exam`. A normal `sudo ./install.sh upgrade` follows the existing upgrade flow. To accept reviewed AI drafts into the battle pool during the upgrade, pass all three options together:
+v2.2.5 adds migrations `0020_v225_acceptance`, `0021_v225_unlimited`, `0022_v225_bans` and `0023_v225_exam` and keeps judge protocol 4. After upgrading, `/healthz` reports version `v2.2.5` and schema `0023_v225_exam`. A normal `sudo ./install.sh upgrade` follows the existing upgrade flow. To accept validated AI drafts without review into the battle pool during the upgrade, pass all three options together:
 
 ```sh
 sudo ./install.sh upgrade \

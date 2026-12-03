@@ -123,3 +123,19 @@ func TestForgetRemovesBattleName(t *testing.T) {
 		}
 	}
 }
+
+func TestSetRatingForStaff(t *testing.T) {
+	ctx := auth.WithActor(context.Background(), auth.Actor{ID: 22, Email: "ola@college.edu", Role: auth.Owner})
+	r := staffRig(t)
+	for _, id := range []int64{20, 21, 22} {
+		if err := r.svc.SetRating(ctx, id, 1450, "seeded from old league"); err != nil {
+			t.Fatalf("SetRating(%d): %v", id, err)
+		}
+		if got, _, _, _ := r.rating(t, id); got != 1450 {
+			t.Errorf("player %d rating = %d, want 1450", id, got)
+		}
+	}
+	if err := r.svc.SetRating(ctx, 999, 1450, "missing user"); !errors.Is(err, ErrNoStudent) {
+		t.Errorf("unknown user SetRating err = %v, want ErrNoStudent", err)
+	}
+}

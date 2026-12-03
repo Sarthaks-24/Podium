@@ -28,6 +28,14 @@ func TestContestTakesAcceptedAIDraftWithoutReason(t *testing.T) {
 	if n := count(t, r, "SELECT count(*) FROM contest_audit WHERE contest_id=? AND action='ai_problem'", c.ID); n != 0 {
 		t.Errorf("accepted AI draft wrote %d ai_problem audit rows", n)
 	}
+	// Updating the pin to a new revision with the same accepted content hash succeeds.
+	execNoFK(t, r, `INSERT INTO problem_revisions (id, problem_id, rev, content_hash, title, created_at, subtasks) VALUES (2, 1, 2, 'h1', 'Problem 1', 1, '[{"idx":1,"points":100}]')`)
+	read := ContestProblem{Label: "A", ProblemID: 1, RevisionID: 1, Points: []int{100}}
+	from := &problems.Revision{ID: 1, ProblemID: 1, Rev: 1, ContentHash: "h1", Subtasks: []problems.RevisionSubtask{{Idx: 1, Points: 100}}}
+	to := &problems.Revision{ID: 2, ProblemID: 1, Rev: 2, ContentHash: "h1", Subtasks: []problems.RevisionSubtask{{Idx: 1, Points: 100}}}
+	if _, err := r.svc.applyPin(context.Background(), c, read, "A", from, to, owner, false); err != nil {
+		t.Fatalf("applyPin accepted AI draft: %v", err)
+	}
 }
 
 func TestContestRefusesLapsedAcceptance(t *testing.T) {

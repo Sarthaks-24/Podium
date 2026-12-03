@@ -269,6 +269,7 @@ An admin acts only on students and organisers, and gives only the organiser role
 | `contact_email` | the site contact: an email address, at most 254 characters; shown as a `mailto:` link. The JSON name is unchanged from earlier builds |
 | `phone` | at most 32 characters of digits, spaces, `+`, `-`, `(`, `)` and `.`, with at least 6 digits; shown as a `tel:` link |
 | `privacy_contact` | who to ask about personal data: a name or an address, at most 200 characters, one line |
+| `export_roles` | who may export personal data: `owner` (default) or `owner_admin`. Returned to signed-in admins and owners only, never on unauthenticated `/api/auth/config` |
 
 Leading and trailing spaces are trimmed. A change writes one `settings_changed` audit row naming the fields that changed, never the values.
 
@@ -305,6 +306,12 @@ Every change to people, the sign-in list and the site, newest first, 100 per pag
 | `mode_changed` | `""` | `{from, to, sessions_ended, demoted, disabled}`: the server started in another run mode; `disabled` counts the accounts that signed in only through testing mode (V4-15) |
 | `settings_changed` | `""` | `{fields}`: the names of the site settings that changed |
 | `user_forgotten` | `""` | `{user_id, placeholder, role}` and a count per thing erased: `podium-server forget-user`; the person is named by id only |
+| `problem_accepted` | `""` | `{problem_id, slug, content_hash, reason}`: validated AI draft accepted without review |
+| `problem_acceptance_withdrawn` | `""` | `{problem_id, slug, reason}`: acceptance withdrawn by staff or automatically on `content changed` |
+| `problem_tags_removed` | `""` | `{tag, count, problem_ids}`: bulk tag removal |
+| `ban_made` | the banned person | `{ban_id, scope, contest_id, until, reason}` |
+| `ban_lifted` | the banned person | `{ban_id, scope, contest_id, reason}` |
+| `personal_data_exported` | the subject | `{sections, format, reason, bytes}`: written only after a completed export |
 
 Show an unknown action by its name.
 
@@ -518,12 +525,12 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 - The two student routes answer `404 not_found` for every role while the `battles_on` setting is off (the default). The two organiser routes do not depend on the switch, so a bank can be prepared first. Signed out is 401 and a student on an organiser route is 403, as everywhere.
 - The Add problems route (`POST /api/admin/contests/{id}/problems/add`) answers with one more field, `battle_note`: `"running"` when an added problem is in a running battle, `"recent"` when one was used in a battle that started in the last 30 days, `""` otherwise. When the check fails the problems are still added, the error is logged and the note is `""`.
 
-### Battles: names, settings, blocks (v2.2.0)
+### Battles: names, settings (v2.2.0, updated v2.2.5)
 
 | Route | Who | Request | Response |
 |---|---|---|---|
-| `GET /api/battles/me/name` | student | | 200 `{"name":"Asha"}`. The first read makes the default name (see below) |
-| `PUT /api/battles/me/name` | student | `{"name":"Fast Fox"}` | 200 `{"name":"Fast Fox"}` (trimmed, runs of spaces squeezed) |
+| `GET /api/battles/me/name` | signed in | | 200 `{"name":"Asha"}`. The first read makes the default name (see below) |
+| `PUT /api/battles/me/name` | signed in | `{"name":"Fast Fox"}` | 200 `{"name":"Fast Fox"}` (trimmed, runs of spaces squeezed) |
 | `GET /api/admin/battles/settings` | admin, owner | | 200 `{"on":false,"players_max":15,"during_contest":true,"leaderboard_shown":false}` |
 | `PUT /api/admin/battles/settings` | owner | any of `{"on":true,"players_max":10,"during_contest":false}` | 200 the settings after the change. Keys not sent keep their value. `leaderboard_shown` is not accepted here (use `PUT /api/admin/battles/leaderboard`) |
 | `POST /api/admin/battles/names/{user}/reset` | admin, owner | | 200 `{"name":"Asha"}`, the default name again |
@@ -531,10 +538,9 @@ These routes decide which bank problems a battle may draw. A problem is eligible
 
 - Name rules: 3 to 20 characters of ASCII letters, digits, space, `_` and `-`; unique ignoring case; not another account's full real name (staff accounts included, your own is allowed); no whole word from the blocked list. Refusals: 400 `bad_request` "Use 3 to 20 letters, digits, spaces, _ or -." or "That name is not allowed. Try another."; 409 `name_taken` "That name is taken. Try another." The blocked list is `server/internal/battles/blocked_words.go`: 48 whole words (English and transliterated Hindi) approved by the owner; only whole words match, so "Hancock" is allowed.
 - Default name: the first word of the account name cut down to allowed characters; "Player" when fewer than 3 are left; on a clash the smallest number from 2 that makes it unique, kept within 20 characters ("Asha", "Asha2").
-- Only students have a battle name, so the name routes answer 404 `not_found` for staff. Both name routes answer 404 for everyone while `battles_on` is off.
-- The settings, blocks and name-reset routes work whatever the switch says. `players_max` is a whole number from 2 to 15, else 400 `bad_request` "Players per room must be a whole number from 2 to 15."
-- Blocks apply to students only; a staff or unknown id is 404 `not_found`. A blocked student is taken out of every waiting room at once and is refused when creating or joining a room ("You can't play battles right now. Ask an admin."); a battle already running continues. Deleting a block that is not there is a 200 that changes nothing.
-- Settings changes and name resets each write a site audit row (`battles_settings_changed`, `battle_name_reset`). Blocking a student from battles is a `battles` ban in the bans table; the old block routes are gone.
+- Every signed-in role (students and staff) gets a battle name and plays rated battles (V225-8, V225-9). Both name routes answer 404 for everyone while `battles_on` is off.
+- The settings and name-reset routes work whatever the switch says. `players_max` is a whole number from 2 to 15, else 400 `bad_request` "Players per room must be a whole number from 2 to 15."
+- Settings changes and name resets each write a site audit row (`battles_settings_changed`, `battle_name_reset`). Keeping someone out of battles uses a `battles` (or `site`) ban in `/api/admin/bans`, which also removes them from waiting rooms in the same transaction; the old `/api/admin/battles/blocks/{user}` routes are gone.
 - Names in rooms and boards: admins and owners see the real name with the battle name beside it; students and organisers see the battle name only (`battles.Present`).
 
 ### Battles: rooms (v2.2.0, stage E)

@@ -532,6 +532,10 @@ func (d *Handlers) contestProblem(w http.ResponseWriter, r *http.Request) (*cont
 		return t, true
 	}
 	t.scope.Exam, t.scope.WindowID = c.Exam.ExamMode, r.Header.Get("X-Exam-Window")
+	if st.Ban != nil {
+		d.contestError(w, r, ErrBanned)
+		return nil, false
+	}
 	if !c.ProblemsVisible(st, now) {
 		if now.Before(c.Schedule.StartsAt) {
 			d.contestError(w, r, ErrBeforeStart)
@@ -547,8 +551,6 @@ func (d *Handlers) contestProblem(w http.ResponseWriter, r *http.Request) (*cont
 	}
 	t.scope.LockedCode = c.LockedCode
 	switch {
-	case st.Ban != nil:
-		t.refusal = ErrBanned
 	case t.problem.Deleted:
 		t.refusal = submissions.ErrProblemDeleted
 	case !t.problem.Ready:

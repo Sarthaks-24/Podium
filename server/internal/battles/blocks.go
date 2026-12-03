@@ -23,10 +23,11 @@ func (s *Service) OnBanned(ctx context.Context, tx *sql.Tx, userID int64, scope 
 	return err
 }
 
-// studentEmail returns the email of the student, or ErrNoStudent.
-func studentEmail(ctx context.Context, tx *sql.Tx, userID int64) (string, error) {
+// accountEmail returns the email of the account, or ErrNoStudent when no row
+// exists. Every role may play battles and hold a rating (V225-9).
+func accountEmail(ctx context.Context, tx *sql.Tx, userID int64) (string, error) {
 	var email string
-	err := tx.QueryRowContext(ctx, "SELECT email FROM users WHERE id = ? AND role = 'student'", userID).Scan(&email)
+	err := tx.QueryRowContext(ctx, "SELECT email FROM users WHERE id = ?", userID).Scan(&email)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNoStudent
 	}

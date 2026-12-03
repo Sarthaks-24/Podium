@@ -274,6 +274,24 @@ var (
 			WHERE ic.user_id = ?
 			ORDER BY ic.decided_at ASC, ic.id ASC`,
 	}
+	qExamExits = querySpec{
+		name:    "exam_exits",
+		columns: []string{"contest_id", "contest_slug", "at", "client_at"},
+		sql: `SELECT ee.contest_id, coalesce(c.slug, '') AS contest_slug, ee.at, ee.client_at
+			FROM exam_exits ee
+			LEFT JOIN contests c ON c.id = ee.contest_id
+			WHERE ee.user_id = ?
+			ORDER BY ee.at ASC, ee.contest_id ASC`,
+	}
+	qExamSignals = querySpec{
+		name:    "exam_signals",
+		columns: []string{"id", "contest_id", "contest_slug", "kind", "at"},
+		sql: `SELECT es.id, es.contest_id, coalesce(c.slug, '') AS contest_slug, es.kind, es.at
+			FROM exam_signals es
+			LEFT JOIN contests c ON c.id = es.contest_id
+			WHERE es.user_id = ?
+			ORDER BY es.at ASC, es.id ASC`,
+	}
 )
 
 var sectionQueries = []querySpec{
@@ -297,6 +315,8 @@ var sectionQueries = []querySpec{
 	qBattleSubmissions,
 	qIntegrityEvents,
 	qIntegrityCases,
+	qExamExits,
+	qExamSignals,
 }
 
 func checkColumns(got, allowed []string) error {
@@ -607,9 +627,19 @@ func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, se
 		if err != nil {
 			return nil, err
 		}
+		examExits, err := queryRows(ctx, tx, qExamExits, userID)
+		if err != nil {
+			return nil, err
+		}
+		examSignals, err := queryRows(ctx, tx, qExamSignals, userID)
+		if err != nil {
+			return nil, err
+		}
 		return map[string]any{
-			"events": events,
-			"cases":  cases,
+			"events":       events,
+			"cases":        cases,
+			"exam_exits":   examExits,
+			"exam_signals": examSignals,
 		}, nil
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrInvalidSection, section)

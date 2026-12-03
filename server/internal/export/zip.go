@@ -334,6 +334,20 @@ func writeSectionZip(zw *zip.Writer, sec string, val any) error {
 				csvCell(r["decision"]), csvCell(r["decided_at"]),
 			})
 		}
+		for _, r := range m["exam_exits"].([]map[string]any) {
+			rows = append(rows, []string{
+				"exam_exit", "", csvCell(r["contest_id"]), csvCell(r["contest_slug"]), "",
+				"", "", "exam_exit", "", csvCell(r["at"]),
+				"", "",
+			})
+		}
+		for _, r := range m["exam_signals"].([]map[string]any) {
+			rows = append(rows, []string{
+				"exam_signal", csvCell(r["id"]), csvCell(r["contest_id"]), csvCell(r["contest_slug"]), "",
+				"", "", csvCell(r["kind"]), "", csvCell(r["at"]),
+				"", "",
+			})
+		}
 		return writeCSVEntry(zw, "integrity.csv", header, rows)
 
 	default:

@@ -29,6 +29,8 @@ const SWEPT: Swept[] = [
   { path: '/battles/play/K7Q2', title: 'Battle · podium', organiser: false },
   { path: '/battles/1/results', title: 'Battle results · podium', organiser: false },
   { path: '/points', title: 'Contest points · podium', organiser: false },
+  // exam-page.spec.ts sweeps the v2.2.5 staff exam screen.
+  { path: '/admin/contests/1/exam', title: 'Exam · Week 6 · podium', organiser: true },
 ];
 
 /** The route a swept screen ends on: an organiser's home redirects to their contests (App.svelte). */

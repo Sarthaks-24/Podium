@@ -586,3 +586,45 @@ func TestExportCSVNeutralizesFormulas(t *testing.T) {
 		t.Errorf("safeSeg traversal left unsafe chars: %q", got)
 	}
 }
+
+func TestExportIncludesOwnExamExitsAndSignalsOnly(t *testing.T) {
+	d := openTestDB(t)
+	uid := seedSimpleFixture(t, d)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `INSERT INTO exam_exits (contest_id, user_id, client_id, window_id, at, client_at)
+		VALUES (20, 2, 'alice-exit-uuid', 'alice-win-secret', 2700, 2699),
+		       (20, 3, 'bob-exit-uuid', 'bob-win-secret', 2750, 2749)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO exam_signals (id, contest_id, user_id, kind, window_id, at)
+		VALUES (70, 20, 2, 'devtools_key', 'alice-win-secret', 2800),
+		       (71, 20, 3, 'window_take_over', 'bob-win-secret', 2850)`); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{DB: d}
+	js, _, err := svc.Build(ctx, uid, []string{SectionIntegrity}, FormatJSON)
+	if err != nil {
+		t.Fatalf("Build json: %v", err)
+	}
+	s := string(js)
+	if !strings.Contains(s, `"exam_exits"`) || !strings.Contains(s, `"at": 2700`) || !strings.Contains(s, `"devtools_key"`) {
+		t.Errorf("json missing own exam exits or signals: %s", s)
+	}
+	for _, leak := range []string{"bob-exit-uuid", "bob-win-secret", "alice-win-secret", "alice-exit-uuid", "2750", "2850", "window_take_over"} {
+		if strings.Contains(s, leak) {
+			t.Errorf("json leaked %q: %s", leak, s)
+		}
+	}
+	zp, _, err := svc.Build(ctx, uid, []string{SectionIntegrity}, FormatZip)
+	if err != nil {
+		t.Fatalf("Build zip: %v", err)
+	}
+	files, _ := readZipText(t, zp)
+	ic := files["integrity.csv"]
+	if !strings.Contains(ic, "exam_exit,,20,midterm,,,,exam_exit,,2700") || !strings.Contains(ic, "exam_signal,70,20,midterm,,,,devtools_key,,2800") {
+		t.Errorf("integrity.csv missing own exam rows:\n%s", ic)
+	}
+	if strings.Contains(ic, "2750") || strings.Contains(ic, "2850") || strings.Contains(ic, "window_take_over") {
+		t.Errorf("integrity.csv leaked Bob's exam rows:\n%s", ic)
+	}
+}

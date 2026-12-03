@@ -57,8 +57,8 @@ for (const scheme of ['light', 'dark'] as const) {
       test('the Add people form is within one page of rows by keyboard', async ({ page }) => {
         await setup(page);
         const presses = await tabTo(page, page.locator('#people-paste'), { max: 400 });
-        // 50 rows with up to three controls each (Submissions, Role, Remove), plus the controls around them.
-        expect(presses).toBeLessThanOrEqual(50 * 3 + 15);
+        // 50 rows with up to four controls each (Submissions, Role, Export data, Remove), plus the controls around them.
+        expect(presses).toBeLessThanOrEqual(50 * 4 + 15);
         await expect(page.getByRole('heading', { name: 'Add people' })).toBeVisible();
       });
     });

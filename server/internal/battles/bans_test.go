@@ -129,3 +129,21 @@ func TestBanRemovesFromWaitingRoom(t *testing.T) {
 		t.Errorf("running room player count = %d, want 1", count)
 	}
 }
+
+func TestBattlesBannedHostCannotManageRoom(t *testing.T) {
+	ctx := context.Background()
+	r := newRoomRig(t)
+	room := r.create(t, 1)
+	r.joinAll(t, room.Code, 2)
+	r.banUser(t, 1, "battles", nil)
+
+	if _, err := r.svc.Update(ctx, room.Code, 1, arrays); !errors.Is(err, ErrBlocked) {
+		t.Errorf("banned host Update: %v, want ErrBlocked", err)
+	}
+	if _, err := r.svc.Start(ctx, room.Code, 1); !errors.Is(err, ErrBlocked) {
+		t.Errorf("banned host Start: %v, want ErrBlocked", err)
+	}
+	if _, err := r.svc.HostEnd(ctx, room.Code, 1); !errors.Is(err, ErrBlocked) {
+		t.Errorf("banned host HostEnd: %v, want ErrBlocked", err)
+	}
+}

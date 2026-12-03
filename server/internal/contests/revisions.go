@@ -195,16 +195,25 @@ func (s *Service) applyPin(ctx context.Context, c *Contest, cp ContestProblem, l
 	if current.Int64 != cp.RevisionID {
 		return nil, ErrPinMoved
 	}
-	var hash, tags string
+	var hash, tags, origin string
 	var validated sql.NullString
-	if err := tx.QueryRowContext(ctx, "SELECT content_hash, validated_hash, tags FROM problems WHERE id = ?", cp.ProblemID).Scan(&hash, &validated, &tags); err != nil {
+	var solutionByPerson int
+	if err := tx.QueryRowContext(ctx, "SELECT content_hash, validated_hash, tags, origin, solution_by_person FROM problems WHERE id = ?", cp.ProblemID).
+		Scan(&hash, &validated, &tags, &origin, &solutionByPerson); err != nil {
 		return nil, err
 	}
 	if err := refuseChecking(ctx, tx, cp.ProblemID, label); err != nil {
 		return nil, err
 	}
-	if err := refuseAIDraft(tags, cp.ProblemID, label); err != nil {
+	aiDraft, accepted, err := acceptedAIDraft(ctx, tx, cp.ProblemID, hash, tags, origin, solutionByPerson != 0)
+	if err != nil {
 		return nil, err
+	}
+	if aiDraft && !accepted {
+		if err := refuseAIDraft(tags, cp.ProblemID, label); err != nil {
+			return nil, err
+		}
+		return nil, refusalError(RefuseAIDraft, label)
 	}
 	if to.Reconstructed || to.ContentHash != hash || validated.String != hash {
 		return nil, fmt.Errorf("%w: revision %d", ErrRevisionNotReady, to.Rev)

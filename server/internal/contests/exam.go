@@ -133,7 +133,7 @@ func (s *Service) RecordExit(ctx context.Context, c *Contest, userID int64, clie
 		return ExitState{}, err
 	}
 	justEnded := false
-	if open && out.Exits > out.Allowed && onLimit == OnLimitEnd && exempt == 0 && !out.Ended {
+	if open && windowID != "" && windowID == curWindow && out.Exits > out.Allowed && onLimit == OnLimitEnd && exempt == 0 && !out.Ended {
 		if _, err := tx.ExecContext(ctx, `UPDATE contest_starts SET ended_early_at = ? WHERE contest_id = ? AND user_id = ? AND ended_early_at IS NULL`,
 			now.UnixMilli(), c.ID, userID); err != nil {
 			return ExitState{}, err

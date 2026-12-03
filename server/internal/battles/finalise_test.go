@@ -432,8 +432,8 @@ func TestSetRatingRules(t *testing.T) {
 	if err := r.svc.SetRating(ctx, 2, 99999, "x"); err == nil {
 		t.Error("absurd rating accepted")
 	}
-	if err := r.svc.SetRating(ctx, 9, 1500, "x"); err == nil {
-		t.Error("staff rating accepted")
+	if err := r.svc.SetRating(ctx, 999, 1500, "x"); err == nil {
+		t.Error("unknown account rating accepted")
 	}
 }
 

@@ -281,7 +281,7 @@ func (s *Service) SetRating(ctx context.Context, userID int64, rating int, reaso
 		return err
 	}
 	defer tx.Rollback()
-	email, err := studentEmail(ctx, tx, userID)
+	email, err := accountEmail(ctx, tx, userID)
 	if err != nil {
 		return err
 	}

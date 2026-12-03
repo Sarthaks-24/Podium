@@ -328,3 +328,23 @@ func TestExitRowsCapped(t *testing.T) {
 		t.Fatalf("rows %d, answer %+v, want %d rows", n, got, maxExitRows)
 	}
 }
+
+// TestStaleWindowExitDoesNotEndAfterOnLimitSwitch: after exceeding the limit
+// in record-only mode and switching to end mode, a stale exit from an old
+// window must not end the attempt.
+func TestStaleWindowExitDoesNotEndAfterOnLimitSwitch(t *testing.T) {
+	r, c := examRig(t, 1, func(e *Edit) { e.Exam.ExamOnLimit = OnLimitRecord })
+	r.exit(t, c, "c1", "w1", 0)
+	r.exit(t, c, "c2", "w1", 0)
+	if err := r.svc.SetOnLimit(context.Background(), c, OnLimitEnd, "Switching to end mode", owner); err != nil {
+		t.Fatal(err)
+	}
+	c, err := r.svc.Get(context.Background(), c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := r.exit(t, c, "c3", "stale-window", 0)
+	if got.Ended {
+		t.Fatalf("stale window exit ended attempt after on_limit switch: %+v", got)
+	}
+}

@@ -479,6 +479,11 @@ func (s *Service) Update(ctx context.Context, code string, hostID int64, in Room
 	if r.hostID != hostID {
 		return nil, ErrNotHost
 	}
+	if b, err := s.blockedTx(ctx, tx, hostID); err != nil {
+		return nil, err
+	} else if b != nil {
+		return nil, blockedErr(b)
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE battle_rooms SET topics = ?, difficulty = ?, problem_count = ?, minutes = ?, rated_choice = ?
 		WHERE id = ? AND state = 'waiting'`, string(tj), c.diff, c.count, c.minutes, bit(c.rated), r.id)
 	if err != nil {
@@ -607,6 +612,11 @@ func (s *Service) Start(ctx context.Context, code string, hostID int64) (*Room, 
 	}
 	if r.hostID != hostID {
 		return nil, ErrNotHost
+	}
+	if b, err := s.blockedTx(ctx, tx, hostID); err != nil {
+		return nil, err
+	} else if b != nil {
+		return nil, blockedErr(b)
 	}
 	if r.state != "waiting" {
 		return nil, ErrNotWaiting
@@ -737,6 +747,11 @@ func (s *Service) HostEnd(ctx context.Context, code string, hostID int64) (*Room
 	}
 	if r.hostID != hostID {
 		return nil, ErrNotHost
+	}
+	if b, err := s.blockedTx(ctx, tx, hostID); err != nil {
+		return nil, err
+	} else if b != nil {
+		return nil, blockedErr(b)
 	}
 	if err := s.end(ctx, tx, r.id, "host"); err != nil {
 		return nil, err

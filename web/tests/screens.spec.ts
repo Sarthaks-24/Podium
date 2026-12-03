@@ -190,7 +190,7 @@ test('a role changes only after the owner confirms it', async ({ page }) => {
 test('an admin gives and takes the organiser role, and never sees admin, owner or their own row as changeable (V4-16)', async ({ page }) => {
   await mockApi(page, 'admin');
   await page.goto('/admin/dashboard');
-  await expect(page.getByRole('tab')).toHaveText(['People', 'Live', 'Sign-in', 'Audit', 'AI prompts', 'Ratings']);
+  await expect(page.getByRole('tab')).toHaveText(['People', 'Live', 'Sign-in', 'Audit', 'AI prompts', 'Ratings', 'Bans']);
   const asha = page.getByRole('combobox', { name: 'Role for Asha Rao' });
   await expect(asha.getByRole('option')).toHaveText(['Student', 'Organiser']);
   await expect(page.getByRole('combobox', { name: 'Role for Bilal Khan' })).toHaveCount(0);
@@ -446,7 +446,7 @@ test('signed-in organisers at /signin land on their contests, and sign out retur
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard');
   await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 
-  await page.getByRole('button', { name: 'Priya Raman' }).click();
+  await page.getByRole('button', { name: 'Priya Raman', exact: true }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL('/signin');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Weekly programming contests');
@@ -508,7 +508,7 @@ test('keyboard only: the account menu opens, its items work, and Escape returns 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/admin/people');
   await expect(page.getByRole('table').first()).toBeVisible();
-  const account = page.getByRole('button', { name: 'Priya Raman' });
+  const account = page.getByRole('button', { name: 'Priya Raman', exact: true });
   await account.focus();
   await page.keyboard.press('Enter');
   await expect(account).toHaveAttribute('aria-expanded', 'true');
