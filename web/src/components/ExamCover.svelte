@@ -13,6 +13,7 @@
   When staff let the student back in, `letBack` changes and the ended screen
   gives way to the contest with one exit left.
   Props: `api` (the contest's API path), `slug`, `exam` (the contest's rules),
+  `initial` (the student's exam state from GET /api/contests/{slug}, if any),
   `fullscreen` (whether the page is in full screen), `onreturn`, `letBack`.
 -->
 <script lang="ts">
@@ -20,7 +21,17 @@
   import { claimWindow, closeWindow, openWindow, watchExam, type ExitAnswer } from '../lib/exam';
   import type { ExamOptions } from '../lib/contests';
 
-  let { api, slug, exam, fullscreen, onreturn, letBack = 0 }: { api: string; slug: string; exam: ExamOptions; fullscreen: boolean; onreturn: () => void; letBack?: number } = $props();
+  type InitialExam = { exits: number; allowed: number; ended: boolean; exempt: boolean };
+
+  let {
+    api,
+    slug,
+    exam,
+    initial = null,
+    fullscreen,
+    onreturn,
+    letBack = 0,
+  }: { api: string; slug: string; exam: ExamOptions; initial?: InitialExam | null; fullscreen: boolean; onreturn: () => void; letBack?: number } = $props();
 
   let answer = $state.raw<ExitAnswer | null>(null);
   let button = $state<HTMLButtonElement | null>(null);
@@ -29,11 +40,23 @@
   let switchedAway = $state(false);
   let switchButton = $state<HTMLButtonElement | null>(null);
 
-  // Claim this tab's window; check again when the tab is shown, so a window
-  // another tab took over learns it before the student types on.
+  const exempt = $derived(initial?.exempt === true);
+  const ended = $derived(answer?.ended ?? initial?.ended ?? false);
+
+  // Keep local state in sync with server truth on load, reload, reset exits, or let back.
   $effect(() => {
+    if (initial) {
+      answer = { exits: initial.exits, allowed: initial.allowed, ended: initial.ended };
+      if (!initial.ended) switchedAway = false;
+    }
+  });
+
+  // Claim this tab's window while the attempt is active; check again when the tab
+  // is shown, so a window another tab took over learns it before the student types on.
+  $effect(() => {
+    if (ended) return;
     const recheck = () => {
-      if (!document.hidden && !other) void claimWindow(api, false).then((ok) => (other = !ok), () => undefined);
+      if (!document.hidden && !other && !ended) void claimWindow(api, false).then((ok) => (other = !ok), () => undefined);
     };
     void openWindow(api, slug).then((ok) => (other = !ok), () => undefined);
     document.addEventListener('visibilitychange', recheck);
@@ -62,32 +85,32 @@
     other = !(await claimWindow(api, true).catch(() => false));
   }
 
-  const limit = $derived(answer?.allowed ?? exam.exam_exit_limit ?? 0);
-  const left = $derived(exam.exam_on_limit === 'record' ? null : Math.max(0, limit - (answer?.exits ?? 0)));
+  const limit = $derived(answer?.allowed ?? initial?.allowed ?? exam.exam_exit_limit ?? 0);
+  const left = $derived(exam.exam_on_limit === 'record' ? null : Math.max(0, limit - (answer?.exits ?? initial?.exits ?? 0)));
 
   $effect(() => {
-    if (answer?.ended) return;
+    if (ended) return;
     return untrack(() =>
       watchExam(
         api,
         (a) => {
-          if (!answer || a.exits >= answer.exits) answer = a;
+          answer = a;
         },
         () => {
-          switchedAway = true;
+          if (!exempt) switchedAway = true;
         },
       ),
     );
   });
 
   $effect(() => {
-    if (other && !answer?.ended) takeButton?.focus();
-    else if (!fullscreen && !answer?.ended) button?.focus();
-    else if (switchedAway && !answer?.ended) switchButton?.focus();
+    if (other && !ended) takeButton?.focus();
+    else if (!exempt && !fullscreen && !ended) button?.focus();
+    else if (!exempt && switchedAway && !ended) switchButton?.focus();
   });
 </script>
 
-{#if answer?.ended}
+{#if ended}
   <div class="cover" role="alertdialog" aria-modal="true" aria-labelledby="exam-ended-title" aria-describedby="exam-ended-text">
     <h1 id="exam-ended-title">Exam ended</h1>
     <p id="exam-ended-text" class="lead">
@@ -100,17 +123,17 @@
     <p id="exam-other-text" class="lead">This exam is now open in another window.</p>
     <button bind:this={takeButton} type="button" class="btn btn-primary" onclick={takeOver}>Use this window instead</button>
   </div>
-{:else if !fullscreen}
+{:else if !exempt && !fullscreen}
   <div class="cover" role="alertdialog" aria-modal="true" aria-label="You left full screen" aria-describedby="exam-cover-text">
     <p id="exam-cover-text" class="lead">You left full screen. The clock is still running.{left === null ? '' : ` Exits left: ${left}.`}</p>
     <button bind:this={button} type="button" class="btn btn-primary" onclick={returnToFullscreen}>Return to full screen</button>
   </div>
-{:else if switchedAway}
+{:else if !exempt && switchedAway}
   <div class="cover" role="alertdialog" aria-modal="true" aria-label="You left the exam window" aria-describedby="exam-switch-text">
     <p id="exam-switch-text" class="lead">You left the exam window. The clock is still running.{left === null ? '' : ` Exits left: ${left}.`}</p>
     <button bind:this={switchButton} type="button" class="btn btn-primary" onclick={() => (switchedAway = false)}>Return to the exam</button>
   </div>
-{:else if left !== null}
+{:else if !exempt && left !== null}
   <p class="banner session-notice" role="status">Exits left: {left}</p>
 {/if}
 

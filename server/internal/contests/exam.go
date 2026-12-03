@@ -19,6 +19,46 @@ type ExitState struct {
 	Ended   bool `json:"ended"`
 }
 
+// StudentExam is the per-student exam status returned with GET /api/contests/{slug}
+// so reloads preserve exits left, early end, and full-screen exemption.
+type StudentExam struct {
+	Exits   int  `json:"exits"`
+	Allowed int  `json:"allowed"`
+	Ended   bool `json:"ended"`
+	Exempt  bool `json:"exempt"`
+}
+
+// StudentExamState returns the student's current exam status for an exam-mode
+// contest, or nil if exam mode is off or the student has not started.
+func (s *Service) StudentExamState(ctx context.Context, c *Contest, userID int64) (*StudentExam, error) {
+	if !c.Exam.ExamMode {
+		return nil, nil
+	}
+	var resetAt int64
+	var allowance sql.NullInt64
+	var exempt int
+	var endedAt sql.NullInt64
+	err := s.DB.QueryRowContext(ctx, `SELECT exits_reset_at, exit_allowance, exempt, ended_early_at
+		FROM contest_starts WHERE contest_id = ? AND user_id = ?`, c.ID, userID).
+		Scan(&resetAt, &allowance, &exempt, &endedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var exits int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM exam_exits WHERE contest_id = ? AND user_id = ? AND at > ?`,
+		c.ID, userID, resetAt).Scan(&exits); err != nil {
+		return nil, err
+	}
+	allowed := c.Exam.ExamExitLimit
+	if allowance.Valid {
+		allowed = int(allowance.Int64)
+	}
+	return &StudentExam{Exits: exits, Allowed: allowed, Ended: endedAt.Valid, Exempt: exempt != 0}, nil
+}
+
 // maxExitRows bounds the exits stored for one attempt. Exits are not rate
 // limited, so without it a record-only attempt could grow without end.
 const maxExitRows = 500
@@ -44,6 +84,19 @@ func (s *Service) RecordExit(ctx context.Context, c *Contest, userID int64, clie
 		return out, err
 	}
 	defer tx.Rollback()
+	var examMode int
+	var exitLimit int
+	var onLimit string
+	if err := tx.QueryRowContext(ctx, `SELECT exam_mode, exam_exit_limit, exam_on_limit FROM contests WHERE id = ?`, c.ID).
+		Scan(&examMode, &exitLimit, &onLimit); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return out, nil
+		}
+		return out, err
+	}
+	if examMode == 0 {
+		return out, nil
+	}
 	var resetAt int64
 	var allowance sql.NullInt64
 	var exempt int
@@ -58,16 +111,18 @@ func (s *Service) RecordExit(ctx context.Context, c *Contest, userID int64, clie
 	if err != nil {
 		return out, err
 	}
-	out.Allowed = c.Exam.ExamExitLimit
+	out.Allowed = exitLimit
 	if allowance.Valid {
 		out.Allowed = int(allowance.Int64)
 	}
 	out.Ended = endedAt.Valid
+	open := st.Open && !out.Ended
 	var stored int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM exam_exits WHERE contest_id = ? AND user_id = ?`, c.ID, userID).Scan(&stored); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM exam_exits WHERE contest_id = ? AND user_id = ? AND at > ?`,
+		c.ID, userID, resetAt).Scan(&stored); err != nil {
 		return ExitState{}, err
 	}
-	if st.Open && windowID != "" && windowID == curWindow && stored < maxExitRows {
+	if open && windowID != "" && windowID == curWindow && stored < maxExitRows {
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO exam_exits (contest_id, user_id, client_id, window_id, at, client_at)
 			VALUES (?, ?, ?, ?, ?, ?)`, c.ID, userID, clientID, windowID, now.UnixMilli(), clientAt); err != nil {
 			return ExitState{}, err
@@ -77,7 +132,7 @@ func (s *Service) RecordExit(ctx context.Context, c *Contest, userID int64, clie
 		c.ID, userID, resetAt).Scan(&out.Exits); err != nil {
 		return ExitState{}, err
 	}
-	if st.Open && out.Exits > out.Allowed && c.Exam.ExamOnLimit == OnLimitEnd && exempt == 0 && !out.Ended {
+	if open && out.Exits > out.Allowed && onLimit == OnLimitEnd && exempt == 0 && !out.Ended {
 		if _, err := tx.ExecContext(ctx, `UPDATE contest_starts SET ended_early_at = ? WHERE contest_id = ? AND user_id = ? AND ended_early_at IS NULL`,
 			now.UnixMilli(), c.ID, userID); err != nil {
 			return ExitState{}, err
@@ -132,6 +187,12 @@ func (s *Service) RecordSign(ctx context.Context, c *Contest, userID int64, kind
 	}
 	if s.lastSign == nil {
 		s.lastSign = map[[2]int64]time.Time{}
+	} else if len(s.lastSign) > 1024 {
+		for k, t := range s.lastSign {
+			if now.Sub(t) >= time.Minute {
+				delete(s.lastSign, k)
+			}
+		}
 	}
 	s.lastSign[key] = now
 	s.signMu.Unlock()

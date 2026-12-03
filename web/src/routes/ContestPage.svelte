@@ -387,7 +387,7 @@
   function onKeydown(event: KeyboardEvent) {
     if (!showWorkspace || event.defaultPrevented || !isPlainKey(event)) return;
     if (event.key !== '[' && event.key !== ']') return;
-    if (isTypingTarget(event.target) || document.querySelector('dialog[open]')) return;
+    if (isTypingTarget(event.target) || document.querySelector('dialog[open], [role="alertdialog"]')) return;
     const next = adjacentLabel(
       problems.map((p) => p.label),
       current,
@@ -471,9 +471,6 @@
       <button type="button" class="btn btn-secondary" onclick={enterFullscreen}>Return to full screen</button>
     </div>
   {/if}
-  {#if exam?.exam_mode && phase === 'during' && ExamLayer}
-    <ExamLayer {api} {slug} {exam} {fullscreen} onreturn={enterFullscreen} letBack={letBackKey} />
-  {/if}
   {#if phase === 'during'}
     <ContestBanner items={banner} ondismiss={dismiss} ondismissall={dismissAll} onopen={openMessages} />
   {/if}
@@ -514,6 +511,9 @@
   <PageHeader title={contest.title} back={{ href: '/', label: 'Your contests' }} />
   <PageState kind="forbidden" message={banMessage(contest.ban, contest.title)} />
 {:else if showWorkspace && currentProblem}
+  {#if exam?.exam_mode && phase === 'during' && ExamLayer}
+    <ExamLayer {api} {slug} {exam} initial={contest.my_exam ?? null} {fullscreen} onreturn={enterFullscreen} letBack={letBackKey} />
+  {/if}
   {#key `${current}:${phase}`}
     <Workspace
       base="{api}/problems/{encodeURIComponent(current)}"
@@ -651,8 +651,11 @@
         <div class="start">
           {#if exam?.exam_mode}
             <ul class="exam-rules" aria-label="Exam rules">
-              {#each examRules(exam) as line (line)}<li>{line}</li>{/each}
+              {#each examRules(exam, contest.my_exam?.exempt === true) as line (line)}<li>{line}</li>{/each}
             </ul>
+            {#if typeof document !== 'undefined' && document.fullscreenEnabled === false && !contest.my_exam?.exempt}
+              <p class="muted small">This browser cannot enter full screen. Ask the person running the exam to exempt you after you start.</p>
+            {/if}
           {:else if examText}<p class="exam-line">{examText}</p>{/if}
           <button type="button" class="btn btn-primary" disabled={phase === 'upcoming' || startBusy} aria-describedby="start-help" onclick={start}>
             {exam?.exam_mode ? 'Start the exam' : 'I agree, start the contest'}

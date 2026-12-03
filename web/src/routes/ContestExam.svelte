@@ -35,6 +35,7 @@
     user_id: number;
     name: string;
     email: string;
+    state?: 'not_started' | 'in' | 'ended_early' | 'banned' | 'finished';
     exits: number;
     allowed: number;
     last_exit_at: number;
@@ -89,7 +90,13 @@
 
   const needsAttention = (s: Student, now: number) => s.ended || s.signs > 0 || (s.last_exit_at > 0 && now - s.last_exit_at <= RECENT_MS);
   const shown = $derived((data?.students ?? []).filter((s) => !attentionOnly || needsAttention(s, ticker.now)));
-  const stateWord = (s: Student) => (s.ended ? 'Ended early' : s.exempt ? 'Exempt' : 'In the exam');
+  const stateWord = (s: Student) => {
+    if (s.state === 'banned') return 'Banned';
+    if (s.state === 'finished') return 'Finished';
+    if (s.state === 'not_started') return 'Not started';
+    if (s.state === 'ended_early' || s.ended) return 'Ended early';
+    return s.exempt ? 'Exempt' : 'In the exam';
+  };
   const signsText = (n: number) => (n === 0 ? 'None' : n === 1 ? '1 sign' : `${n} signs`);
 
   // The dialog for the action on one student, or on the contest.
@@ -253,16 +260,18 @@
                 <td><span class="lbl">Signs </span>{signsText(s.signs)}</td>
                 <td><span class="lbl">Ended </span>{#if s.ended_at}<MonoDigits text={formatDateTime(s.ended_at)} />{:else}Not ended{/if}</td>
                 <td class="acts">
-                  {#if s.ended}
-                    <button type="button" class="btn btn-secondary btn-compact" onclick={() => open('let-back', s)}>Let back in<span class="visually-hidden"> {s.name}</span></button>
-                  {/if}
-                  {#if s.exits > 0 && !s.ended}
-                    <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('reset-exits', s)}>Reset exits<span class="visually-hidden"> for {s.name}</span></button>
-                  {/if}
-                  {#if s.exempt}
-                    <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('unexempt', s)}>Remove exemption<span class="visually-hidden"> for {s.name}</span></button>
-                  {:else}
-                    <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('exempt', s)}>Exempt from full screen<span class="visually-hidden"> for {s.name}</span></button>
+                  {#if s.state !== 'not_started'}
+                    {#if s.ended}
+                      <button type="button" class="btn btn-secondary btn-compact" onclick={() => open('let-back', s)}>Let back in<span class="visually-hidden"> {s.name}</span></button>
+                    {/if}
+                    {#if s.exits > 0 && !s.ended}
+                      <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('reset-exits', s)}>Reset exits<span class="visually-hidden"> for {s.name}</span></button>
+                    {/if}
+                    {#if s.exempt}
+                      <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('unexempt', s)}>Remove exemption<span class="visually-hidden"> for {s.name}</span></button>
+                    {:else}
+                      <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('exempt', s)}>Exempt from full screen<span class="visually-hidden"> for {s.name}</span></button>
+                    {/if}
                   {/if}
                 </td>
               </tr>
@@ -345,7 +354,7 @@
 
   .lbl {
     display: none;
-    color: var(--text-muted);
+    color: var(--ink-muted);
   }
 
   @media (width < 768px) {

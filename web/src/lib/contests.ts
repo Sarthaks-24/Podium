@@ -74,7 +74,7 @@ export interface ExamOptions {
 }
 
 /** The rules a student reads before "Start the exam", one line each. */
-export function examRules(o: ExamOptions): string[] {
+export function examRules(o: ExamOptions, exempt = false): string[] {
   const n = o.exam_exit_limit ?? 3;
   const limit =
     o.exam_on_limit === 'record'
@@ -82,14 +82,19 @@ export function examRules(o: ExamOptions): string[] {
       : n === 0
         ? 'Leaving full screen ends your attempt.'
         : `Leaving full screen more than ${n} ${n === 1 ? 'time' : 'times'} ends your attempt.`;
-  return [
-    'Full screen is required. Leaving it, or switching to another desktop, tab or window, is recorded.',
-    limit,
-    'The clock keeps running while you are out of full screen.',
+  const lines = [
+    ...(exempt
+      ? []
+      : [
+          'Full screen is required. Leaving it, or switching to another desktop, tab or window, is recorded.',
+          limit,
+          'The clock keeps running while you are out of full screen.',
+        ]),
     'Pasting is blocked.',
     'Using AI or help from other people is not allowed.',
     'The contest rules and honour code below apply.',
   ];
+  return lines;
 }
 
 /** True when any exam option is on. */
@@ -205,6 +210,8 @@ export interface Contest extends ContestSummary {
   contact_email?: string;
   /** True when the results earn contest points (v2.2.0). */
   graded?: boolean;
+  /** Student's current exam status in an exam-mode contest (v2.2.5). */
+  my_exam?: { exits: number; allowed: number; ended: boolean; exempt: boolean };
 }
 
 /** "Priya, Ravi and Asha", or "" when nobody is listed. */
@@ -699,6 +706,12 @@ export const AUDIT_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'organiser_removed', label: 'Organiser removed' },
   { id: 'invites_added', label: 'Students invited' },
   { id: 'invite_removed', label: 'Invite removed' },
+  { id: 'exam_ended', label: 'Exam ended on exit limit' },
+  { id: 'exam_window_taken', label: 'Exam moved to another window' },
+  { id: 'exam_let_back', label: 'Student let back into exam' },
+  { id: 'exam_exits_reset', label: 'Exam exits reset' },
+  { id: 'exam_exempt', label: 'Exam full screen exemption' },
+  { id: 'exam_on_limit', label: 'Exam limit rule changed' },
 ];
 
 /** The contest form's fields as the audit log names them. */
@@ -724,6 +737,9 @@ const AUDIT_FIELDS: Record<string, string> = {
   count_focus: 'count tab switches and focus loss',
   block_paste: 'block paste into the editor',
   block_copy: 'block copy out of the statement',
+  exam_mode: 'exam mode',
+  exam_exit_limit: 'exits allowed',
+  exam_on_limit: 'when the limit is passed',
 };
 
 function auditValue(field: string, v: unknown): string {
@@ -807,6 +823,20 @@ export function auditSummary(e: Pick<AuditEntry, 'action' | 'details'>, names?: 
       return `Invited ${countOf(num('count'), 'student')}${d.pasted === true ? ' from a pasted list' : ''}`;
     case 'invite_removed':
       return `Removed the invite of ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
+    case 'exam_ended':
+      return `Ended the exam for ${names?.get(num('user_id')) || `user ${num('user_id')}`} (${num('exits')} exits, limit ${num('allowed')})`;
+    case 'exam_window_taken':
+      return `${names?.get(num('user_id')) || `User ${num('user_id')}`} moved the exam to another window`;
+    case 'exam_let_back':
+      return `Let ${names?.get(num('user_id')) || `user ${num('user_id')}`} back into the exam${num('extra_minutes') > 0 ? ` (+${num('extra_minutes')} min)` : ''}`;
+    case 'exam_exits_reset':
+      return `Reset exam exits for ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
+    case 'exam_exempt':
+      return d.exempt === true
+        ? `Exempted ${names?.get(num('user_id')) || `user ${num('user_id')}`} from full screen`
+        : `Removed full screen exemption for ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
+    case 'exam_on_limit':
+      return `Changed exam limit rule from ${str('from')} to ${str('to')}`;
   }
   return e.action;
 }

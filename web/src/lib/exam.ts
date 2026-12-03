@@ -21,6 +21,7 @@ export const RESEND_MS = 2_000;
 
 let windowId = '';
 let channel: BroadcastChannel | null = null;
+let windowReady: Promise<unknown> = Promise.resolve();
 
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 
@@ -33,7 +34,13 @@ export const PING_MS = 150;
  * the same id (sessionStorage is copied when a tab is duplicated). Then every
  * request carries it, and it is claimed without taking over.
  */
-export async function openWindow(api: string, slug: string): Promise<boolean> {
+export function openWindow(api: string, slug: string): Promise<boolean> {
+  const run = openWindowInner(api, slug);
+  windowReady = run.catch(() => false);
+  return run;
+}
+
+async function openWindowInner(api: string, slug: string): Promise<boolean> {
   const key = `podium-exam-window:${slug}`;
   let id = '';
   try {
@@ -114,7 +121,9 @@ export function watchExam(api: string, onexit: (a: ExitAnswer) => void, onhidden
   const sign = () => {
     sendJSON('POST', `${api}/exam/sign`, { kind: 'devtools_key', window_id: windowId }).catch(() => undefined);
   };
-  const post = async (body: { client_id: string; window_id: string; client_at: number }) => {
+  const post = async (clientId: string, clientAt: number) => {
+    await windowReady;
+    const body = { client_id: clientId, window_id: windowId, client_at: clientAt };
     while (!stopped) {
       try {
         const answer = await sendJSON<ExitAnswer>('POST', `${api}/exam/exit`, body);
@@ -139,7 +148,7 @@ export function watchExam(api: string, onexit: (a: ExitAnswer) => void, onhidden
     if (away) return;
     away = true;
     if (document.hidden && document.fullscreenElement) onhidden?.();
-    void post({ client_id: crypto.randomUUID(), window_id: windowId, client_at: Date.now() });
+    void post(newId(), Date.now());
   };
   const onKey = (e: KeyboardEvent) => {
     if (!isDevToolsKey(e)) return;

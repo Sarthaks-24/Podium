@@ -73,11 +73,11 @@ func (s *Service) Clone(ctx context.Context, id int64, slug, title string, start
 		}
 		err = tx.QueryRowContext(ctx, `INSERT INTO contests (slug, title, description_md, starts_at, ends_at,
 			freeze_minutes, published, practice_after_end, min_gap_s, max_per_problem, unlimited_submissions, languages, honour_text, hold_reveal,
-			full_screen, count_focus, block_paste, block_copy, created_by, created_at, updated_at, audience, contact_email, locked_code, graded)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, created_by, created_at, updated_at, audience, contact_email, locked_code, graded)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 			cloneSlug, e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 			e.FreezeMinutes, e.PracticeAfterEnd, e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
-			e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy,
+			e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit,
 			nullID(by.ID), now, now, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded).Scan(&cloneID)
 		if db.IsUnique(err) {
 			continue

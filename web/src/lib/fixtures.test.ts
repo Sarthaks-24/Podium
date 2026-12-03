@@ -136,6 +136,7 @@ const CONTEST: Keys<Contest> = {
   organised_by: 'required',
   contact_email: 'optional',
   graded: 'optional',
+  my_exam: 'optional',
 };
 const SAMPLE: Keys<Sample> = { idx: 'required', input: 'required', output: 'required', truncated: 'required' };
 const WORKSPACE: Keys<Workspace> = {

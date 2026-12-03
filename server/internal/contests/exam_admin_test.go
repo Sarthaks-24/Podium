@@ -201,7 +201,60 @@ func TestExamRowsStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ = r.svc.ExamRows(ctx, c)
-	if !rows[0].Exempt {
-		t.Error("exempt not shown")
+	if !rows[0].Exempt || rows[0].State != "ended_early" {
+		t.Errorf("exempt/state not shown: %+v", rows[0])
+	}
+	// Banning the student transitions state to "banned" (highest precedence).
+	if _, err := r.svc.DB.ExecContext(ctx, `INSERT INTO bans (user_id, scope, contest_id, reason, at) VALUES (2, 'contest', ?, 'cheating reason text', ?)`, c.ID, at(13).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = r.svc.ExamRows(ctx, c)
+	if rows[0].State != "banned" {
+		t.Errorf("banned student state = %q, want banned", rows[0].State)
+	}
+}
+
+func TestCloneKeepsExamMode(t *testing.T) {
+	r, c := examRig(t, 4, func(e *Edit) { e.Exam.ExamOnLimit = OnLimitRecord })
+	ctx := context.Background()
+	cloned, err := r.svc.Clone(ctx, c.ID, "", "Cloned Exam", at(100), at(200), staff)
+	if err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+	if !cloned.Exam.ExamMode || cloned.Exam.ExamExitLimit != 4 || cloned.Exam.ExamOnLimit != OnLimitRecord {
+		t.Errorf("cloned exam = %+v, want exam_mode=true limit=4 on_limit=record", cloned.Exam)
+	}
+}
+
+func TestRecordExitReadsOnLimitInTransaction(t *testing.T) {
+	r, c := examRig(t, 0, nil)
+	ctx := context.Background()
+	// Switch to record-only in DB while passing stale Contest struct with OnLimitEnd.
+	if err := r.svc.SetOnLimit(ctx, c, OnLimitRecord, goodReason, staff); err != nil {
+		t.Fatal(err)
+	}
+	if s := r.exit(t, c, "a", "w1", 0); s.Ended {
+		t.Errorf("RecordExit ended attempt despite DB exam_on_limit=record: %+v", s)
+	}
+}
+
+func TestLetBackKeepsExistingExtensionReason(t *testing.T) {
+	r, c := examRig(t, 0, nil)
+	ctx := context.Background()
+	if err := r.svc.SetExtension(ctx, c.ID, 2, 15, "Approved accommodation", staff); err != nil {
+		t.Fatal(err)
+	}
+	r.exit(t, c, "a", "w1", 0)
+	*r.now = at(11)
+	if err := r.svc.LetBack(ctx, c, 2, goodReason, 10, staff); err != nil {
+		t.Fatal(err)
+	}
+	var mins int
+	var reason string
+	if err := r.svc.DB.QueryRowContext(ctx, `SELECT minutes, reason FROM contest_extensions WHERE contest_id = ? AND user_id = 2`, c.ID).Scan(&mins, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if mins != 25 || reason != "Approved accommodation" {
+		t.Errorf("extension = (%d, %q), want (25, 'Approved accommodation')", mins, reason)
 	}
 }

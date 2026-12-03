@@ -207,3 +207,30 @@ test('a blocked key sends one sign', async ({ page }) => {
   await expect.poll(() => api.signs.length).toBe(1);
   expect(api.signs[0]).toMatchObject({ kind: 'devtools_key' });
 });
+
+test('exempt student works outside full screen without a cover', async ({ page }) => {
+  await fakeFullscreen(page);
+  await contests.mockApi(page, { who: 'student', phase: 'during', exam: { exam_mode: true, exam_exit_limit: 3 }, myExam: { exits: 0, allowed: 3, ended: false, exempt: true } });
+  await page.goto('/contests/week-6');
+  await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByText(/Exits left/)).toHaveCount(0);
+});
+
+test('reloading after an early end shows Exam ended, not other window', async ({ page }) => {
+  await fakeFullscreen(page);
+  await contests.mockApi(page, { who: 'student', phase: 'during', exam: { exam_mode: true, exam_exit_limit: 3 }, myExam: { exits: 4, allowed: 3, ended: true, exempt: false } });
+  await page.route('**/exam/window', (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'other_window', message: 'Other window' } }) }));
+  await page.goto('/contests/week-6');
+  await expect(page.getByRole('heading', { name: 'Exam ended' })).toBeVisible();
+  await expect(page.getByText('This exam is now open in another window.')).toHaveCount(0);
+});
+
+test('problem shortcut keys cannot dismiss the exam cover', async ({ page }) => {
+  await startExam(page);
+  await leave(page);
+  const cover = page.getByRole('alertdialog', { name: 'You left full screen' });
+  await expect(cover).toBeVisible();
+  await page.keyboard.press(']');
+  await expect(cover).toBeVisible();
+});

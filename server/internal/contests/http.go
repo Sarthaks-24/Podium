@@ -91,6 +91,7 @@ type contestJSON struct {
 	MyClarifications     []Clarification      `json:"my_clarifications"`
 	PublicClarifications []Clarification      `json:"public_clarifications"`
 	EditorialMD          *string              `json:"editorial_md"`
+	MyExam               *StudentExam         `json:"my_exam,omitempty"`
 	ServerNow            int64                `json:"server_now"`
 }
 
@@ -326,6 +327,11 @@ func (d *Handlers) contestDetail(ctx context.Context, c *Contest, u auth.User, a
 	if organiser || (access != AccessView && c.EditorialVisible(st, now)) {
 		if c.Editorial != "" && (c.EditorialPublished || organiser) {
 			out.EditorialMD = httpx.Ptr(c.Editorial)
+		}
+	}
+	if !organiser && access == AccessParticipate && c.Exam.ExamMode && st.Accepted {
+		if out.MyExam, err = d.Contests.StudentExamState(ctx, c, u.ID); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil

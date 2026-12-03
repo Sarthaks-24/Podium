@@ -61,6 +61,7 @@ export interface Options {
   aiGate?: boolean;
   phase?: Phase;
   secondSession?: boolean;
+  myExam?: { exits: number; allowed: number; ended: boolean; exempt: boolean };
   holdReveal?: boolean;
   /** The server hides each submission's result from the student (state "submitted", `hidden`). */
   hideResults?: boolean;
@@ -382,6 +383,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     public_clarifications: state.publicClarifications,
     editorial_md: phase === 'after' || phase === 'practice' ? '## A plus B\n\nUse 64-bit integers.' : null,
     second_session: options.secondSession ?? false,
+    ...(options.myExam ? { my_exam: options.myExam } : {}),
     server_now: nowMs(),
   }) satisfies ContestLike;
 

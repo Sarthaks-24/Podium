@@ -490,8 +490,9 @@ func (s *Service) Submit(ctx context.Context, r SubmitRequest) (v *SubmissionVie
 		return nil, false, err
 	}
 	defer tx.Rollback()
-	// Read again inside the transaction: a ban committed after the handler's
-	// window check still refuses. A failed read refuses too.
+	// Read again inside the transaction: a ban or early end committed after
+	// the handler's window check still refuses. Precedence matches PLAN: ban,
+	// then ended early, then other window. A failed read refuses too.
 	if r.Scope.ContestID != 0 {
 		if b, err := auth.ActiveBan(ctx, tx, r.UserID, auth.BanContest, r.Scope.ContestID, s.now()); err != nil {
 			return nil, false, err
@@ -500,9 +501,6 @@ func (s *Service) Submit(ctx context.Context, r SubmitRequest) (v *SubmissionVie
 		}
 		// Not for practice, which opens after an early end too. Staff have
 		// no start row, so they pass.
-		if err := checkWindow(ctx, tx, r.UserID, r.Scope); err != nil {
-			return nil, false, err
-		}
 		if !r.Scope.Practice {
 			var ended sql.NullInt64
 			err := tx.QueryRowContext(ctx, `SELECT ended_early_at FROM contest_starts WHERE contest_id = ? AND user_id = ?`,
@@ -513,6 +511,9 @@ func (s *Service) Submit(ctx context.Context, r SubmitRequest) (v *SubmissionVie
 			if ended.Valid {
 				return nil, false, ErrContestOver
 			}
+		}
+		if err := checkWindow(ctx, tx, r.UserID, r.Scope); err != nil {
+			return nil, false, err
 		}
 	}
 	if err := checkPin(ctx, tx, p, r.Scope.RevisionID); err != nil {
@@ -819,8 +820,26 @@ func (s *Service) Run(ctx context.Context, r RunRequest) (*RunView, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	if err := checkWindow(ctx, tx, r.UserID, r.Scope); err != nil {
-		return nil, err
+	if r.Scope.ContestID != 0 {
+		if b, err := auth.ActiveBan(ctx, tx, r.UserID, auth.BanContest, r.Scope.ContestID, s.now()); err != nil {
+			return nil, err
+		} else if b != nil {
+			return nil, ErrBanned
+		}
+		if !r.Scope.Practice {
+			var ended sql.NullInt64
+			err := tx.QueryRowContext(ctx, `SELECT ended_early_at FROM contest_starts WHERE contest_id = ? AND user_id = ?`,
+				r.Scope.ContestID, r.UserID).Scan(&ended)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			if ended.Valid {
+				return nil, ErrContestOver
+			}
+		}
+		if err := checkWindow(ctx, tx, r.UserID, r.Scope); err != nil {
+			return nil, err
+		}
 	}
 	if err := checkPin(ctx, tx, p, r.Scope.RevisionID); err != nil {
 		return nil, err

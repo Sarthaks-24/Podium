@@ -35,6 +35,7 @@ type ExamRow struct {
 	UserID     int64  `json:"user_id"`
 	Name       string `json:"name"`
 	Email      string `json:"email"`
+	State      string `json:"state"`
 	Exits      int    `json:"exits"`
 	Allowed    int    `json:"allowed"`
 	LastExitAt int64  `json:"last_exit_at"`
@@ -44,16 +45,34 @@ type ExamRow struct {
 	Exempt     bool   `json:"exempt"`
 }
 
-// ExamRows lists every student who started the contest, with exits counted
-// since the last reset.
+// ExamRows lists every student who started the contest (plus invited students
+// who have not started yet on an invited-only contest), with exits counted
+// since the last reset and state matching PLAN precedence.
 func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT u.id, u.name, u.email, cs.exempt, coalesce(cs.ended_early_at, 0),
+	now := s.now()
+	nowMS := now.UnixMilli()
+	contestEndMS := c.Schedule.Close().UnixMilli()
+	rows, err := s.DB.QueryContext(ctx, `SELECT u.id, u.name, u.email, 1 AS started, cs.exempt, coalesce(cs.ended_early_at, 0),
 			coalesce(cs.exit_allowance, ?),
 			(SELECT count(*) FROM exam_exits x WHERE x.contest_id = cs.contest_id AND x.user_id = cs.user_id AND x.at > cs.exits_reset_at),
 			coalesce((SELECT max(x.at) FROM exam_exits x WHERE x.contest_id = cs.contest_id AND x.user_id = cs.user_id), 0),
-			(SELECT count(*) FROM exam_signals g WHERE g.contest_id = cs.contest_id AND g.user_id = cs.user_id)
+			(SELECT count(*) FROM exam_signals g WHERE g.contest_id = cs.contest_id AND g.user_id = cs.user_id),
+			coalesce((SELECT ce.minutes FROM contest_extensions ce WHERE ce.contest_id = cs.contest_id AND ce.user_id = cs.user_id), 0),
+			EXISTS(SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.lifted_at IS NULL AND (b.until IS NULL OR b.until > ?)
+				AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = cs.contest_id)))
 		FROM contest_starts cs JOIN users u ON u.id = cs.user_id
-		WHERE cs.contest_id = ? ORDER BY u.name, u.email`, c.Exam.ExamExitLimit, c.ID)
+		WHERE cs.contest_id = ?
+		UNION ALL
+		SELECT u.id, u.name, u.email, 0 AS started, 0 AS exempt, 0 AS ended_early_at,
+			?, 0, 0, 0, 0,
+			EXISTS(SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.lifted_at IS NULL AND (b.until IS NULL OR b.until > ?)
+				AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = ci.contest_id)))
+		FROM contest_invites ci JOIN users u ON u.id = ci.user_id
+		WHERE ci.contest_id = ? AND ? = 1
+			AND NOT EXISTS (SELECT 1 FROM contest_starts cs WHERE cs.contest_id = ci.contest_id AND cs.user_id = ci.user_id)
+		ORDER BY 2, 3`,
+		c.Exam.ExamExitLimit, nowMS, c.ID,
+		c.Exam.ExamExitLimit, nowMS, c.ID, c.Audience == AudienceInvited)
 	if err != nil {
 		return nil, fmt.Errorf("exam rows: %w", err)
 	}
@@ -61,11 +80,24 @@ func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
 	out := []ExamRow{}
 	for rows.Next() {
 		var r ExamRow
-		var exempt int
-		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &exempt, &r.EndedAt, &r.Allowed, &r.Exits, &r.LastExitAt, &r.Signs); err != nil {
+		var started, exempt, extMins, banned int
+		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &started, &exempt, &r.EndedAt, &r.Allowed, &r.Exits, &r.LastExitAt, &r.Signs, &extMins, &banned); err != nil {
 			return nil, fmt.Errorf("exam rows: %w", err)
 		}
 		r.Exempt, r.Ended = exempt != 0, r.EndedAt != 0
+		personalEndMS := contestEndMS + int64(extMins)*60_000
+		switch {
+		case banned != 0:
+			r.State = "banned"
+		case started == 0:
+			r.State = "not_started"
+		case nowMS >= personalEndMS:
+			r.State = "finished"
+		case r.Ended:
+			r.State = "ended_early"
+		default:
+			r.State = "in"
+		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -134,11 +166,16 @@ func (s *Service) LetBack(ctx context.Context, c *Contest, userID int64, reason 
 		}
 		if extraMinutes > 0 {
 			var have int
-			if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT minutes FROM contest_extensions WHERE contest_id = ? AND user_id = ?), 0)`,
-				c.ID, userID).Scan(&have); err != nil {
+			var extReason string
+			err := tx.QueryRowContext(ctx, `SELECT minutes, reason FROM contest_extensions WHERE contest_id = ? AND user_id = ?`,
+				c.ID, userID).Scan(&have, &extReason)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
 			}
-			d, err := setExtensionTx(ctx, tx, c.ID, userID, min(have+extraMinutes, examExtensionMaxMins), "Exam let back")
+			if strings.TrimSpace(extReason) == "" {
+				extReason = "Exam let back"
+			}
+			d, err := setExtensionTx(ctx, tx, c.ID, userID, min(have+extraMinutes, examExtensionMaxMins), extReason)
 			if err != nil {
 				return nil, err
 			}
