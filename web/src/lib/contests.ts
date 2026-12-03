@@ -83,7 +83,7 @@ export function examRules(o: ExamOptions): string[] {
         ? 'Leaving full screen ends your attempt.'
         : `Leaving full screen more than ${n} ${n === 1 ? 'time' : 'times'} ends your attempt.`;
   return [
-    'Full screen is required. Leaving it is recorded.',
+    'Full screen is required. Leaving it, or switching to another desktop, tab or window, is recorded.',
     limit,
     'The clock keeps running while you are out of full screen.',
     'Pasting is blocked.',

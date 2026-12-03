@@ -15,6 +15,13 @@ async function fakeFullscreen(page: Page) {
       el = null;
       document.dispatchEvent(new Event('fullscreenchange'));
     };
+    let hidden = false;
+    Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => hidden });
+    Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    (window as unknown as { setHidden: (h: boolean) => void }).setHidden = (h: boolean) => {
+      hidden = h;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
     Element.prototype.requestFullscreen = () => {
       w.fullscreenRequests++;
       el = document.documentElement;
@@ -81,7 +88,7 @@ test('the rules screen lists the rules, and Start the exam enters full screen', 
   await page.goto('/contests/week-6');
   const rules = page.getByRole('list', { name: 'Exam rules' });
   await expect(rules.getByRole('listitem')).toHaveText([
-    'Full screen is required. Leaving it is recorded.',
+    'Full screen is required. Leaving it, or switching to another desktop, tab or window, is recorded.',
     'Leaving full screen more than 3 times ends your attempt.',
     'The clock keeps running while you are out of full screen.',
     'Pasting is blocked.',
@@ -133,6 +140,29 @@ test('leaving full screen shows the cover and the exits left, and Return to full
   await expect(cover.getByRole('button', { name: 'Return to full screen' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(cover).toHaveCount(0);
+});
+
+const setHidden = (page: Page, h: boolean) => page.evaluate((v) => (window as unknown as { setHidden: (h: boolean) => void }).setHidden(v), h);
+
+test('switching desktop while in full screen counts as one exit', async ({ page }) => {
+  const api = await startExam(page);
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await expect.poll(() => api.exitPosts.length).toBe(1);
+  await expect(page.getByRole('status').filter({ hasText: /^Exits left: 2/ })).toBeVisible();
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await expect.poll(() => api.exitPosts.length).toBe(2);
+});
+
+test('leaving full screen and hiding the page together count once', async ({ page }) => {
+  const api = await startExam(page);
+  await leave(page);
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await expect(page.getByRole('alertdialog', { name: 'You left full screen' })).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(api.exitPosts).toHaveLength(1);
 });
 
 test('the fourth exit shows the ended screen', async ({ page }) => {

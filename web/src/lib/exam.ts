@@ -124,8 +124,18 @@ export function watchExam(api: string, onexit: (a: ExitAnswer) => void): () => v
       }
     }
   };
-  const onFullscreen = () => {
-    if (document.fullscreenElement) return;
+  // Leaving full screen or hiding the page (another desktop, another tab, a
+  // minimised window) is one exit; it ends only when the page is back in
+  // full screen and visible, so doing both at once counts once.
+  let away = !document.fullscreenElement || document.hidden;
+  const onLeave = () => {
+    const out = !document.fullscreenElement || document.hidden;
+    if (!out) {
+      away = false;
+      return;
+    }
+    if (away) return;
+    away = true;
     void post({ client_id: crypto.randomUUID(), window_id: windowId, client_at: Date.now() });
   };
   const onKey = (e: KeyboardEvent) => {
@@ -137,12 +147,14 @@ export function watchExam(api: string, onexit: (a: ExitAnswer) => void): () => v
     e.preventDefault();
     sign();
   };
-  document.addEventListener('fullscreenchange', onFullscreen);
+  document.addEventListener('fullscreenchange', onLeave);
+  document.addEventListener('visibilitychange', onLeave);
   window.addEventListener('keydown', onKey, true);
   document.addEventListener('contextmenu', onMenu);
   return () => {
     stopped = true;
-    document.removeEventListener('fullscreenchange', onFullscreen);
+    document.removeEventListener('fullscreenchange', onLeave);
+    document.removeEventListener('visibilitychange', onLeave);
     window.removeEventListener('keydown', onKey, true);
     document.removeEventListener('contextmenu', onMenu);
   };
