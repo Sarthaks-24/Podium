@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func (r *svcRig) ban(t *testing.T, userID int64, scope string, contestID int64) int64 {
@@ -120,5 +121,42 @@ func TestContestsBanCoversPracticeAfterEnd(t *testing.T) {
 	r.svc.DB.Exec(`INSERT INTO bans (user_id, scope, reason, at, until) VALUES (2, 'site', 'x', 0, ?)`, at(100).UnixMilli())
 	if !open() {
 		t.Error("practice closed by an expired ban")
+	}
+}
+
+// TestBanHidesProblemsAndEditorial: a ban closes the window, and a closed
+// window normally shows the problems; a banned student must not see them
+// (the student state "Banned" is refused), nor the editorial.
+func TestBanHidesProblemsAndEditorial(t *testing.T) {
+	r := newSvc(t)
+	ctx := context.Background()
+	c := r.contest(t, nil)
+	c.EditorialPublished, c.Editorial = true, "How to solve it."
+	*r.now = at(10)
+	r.ban(t, 2, "contest", c.ID)
+	st, err := r.svc.State(ctx, c, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ProblemsVisible(st, *r.now) {
+		t.Error("a banned student who never started can see the problems during the contest")
+	}
+	if err := r.svc.Start(ctx, c, 3, true); err != nil {
+		t.Fatal(err)
+	}
+	r.ban(t, 3, "contest", c.ID)
+	mid, err := r.svc.State(ctx, c, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mid.Ban == nil || c.ProblemsVisible(mid, *r.now) {
+		t.Errorf("a student banned mid-contest can see the problems (ban %v)", mid.Ban)
+	}
+	*r.now = c.Final().Add(time.Hour)
+	if st, err = r.svc.State(ctx, c, 2); err != nil {
+		t.Fatal(err)
+	}
+	if c.ProblemsVisible(st, *r.now) || c.EditorialVisible(st, *r.now) {
+		t.Error("a banned student can see the problems or the editorial after the contest")
 	}
 }

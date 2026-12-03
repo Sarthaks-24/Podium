@@ -227,7 +227,7 @@ func (s *Service) SetEditorial(ctx context.Context, id int64, md string, publish
 // is published and every window is over, so nobody still competing (a
 // personal extension) can be handed the solutions.
 func (c *Contest) EditorialVisible(st StudentState, now time.Time) bool {
-	return c.EditorialPublished && strings.TrimSpace(c.Editorial) != "" && st.Over && !now.Before(c.Final())
+	return st.Ban == nil && c.EditorialPublished && strings.TrimSpace(c.Editorial) != "" && st.Over && !now.Before(c.Final())
 }
 
 // Reveal records that the organisers revealed the final board: students

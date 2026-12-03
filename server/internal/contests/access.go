@@ -64,8 +64,11 @@ func (c *Contest) StateFor(st StudentState, now time.Time) string {
 
 // ProblemsVisible reports whether a student may see the problems: once the
 // contest has started and they accepted the rules, or once their window is
-// over.
+// over. A live ban hides them: the ban closes the window but is not an end.
 func (c *Contest) ProblemsVisible(st StudentState, now time.Time) bool {
+	if st.Ban != nil {
+		return false
+	}
 	if st.Over {
 		return !now.Before(c.Schedule.StartsAt)
 	}
