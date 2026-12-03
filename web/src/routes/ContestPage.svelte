@@ -40,6 +40,7 @@
     CONTEST_EVENTS,
     bannerItems,
     examLine,
+    examRules,
     markMessagesRead,
     messagesReadAt,
     formatCountdown,
@@ -637,9 +638,13 @@
           <Markdown source={contest.honour_text.trim() !== '' ? contest.honour_text : 'Work alone, and do not share code or ideas until the contest ends.'} />
         </div>
         <div class="start">
-          {#if examText}<p class="exam-line">{examText}</p>{/if}
+          {#if exam?.exam_mode}
+            <ul class="exam-rules" aria-label="Exam rules">
+              {#each examRules(exam) as line (line)}<li>{line}</li>{/each}
+            </ul>
+          {:else if examText}<p class="exam-line">{examText}</p>{/if}
           <button type="button" class="btn btn-primary" disabled={phase === 'upcoming' || startBusy} aria-describedby="start-help" onclick={start}>
-            I agree, start the contest
+            {exam?.exam_mode ? 'Start the exam' : 'I agree, start the contest'}
           </button>
           <p id="start-help" class="muted small">
             {#if phase === 'upcoming'}
@@ -882,6 +887,10 @@
   }
 
   /* The exam options in one line, read before the button. */
+  .exam-rules {
+    margin: 0 0 var(--space-3);
+    padding-left: var(--space-5);
+  }
   .exam-line {
     max-width: var(--measure-prose);
     font-weight: 500;

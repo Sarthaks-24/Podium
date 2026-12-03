@@ -65,6 +65,31 @@ export interface ExamOptions {
   block_paste?: boolean;
   /** Refuse copies out of the statement. */
   block_copy?: boolean;
+  /** Exam mode: forces the four options above on and ends an attempt past the exit limit. */
+  exam_mode?: boolean;
+  /** Exits from full screen allowed before the attempt ends or is only recorded (0 to 20). */
+  exam_exit_limit?: number;
+  /** What passing the limit does: end the attempt, or only record. */
+  exam_on_limit?: 'end' | 'record';
+}
+
+/** The rules a student reads before "Start the exam", one line each. */
+export function examRules(o: ExamOptions): string[] {
+  const n = o.exam_exit_limit ?? 3;
+  const limit =
+    o.exam_on_limit === 'record'
+      ? 'Exits are recorded. Nothing ends your attempt.'
+      : n === 0
+        ? 'Leaving full screen ends your attempt.'
+        : `Leaving full screen more than ${n} ${n === 1 ? 'time' : 'times'} ends your attempt.`;
+  return [
+    'Full screen is required. Leaving it is recorded.',
+    limit,
+    'The clock keeps running while you are out of full screen.',
+    'Pasting is blocked.',
+    'Using AI or help from other people is not allowed.',
+    'The contest rules and honour code below apply.',
+  ];
 }
 
 /** True when any exam option is on. */

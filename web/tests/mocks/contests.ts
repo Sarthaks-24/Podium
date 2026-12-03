@@ -107,7 +107,7 @@ export interface Options {
   /** Week 7, the draft in the organiser's list, has a problem that changed since it was added. */
   staleDraft?: boolean;
   /** Exam options the contest starts with (V3-25); all off by default. Settings saved later override them. */
-  exam?: { full_screen?: boolean; count_focus?: boolean; block_paste?: boolean; block_copy?: boolean };
+  exam?: { full_screen?: boolean; count_focus?: boolean; block_paste?: boolean; block_copy?: boolean; exam_mode?: boolean; exam_exit_limit?: number; exam_on_limit?: 'end' | 'record' };
   /** The problem's own starter code by language (v4 E5); none by default. */
   starters?: Record<string, string>;
   /** The contest's own contact address on its page (V201-8); none by default. */
@@ -278,10 +278,17 @@ export async function mockApi(page: Page, options: Options = {}) {
     settings: {} as Json,
   };
 
-  /** The four exam options as the server holds them: the options, then what the organiser saved. */
+  /** The exam settings as the server holds them: the options, then what the organiser saved. Exam mode forces the four page options on. */
   const examOptions = () => {
     const keys = ['full_screen', 'count_focus', 'block_paste', 'block_copy'] as const;
-    return Object.fromEntries(keys.map((k) => [k, Boolean(k in state.settings ? state.settings[k] : options.exam?.[k])])) as Record<(typeof keys)[number], boolean>;
+    const pick = <T,>(k: keyof NonNullable<typeof options.exam>, fallback: T) => (k in state.settings ? state.settings[k] : options.exam?.[k] ?? fallback) as T;
+    const mode = Boolean(pick('exam_mode', false));
+    return {
+      ...(Object.fromEntries(keys.map((k) => [k, mode || Boolean(pick(k, false))])) as Record<(typeof keys)[number], boolean>),
+      exam_mode: mode,
+      exam_exit_limit: pick('exam_exit_limit', 3),
+      exam_on_limit: pick<'end' | 'record'>('exam_on_limit', 'end'),
+    };
   };
 
   state.holdReveal = options.holdReveal ?? false;

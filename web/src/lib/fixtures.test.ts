@@ -102,6 +102,9 @@ const RULES: Keys<ContestRules> = {
   count_focus: 'optional',
   block_paste: 'optional',
   block_copy: 'optional',
+  exam_mode: 'optional',
+  exam_exit_limit: 'optional',
+  exam_on_limit: 'optional',
 };
 const PROBLEM: Keys<ContestProblem> = { label: 'required', title: 'required', statement_md: 'optional', my_score: 'required', max_score: 'required', my_submission_count: 'optional', deleted: 'optional' };
 const ANNOUNCEMENT: Keys<Announcement> = { id: 'required', body_md: 'required', created_at: 'required' };
@@ -239,6 +242,9 @@ const ADMIN_CONTEST: Keys<AdminContest> = {
   count_focus: 'optional',
   block_paste: 'optional',
   block_copy: 'optional',
+  exam_mode: 'optional',
+  exam_exit_limit: 'optional',
+  exam_on_limit: 'optional',
   extended_minutes: 'required',
   editorial_md: 'required',
   editorial_published: 'required',

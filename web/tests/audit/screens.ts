@@ -437,6 +437,22 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     ready: (p) => expect(p.getByText('Questions about this contest?')).toBeVisible(),
   },
 
+  {
+    name: 'contest-exam-rules',
+    path: '/contests/week-6',
+    mock: contestsAs({ phase: 'ready', exam: { exam_mode: true } }),
+    ready: (p) => expect(p.getByRole('button', { name: 'Start the exam' })).toBeVisible(),
+  },
+  {
+    name: 'contest-exam-editor',
+    path: '/admin/contests/4',
+    mock: contestsAs({ who: 'organiser', phase: 'upcoming', published: false, exam: { exam_mode: true } }),
+    steps: async (p) => {
+      await p.getByRole('heading', { name: 'Advanced' }).click();
+      await expect(p.getByLabel('Exits allowed')).toBeVisible();
+    },
+  },
+
   // Theme and colours (v2.0.1 stage E): the open picker, a preset, the custom builder, an editor scheme.
   {
     name: 'theme-picker',

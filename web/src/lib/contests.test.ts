@@ -4,6 +4,7 @@ import {
   anyExamOption,
   auditSummary,
   examLine,
+  examRules,
   recordedText,
   clockMilestone,
   formatCountdown,
@@ -402,5 +403,14 @@ describe('exam options', () => {
     expect(recordedText(row, { block_paste: true })).toBe('Pasted 12 characters');
     expect(recordedText(row, { count_focus: true, full_screen: true })).toBe('Pasted 12 characters, left the page 1 time, left full screen 2 times');
     expect(recordedText({}, { full_screen: true })).toBe('Pasted 0 characters, left full screen 0 times');
+  });
+});
+
+describe('examRules', () => {
+  it('names the limit, singular, zero and record only', () => {
+    expect(examRules({ exam_exit_limit: 3 })[1]).toBe('Leaving full screen more than 3 times ends your attempt.');
+    expect(examRules({ exam_exit_limit: 1 })[1]).toBe('Leaving full screen more than 1 time ends your attempt.');
+    expect(examRules({ exam_exit_limit: 0 })[1]).toBe('Leaving full screen ends your attempt.');
+    expect(examRules({ exam_exit_limit: 3, exam_on_limit: 'record' })[1]).toBe('Exits are recorded. Nothing ends your attempt.');
   });
 });

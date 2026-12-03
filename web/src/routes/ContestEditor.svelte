@@ -72,6 +72,9 @@
     | 'locked_code'
     | 'graded'
     | ExamKey
+    | 'exam_mode'
+    | 'exam_exit_limit'
+    | 'exam_on_limit'
     | 'description_md'
     | 'honour_text';
 
@@ -95,6 +98,9 @@
     count_focus: boolean;
     block_paste: boolean;
     block_copy: boolean;
+    exam_mode: boolean;
+    exam_exit_limit: number | string | null;
+    exam_on_limit: 'end' | 'record';
     description_md: string;
     honour_text: string;
   }
@@ -134,6 +140,9 @@
     'count_focus',
     'block_paste',
     'block_copy',
+    'exam_mode',
+    'exam_exit_limit',
+    'exam_on_limit',
     'description_md',
     'honour_text',
   ];
@@ -339,6 +348,9 @@
       count_focus: c.count_focus ?? false,
       block_paste: c.block_paste ?? false,
       block_copy: c.block_copy ?? false,
+      exam_mode: c.exam_mode ?? false,
+      exam_exit_limit: c.exam_exit_limit ?? 3,
+      exam_on_limit: c.exam_on_limit ?? 'end',
       description_md: c.description_md ?? '',
       honour_text: c.honour_text ?? '',
     };
@@ -425,6 +437,8 @@
       }
       case 'languages':
         return f.languages.length === 0 ? 'Allow at least one language.' : '';
+      case 'exam_exit_limit':
+        return n(f.exam_exit_limit, 0, 20) ? '' : 'Set a limit from 0 to 20.';
       case 'min_gap_s':
         if (f.unlimited_submissions && whole(f.min_gap_s) < 10) return 'With unlimited submissions, set a wait of at least 10 seconds.';
         return n(f.min_gap_s, 0, 3600) ? '' : 'Set a wait from 0 to 3600 seconds.';
@@ -445,7 +459,7 @@
         body.ends_at = start + whole(f.length) * 60_000;
       } else if (k === 'title') body.title = f.title.trim();
       else if (k === 'contact_email') body.contact_email = f.contact_email.trim();
-      else if (k === 'freeze_minutes' || k === 'min_gap_s' || k === 'max_per_problem') body[k] = whole(f[k]);
+      else if (k === 'freeze_minutes' || k === 'exam_exit_limit' || k === 'min_gap_s' || k === 'max_per_problem') body[k] = whole(f[k]);
       else if (k === 'languages') body.languages = [...f.languages];
       else body[k] = f[k] as never;
     }
@@ -1326,11 +1340,64 @@
             <fieldset class="group">
               <legend>Exam options</legend>
               <p class="field-help">All off for an ordinary contest. Students read which ones are on before they start.</p>
+              <label class="choice">
+                <input
+                  type="checkbox"
+                  checked={form.exam_mode}
+                  disabled={startedOrOver}
+                  aria-describedby="f-exam_mode-help"
+                  onchange={(e) => {
+                    if (form) form.exam_mode = e.currentTarget.checked;
+                    change(['exam_mode'], true);
+                  }}
+                />
+                Exam mode
+              </label>
+              <p id="f-exam_mode-help" class="field-help exam-help">
+                Full screen, tab counting and no paste or copy, with an exit limit. It cannot change once the contest starts.
+              </p>
+              {@render err('exam_mode')}
+              {#if form.exam_mode}
+                <div class="grid">
+                  <div class="field">
+                    <label for="f-exam_exit_limit">Exits allowed</label>
+                    <input
+                      id="f-exam_exit_limit"
+                      class="input mono"
+                      type="number"
+                      min="0"
+                      max="20"
+                      inputmode="numeric"
+                      disabled={startedOrOver}
+                      bind:value={form.exam_exit_limit}
+                      oninput={() => change(['exam_exit_limit'])}
+                      onchange={saveNow}
+                      aria-invalid={fields.exam_exit_limit ? 'true' : undefined}
+                      aria-describedby={fields.exam_exit_limit ? 'f-exam_exit_limit-error' : undefined}
+                    />
+                    {@render err('exam_exit_limit')}
+                  </div>
+                  <div class="field">
+                    <label for="f-exam_on_limit">When the limit is passed</label>
+                    <select
+                      id="f-exam_on_limit"
+                      class="select"
+                      bind:value={form.exam_on_limit}
+                      onchange={() => change(['exam_on_limit'], true)}
+                    >
+                      <option value="end">End the attempt</option>
+                      <option value="record">Only record</option>
+                    </select>
+                    {@render err('exam_on_limit')}
+                  </div>
+                </div>
+              {/if}
               {#each EXAM as x (x.key)}
                 <label class="choice">
                   <input
                     type="checkbox"
-                    checked={form[x.key]}
+                    checked={form.exam_mode || form[x.key]}
+                    disabled={form.exam_mode}
                     aria-describedby="f-{x.key}-help"
                     onchange={(e) => {
                       if (form) form[x.key] = e.currentTarget.checked;
@@ -1339,7 +1406,7 @@
                   />
                   {x.label}
                 </label>
-                <p id="f-{x.key}-help" class="field-help exam-help">{x.help}</p>
+                <p id="f-{x.key}-help" class="field-help exam-help">{form.exam_mode ? 'Set by exam mode' : x.help}</p>
               {/each}
             </fieldset>
 
