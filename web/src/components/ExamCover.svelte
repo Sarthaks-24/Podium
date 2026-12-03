@@ -26,6 +26,8 @@
   let button = $state<HTMLButtonElement | null>(null);
   let other = $state(false);
   let takeButton = $state<HTMLButtonElement | null>(null);
+  let switchedAway = $state(false);
+  let switchButton = $state<HTMLButtonElement | null>(null);
 
   // Claim this tab's window; check again when the tab is shown, so a window
   // another tab took over learns it before the student types on.
@@ -45,8 +47,16 @@
 
   // Staff let this student back in: the server allows one more exit.
   $effect(() => {
-    if (letBack > 0) answer = { exits: 0, allowed: 1, ended: false };
+    if (letBack > 0) {
+      answer = { exits: 0, allowed: 1, ended: false };
+      switchedAway = false;
+    }
   });
+
+  function returnToFullscreen() {
+    switchedAway = false;
+    onreturn();
+  }
 
   async function takeOver() {
     other = !(await claimWindow(api, true).catch(() => false));
@@ -58,15 +68,22 @@
   $effect(() => {
     if (answer?.ended) return;
     return untrack(() =>
-      watchExam(api, (a) => {
-        if (!answer || a.exits >= answer.exits) answer = a;
-      }),
+      watchExam(
+        api,
+        (a) => {
+          if (!answer || a.exits >= answer.exits) answer = a;
+        },
+        () => {
+          switchedAway = true;
+        },
+      ),
     );
   });
 
   $effect(() => {
     if (other && !answer?.ended) takeButton?.focus();
     else if (!fullscreen && !answer?.ended) button?.focus();
+    else if (switchedAway && !answer?.ended) switchButton?.focus();
   });
 </script>
 
@@ -86,7 +103,12 @@
 {:else if !fullscreen}
   <div class="cover" role="alertdialog" aria-modal="true" aria-label="You left full screen" aria-describedby="exam-cover-text">
     <p id="exam-cover-text" class="lead">You left full screen. The clock is still running.{left === null ? '' : ` Exits left: ${left}.`}</p>
-    <button bind:this={button} type="button" class="btn btn-primary" onclick={onreturn}>Return to full screen</button>
+    <button bind:this={button} type="button" class="btn btn-primary" onclick={returnToFullscreen}>Return to full screen</button>
+  </div>
+{:else if switchedAway}
+  <div class="cover" role="alertdialog" aria-modal="true" aria-label="You left the exam window" aria-describedby="exam-switch-text">
+    <p id="exam-switch-text" class="lead">You left the exam window. The clock is still running.{left === null ? '' : ` Exits left: ${left}.`}</p>
+    <button bind:this={switchButton} type="button" class="btn btn-primary" onclick={() => (switchedAway = false)}>Return to the exam</button>
   </div>
 {:else if left !== null}
   <p class="banner session-notice" role="status">Exits left: {left}</p>

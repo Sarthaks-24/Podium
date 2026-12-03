@@ -1010,6 +1010,7 @@ Run this once on the real lab machines before exam mode is used in a graded exam
 | Browsers | Repeat everything below on Windows with Chrome and with Edge | Same result in both |
 | Start | Open the contest, read the rules, press "Start the exam" | Full screen starts, the state is In, "Exits left: 3" |
 | Alt-tab | Switch to another program and back | Cover screen "You left full screen", one exit counted, "Return to full screen" restores the contest |
+| Desktop switch | Switch to another desktop with Win+Ctrl+Arrow and back | Cover screen "You left the exam window", one exit counted, "Return to the exam" restores the contest |
 | Notification | Let a system notification appear, then click it | Same as alt-tab, or nothing if full screen held; the Exam page shows the count either way |
 | Sleep | Close the lid or sleep the PC for a minute, wake it | The clock kept running; the student is Out until they return to full screen |
 | Projector switch | Plug in or switch a projector, change display mode | Exit counted at most once per event; the student can return to full screen |

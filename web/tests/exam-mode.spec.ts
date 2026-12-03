@@ -144,15 +144,21 @@ test('leaving full screen shows the cover and the exits left, and Return to full
 
 const setHidden = (page: Page, h: boolean) => page.evaluate((v) => (window as unknown as { setHidden: (h: boolean) => void }).setHidden(v), h);
 
-test('switching desktop while in full screen counts as one exit', async ({ page }) => {
+test('switching desktop while in full screen counts as one exit and shows the cover', async ({ page }) => {
   const api = await startExam(page);
   await setHidden(page, true);
   await setHidden(page, false);
   await expect.poll(() => api.exitPosts.length).toBe(1);
+  const cover = page.getByRole('alertdialog', { name: 'You left the exam window' });
+  await expect(cover).toContainText('You left the exam window. The clock is still running. Exits left: 2.');
+  await expect(cover.getByRole('button', { name: 'Return to the exam' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cover).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: /^Exits left: 2/ })).toBeVisible();
   await setHidden(page, true);
   await setHidden(page, false);
   await expect.poll(() => api.exitPosts.length).toBe(2);
+  await expect(cover).toContainText('Exits left: 1.');
 });
 
 test('leaving full screen and hiding the page together count once', async ({ page }) => {

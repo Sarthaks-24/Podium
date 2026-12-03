@@ -67,10 +67,16 @@ const contestWorkspaceLoaded = (page: Page) => expect(page.getByRole('button', {
 async function startFakeExam(page: Page, waitForExits = true) {
   await page.evaluate(() => {
     let el: Element | null = null;
+    let hidden = false;
     Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => el });
+    Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => hidden });
     (window as unknown as { leaveFullscreen: () => void }).leaveFullscreen = () => {
       el = null;
       document.dispatchEvent(new Event('fullscreenchange'));
+    };
+    (window as unknown as { setHidden: (h: boolean) => void }).setHidden = (h: boolean) => {
+      hidden = h;
+      document.dispatchEvent(new Event('visibilitychange'));
     };
     Element.prototype.requestFullscreen = () => {
       el = document.documentElement;
@@ -471,6 +477,20 @@ export const AUDIT_SCREENS: AuditScreen[] = [
       await startFakeExam(p);
       await p.evaluate(() => (window as unknown as { leaveFullscreen: () => void }).leaveFullscreen());
       await expect(p.getByRole('alertdialog', { name: 'You left full screen' })).toBeVisible();
+    },
+  },
+  {
+    name: 'contest-exam-switched',
+    path: '/contests/week-6',
+    mock: contestsAs({ phase: 'ready', exam: { exam_mode: true } }),
+    steps: async (p) => {
+      await startFakeExam(p);
+      await p.evaluate(() => {
+        const w = window as unknown as { setHidden: (h: boolean) => void };
+        w.setHidden(true);
+        w.setHidden(false);
+      });
+      await expect(p.getByRole('alertdialog', { name: 'You left the exam window' })).toBeVisible();
     },
   },
   {

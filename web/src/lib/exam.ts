@@ -104,10 +104,12 @@ export function isDevToolsKey(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' 
 }
 
 /**
- * Starts watching: calls `onexit` with each answer, blocks the dev tools
- * keys. Returns the function that stops it and drops any unanswered resend.
+ * Starts watching: calls `onexit` with each answer, calls `onhidden` when
+ * the page is hidden while still in full screen (V225-53), and blocks the
+ * dev tools keys. Returns the function that stops it and drops any
+ * unanswered resend.
  */
-export function watchExam(api: string, onexit: (a: ExitAnswer) => void): () => void {
+export function watchExam(api: string, onexit: (a: ExitAnswer) => void, onhidden?: () => void): () => void {
   let stopped = false;
   const sign = () => {
     sendJSON('POST', `${api}/exam/sign`, { kind: 'devtools_key', window_id: windowId }).catch(() => undefined);
@@ -136,6 +138,7 @@ export function watchExam(api: string, onexit: (a: ExitAnswer) => void): () => v
     }
     if (away) return;
     away = true;
+    if (document.hidden && document.fullscreenElement) onhidden?.();
     void post({ client_id: crypto.randomUUID(), window_id: windowId, client_at: Date.now() });
   };
   const onKey = (e: KeyboardEvent) => {
