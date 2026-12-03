@@ -421,7 +421,7 @@ func (d *Handlers) RecordExamSign(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	if req.Kind != "devtools_key" && req.Kind != "window_take_over" || len(req.WindowID) == 0 || len(req.WindowID) > 64 {
+	if req.Kind != "devtools_key" || len(req.WindowID) == 0 || len(req.WindowID) > 64 {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_sign", "Send a sign kind and a window id.")
 		return
 	}

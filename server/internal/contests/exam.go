@@ -19,6 +19,10 @@ type ExitState struct {
 	Ended   bool `json:"ended"`
 }
 
+// maxExitRows bounds the exits stored for one attempt. Exits are not rate
+// limited, so without it a record-only attempt could grow without end.
+const maxExitRows = 500
+
 // RecordExit counts one full-screen exit for a student in an exam contest.
 // The count is kept by client id, so a retry changes nothing; the time is
 // the server's, never the client's. An exit is ignored when exam mode is
@@ -59,7 +63,11 @@ func (s *Service) RecordExit(ctx context.Context, c *Contest, userID int64, clie
 		out.Allowed = int(allowance.Int64)
 	}
 	out.Ended = endedAt.Valid
-	if st.Open && windowID != "" && windowID == curWindow {
+	var stored int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM exam_exits WHERE contest_id = ? AND user_id = ?`, c.ID, userID).Scan(&stored); err != nil {
+		return ExitState{}, err
+	}
+	if st.Open && windowID != "" && windowID == curWindow && stored < maxExitRows {
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO exam_exits (contest_id, user_id, client_id, window_id, at, client_at)
 			VALUES (?, ?, ?, ?, ?, ?)`, c.ID, userID, clientID, windowID, now.UnixMilli(), clientAt); err != nil {
 			return ExitState{}, err
@@ -98,13 +106,23 @@ func (s *Service) RecordExit(ctx context.Context, c *Contest, userID int64, clie
 // second, counted in memory, and never end an attempt. A sign from another
 // window than the current one, or outside an open attempt, is dropped.
 func (s *Service) RecordSign(ctx context.Context, c *Contest, userID int64, kind, windowID string) error {
-	if !c.Exam.ExamMode {
+	// window_take_over is written only by ClaimWindow.
+	if !c.Exam.ExamMode || kind != "devtools_key" {
 		return nil
 	}
 	now := s.now()
 	st, err := s.StateAt(ctx, c, userID, now)
 	if err != nil || !st.Open {
 		return err
+	}
+	// Check the window before taking the one-a-second slot, so signs from a
+	// stale or made-up window cannot hide real ones.
+	var cur string
+	if err := s.DB.QueryRowContext(ctx, `SELECT window_id FROM contest_starts WHERE contest_id = ? AND user_id = ?`, c.ID, userID).Scan(&cur); err != nil {
+		return err
+	}
+	if cur == "" || cur != windowID {
+		return nil
 	}
 	key := [2]int64{c.ID, userID}
 	s.signMu.Lock()

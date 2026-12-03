@@ -2,6 +2,7 @@ package contests
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -288,5 +289,42 @@ func TestClaimOnlyByOwnAttempt(t *testing.T) {
 	}
 	if r.currentWindow(c) != "w1" {
 		t.Errorf("window changed to %q", r.currentWindow(c))
+	}
+}
+
+// TestStaleWindowSignKeepsTheSlot: a sign from a window that is not current
+// stores nothing and must not use up the student's one-a-second slot, or a
+// script posting from a made-up window could hide real signs.
+func TestStaleWindowSignKeepsTheSlot(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	r.sign(t, c, "devtools_key", "made-up")
+	r.sign(t, c, "devtools_key", "w1")
+	if n := r.signCount(c); n != 1 {
+		t.Fatalf("%d signs stored, want the real one", n)
+	}
+}
+
+// TestTakeOverSignOnlyFromTheServer: window_take_over is written by
+// ClaimWindow; the page may only report devtools_key.
+func TestTakeOverSignOnlyFromTheServer(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	r.sign(t, c, "window_take_over", "w1")
+	if n := r.signCount(c); n != 0 {
+		t.Fatalf("a page-sent window_take_over sign was stored (%d)", n)
+	}
+}
+
+// TestExitRowsCapped: exits are not rate limited, but one attempt stores at
+// most maxExitRows of them, so record-only mode cannot grow without bound.
+func TestExitRowsCapped(t *testing.T) {
+	r, c := examRig(t, 1, func(e *Edit) { e.Exam.ExamOnLimit = OnLimitRecord })
+	var got ExitState
+	for i := 0; i < maxExitRows+5; i++ {
+		got = r.exit(t, c, fmt.Sprintf("c%d", i), "w1", 0)
+	}
+	var n int
+	r.svc.DB.QueryRow(`SELECT count(*) FROM exam_exits WHERE contest_id = ? AND user_id = 2`, c.ID).Scan(&n)
+	if n != maxExitRows || got.Exits != maxExitRows || got.Ended {
+		t.Fatalf("rows %d, answer %+v, want %d rows", n, got, maxExitRows)
 	}
 }
