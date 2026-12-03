@@ -256,9 +256,9 @@
   /** A change waits for its save, or failed: leaving asks first. */
   const dirty = $derived(pending.length > 0);
   const candidates = $derived(bank.filter((p) => p.validated && !p.archived && !picked.some((x) => x.problem_id === p.id)));
-  /** Problems the picker can add; an AI draft is listed apart, because the server refuses it until it is saved in the editor. */
-  const available = $derived(candidates.filter((p) => !isAIDraft(p.tags)));
-  const aiDrafts = $derived(candidates.filter((p) => isAIDraft(p.tags)));
+  /** Problems the picker can add; unaccepted AI drafts are listed apart because the server refuses them until reviewed or accepted. */
+  const available = $derived(candidates.filter((p) => !isAIDraft(p.tags) || !!p.accepted));
+  const aiDrafts = $derived(candidates.filter((p) => isAIDraft(p.tags) && !p.accepted));
 
   function acceptedAIDraft(problemId: number): boolean {
     const problem = bank.find((candidate) => candidate.id === problemId);
