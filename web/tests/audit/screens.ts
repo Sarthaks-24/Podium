@@ -590,6 +590,22 @@ export const AUDIT_SCREENS: AuditScreen[] = [
       await expect(p.getByRole('dialog', { name: 'Ban a person' })).toBeVisible();
     },
   },
+  {
+    name: 'contest-banned',
+    path: '/contests/week-6',
+    mock: contestsAs({ who: 'student', phase: 'during', ban: { scope: 'contest', until: null } }),
+    ready: (p) => expect(p.getByRole('main')).toContainText("You can't take part in Week 6 contest until the organiser lifts the ban."),
+  },
+  {
+    name: 'console-ban-dialog',
+    path: '/admin/contests/4/console',
+    mock: contestsAs({ who: 'organiser', phase: 'during', rowEmails: true }),
+    ready: (p) => expect(p.getByRole('heading', { level: 1 })).toBeVisible(),
+    steps: async (p) => {
+      await p.getByRole('group', { name: 'Contest actions' }).getByRole('button', { name: 'Ban a student' }).click();
+      await expect(p.getByRole('dialog', { name: 'Ban a student from this contest' })).toBeVisible();
+    },
+  },
 
   // The Exam page and its let back dialog (stage G5b).
   {

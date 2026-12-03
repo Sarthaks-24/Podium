@@ -95,6 +95,22 @@ test('shows the accepted AI draft badge in the contest editor problem list', asy
   await expect(page.getByText('AI draft, accepted without review')).toBeVisible();
 });
 
+test('lets organisers pick an accepted AI draft in the contest editor dropdown', async ({ page }) => {
+  const state = await mockApi(page);
+  state.problems[1].tags = ['AI draft'];
+  state.problems[1].origin = 'ai';
+  state.problems[1].accepted = true;
+  state.problems[2].tags = ['AI draft'];
+  state.problems[2].origin = 'ai';
+  state.problems[2].validated = true;
+  state.problems[2].accepted = false;
+  state.contests[0].problems = [];
+  await page.goto('/admin/contests/7');
+  const select = page.getByLabel('Add a validated problem');
+  await expect(select.locator('option[value="1"]')).toBeEnabled();
+  await expect(select.locator('option[value="2"]')).toBeDisabled();
+});
+
 test('organisers see acceptance details without the withdrawal action', async ({ page }) => {
   await mockApi(page);
   await page.route('**/api/admin/problems/1', (route) => {

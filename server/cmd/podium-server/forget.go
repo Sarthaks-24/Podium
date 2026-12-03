@@ -70,6 +70,7 @@ func forgetCmd(args []string, out io.Writer) int {
 		return 2
 	}
 	svc := &auth.Service{DB: d, OwnerEmail: strings.ToLower(strings.TrimSpace(*owner))}
+	wireForget(svc, d)
 	r, err := svc.Forget(auth.WithActor(ctx, actor), email, *apply, *allowOwner)
 	var ce *auth.ChangeError
 	switch {

@@ -115,3 +115,27 @@ func TestForgetUser(t *testing.T) {
 		t.Errorf("no email: exit %d", code)
 	}
 }
+
+func TestForgetUserRemovesBattleTables(t *testing.T) {
+	t.Setenv("PODIUM_OWNER_EMAIL", "owner@college.edu")
+	path, d := historyDB(t)
+	for _, q := range []string{
+		`INSERT INTO users (id, email, name, role, created_at) VALUES
+			(1, 'owner@college.edu', 'Owner', 'owner', 0),
+			(7, 'asha@college.edu', 'Asha Rao', 'organiser', 0)`,
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	var out bytes.Buffer
+	if code := forgetCmd([]string{"-db", path, "-apply", "asha@college.edu"}, &out); code != 0 {
+		t.Fatalf("apply exit %d\n%s", code, out.String())
+	}
+	// The battles hook reports both counts; battles/staff_test.go proves those deletes remove rows.
+	for _, label := range []string{"battle names", "battle drafts"} {
+		if !strings.Contains(out.String(), label) {
+			t.Errorf("forget-user output missing %q:\n%s", label, out.String())
+		}
+	}
+}

@@ -90,6 +90,9 @@ func TestBansRoutes(t *testing.T) {
 	if code != 201 {
 		t.Fatalf("organiser ban: %d %v", code, cban)
 	}
+	if cban["name"] != "Asha" || cban["contest_title"] == "" || cban["by_email"] == "" || cban["active"] != true {
+		t.Errorf("contest ban missing plan fields: %v", cban)
+	}
 	if n := s.contestAuditCount(own, "ban"); n != 1 {
 		t.Errorf("contest audit ban rows: %d", n)
 	}
@@ -132,6 +135,17 @@ func TestBansRoutes(t *testing.T) {
 	}
 	if code, out := r.organiser.do("POST", cid, map[string]any{"reason": reason}, s.srv.URL); code != 204 && code != 200 {
 		t.Errorf("organiser lift: %d %v", code, out)
+	}
+	_, allList := r.admin.do("GET", "/api/admin/bans", nil, "")
+	liftedOK := false
+	for _, raw := range allList["bans"].([]any) {
+		m := raw.(map[string]any)
+		if int64(m["id"].(float64)) == int64(cban["id"].(float64)) {
+			liftedOK = m["active"] == false && m["lifted_by_email"] != ""
+		}
+	}
+	if !liftedOK {
+		t.Errorf("lifted ban missing active=false or lifted_by_email: %v", allList)
 	}
 	if n := s.contestAuditCount(own, "ban_lifted"); n != 1 {
 		t.Errorf("contest audit lift rows: %d", n)

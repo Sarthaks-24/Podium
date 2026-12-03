@@ -1172,6 +1172,8 @@ cmd_rollback() {
     systemctl start podium-server.service
     wait_healthz || die "the previous podium-server did not answer /healthz (journalctl -u podium-server -n 50)"
     systemctl start podium-judge.service
+    if litestream_configured; then systemctl start podium-litestream.service || true; fi
+    systemctl start podium-backup.timer || true
   else
     log "rollback to $prev_release: the upgrade applied migrations$newer, which the previous server refuses"
     [[ -n $backup && -f $backup/podium.db ]] || die "the pre-upgrade backup $backup is gone; restore by hand (docs/RUNBOOK.md, Restoring from a backup)"
