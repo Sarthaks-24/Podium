@@ -7,7 +7,7 @@
  * menu, and posts one sign for each blocked press; a sign is a hint for the
  * organiser, never proof, and never ends an attempt.
  */
-import { ApiError, sendJSON } from './api';
+import { ApiError, sendJSON, setExamWindow } from './api';
 
 /** What the server answers to an exit. */
 export interface ExitAnswer {
@@ -19,7 +19,79 @@ export interface ExitAnswer {
 /** How long to wait before resending an exit nobody answered, in ms. */
 export const RESEND_MS = 2_000;
 
-const windowId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2);
+let windowId = '';
+let channel: BroadcastChannel | null = null;
+
+const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
+
+/** How long a new tab waits for another tab to say it has the same window id, in ms. */
+export const PING_MS = 150;
+
+/**
+ * Gives this tab its window id (V225-36): kept in sessionStorage across
+ * reloads, renewed when another open tab of the same contest answers with
+ * the same id (sessionStorage is copied when a tab is duplicated). Then every
+ * request carries it, and it is claimed without taking over.
+ */
+export async function openWindow(api: string, slug: string): Promise<boolean> {
+  const key = `podium-exam-window:${slug}`;
+  let id = '';
+  try {
+    id = sessionStorage.getItem(key) || '';
+  } catch {
+    // storage blocked: the id lives for this page only
+  }
+  channel?.close();
+  channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(`podium-exam-${slug}`);
+  let ready = false;
+  let onPong: (() => void) | null = null;
+  const ch = channel;
+  if (ch) {
+    ch.onmessage = (e: MessageEvent) => {
+      if (ready && e.data?.ping === windowId) ch.postMessage({ pong: windowId });
+      if (e.data?.pong === id) onPong?.();
+    };
+    if (id) {
+      const taken = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), PING_MS);
+        onPong = () => {
+          clearTimeout(timer);
+          resolve(true);
+        };
+        ch.postMessage({ ping: id });
+      });
+      if (taken) id = '';
+    }
+  }
+  if (!id) id = newId();
+  try {
+    sessionStorage.setItem(key, id);
+  } catch {
+    // see above
+  }
+  windowId = id;
+  ready = true;
+  setExamWindow(id);
+  return claimWindow(api, false);
+}
+
+/** Asks the server whether this window is the current one; take over makes it so. */
+export async function claimWindow(api: string, takeOver: boolean): Promise<boolean> {
+  try {
+    await sendJSON('POST', `${api}/exam/window`, { window_id: windowId, take_over: takeOver });
+    return true;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) return false;
+    throw e;
+  }
+}
+
+/** Stops sending the window id, when the exam layer goes away. */
+export function closeWindow(): void {
+  channel?.close();
+  channel = null;
+  setExamWindow('');
+}
 
 /** True for the keys that open the browser's developer tools. */
 export function isDevToolsKey(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>): boolean {

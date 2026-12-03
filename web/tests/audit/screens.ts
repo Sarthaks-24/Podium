@@ -64,7 +64,7 @@ const contestWorkspaceLoaded = (page: Page) => expect(page.getByRole('button', {
 
 /** Opens "Theme and colours" from the account menu (the Menu panel under 768 px). */
 /** Full screen is simulated (the browser will not enter it here); then the exam starts. */
-async function startFakeExam(page: Page) {
+async function startFakeExam(page: Page, waitForExits = true) {
   await page.evaluate(() => {
     let el: Element | null = null;
     Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => el });
@@ -80,7 +80,7 @@ async function startFakeExam(page: Page) {
   });
   await page.getByRole('button', { name: 'Start the exam' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/A plus B/);
-  await expect(page.getByRole('status').filter({ hasText: /^Exits left: / })).toBeVisible();
+  if (waitForExits) await expect(page.getByRole('status').filter({ hasText: /^Exits left: / })).toBeVisible();
 }
 
 async function themeDialog(page: Page) {
@@ -481,6 +481,15 @@ export const AUDIT_SCREENS: AuditScreen[] = [
       await startFakeExam(p);
       await p.evaluate(() => (window as unknown as { leaveFullscreen: () => void }).leaveFullscreen());
       await expect(p.getByRole('heading', { name: 'Exam ended' })).toBeVisible();
+    },
+  },
+  {
+    name: 'contest-exam-other-window',
+    path: '/contests/week-6',
+    mock: contestsAs({ phase: 'ready', exam: { exam_mode: true }, windowRef: { current: 'another-window' } }),
+    steps: async (p) => {
+      await startFakeExam(p, false);
+      await expect(p.getByText('This exam is now open in another window.')).toBeVisible();
     },
   },
   {

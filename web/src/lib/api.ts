@@ -129,8 +129,16 @@ function unanswered(e: unknown): ApiError {
     : new ApiError(0, 'network', NETWORK_MESSAGE);
 }
 
+let examWindow = '';
+
+/** Sets the exam window id sent as X-Exam-Window on every request; '' stops sending it (G4). */
+export function setExamWindow(id: string): void {
+  examWindow = id;
+}
+
 async function request<T>(method: string, path: string, body?: Body, timeoutMs?: number): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
+  if (examWindow) headers['X-Exam-Window'] = examWindow;
   const init: RequestInit = { method, headers, credentials: 'same-origin', cache: 'no-store' };
   if (body !== undefined && 'raw' in body) {
     headers['Content-Type'] = body.type;

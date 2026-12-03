@@ -206,3 +206,87 @@ func TestSignsLimited(t *testing.T) {
 		t.Fatalf("%d signs after a second, want 2", n)
 	}
 }
+
+func (r *svcRig) claim(t *testing.T, c *Contest, userID int64, windowID string, takeOver bool) bool {
+	t.Helper()
+	ok, err := r.svc.ClaimWindow(context.Background(), c, userID, windowID, takeOver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ok
+}
+
+func (r *svcRig) currentWindow(c *Contest) (w string) {
+	r.svc.DB.QueryRow(`SELECT window_id FROM contest_starts WHERE contest_id = ? AND user_id = 2`, c.ID).Scan(&w)
+	return w
+}
+
+func TestFirstWindowBecomesCurrent(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	r.svc.DB.Exec(`UPDATE contest_starts SET window_id = '' WHERE contest_id = ? AND user_id = 2`, c.ID)
+	if !r.claim(t, c, 2, "first", false) || r.currentWindow(c) != "first" {
+		t.Fatalf("first window not current: %q", r.currentWindow(c))
+	}
+	if n := r.signCount(c); n != 0 {
+		t.Errorf("%d signs for a first claim", n)
+	}
+}
+
+func TestSecondWindowNeedsTakeOver(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	if r.claim(t, c, 2, "w2", false) || r.currentWindow(c) != "w1" {
+		t.Fatalf("second window took over without asking: %q", r.currentWindow(c))
+	}
+	if !r.claim(t, c, 2, "w2", true) || r.currentWindow(c) != "w2" {
+		t.Fatalf("take over failed: %q", r.currentWindow(c))
+	}
+	var kind string
+	r.svc.DB.QueryRow(`SELECT kind FROM exam_signals WHERE contest_id = ? AND user_id = 2`, c.ID).Scan(&kind)
+	if kind != "window_take_over" {
+		t.Errorf("sign kind %q", kind)
+	}
+	var n int
+	r.svc.DB.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = 'exam_window_taken'`, c.ID).Scan(&n)
+	if n != 1 {
+		t.Errorf("%d audit rows", n)
+	}
+}
+
+func TestTakeOverRefusesOldWindow(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	r.claim(t, c, 2, "w2", true)
+	if r.claim(t, c, 2, "w1", false) {
+		t.Error("the old window is still current")
+	}
+	if got := r.exit(t, c, "x", "w1", 0); got.Exits != 0 {
+		t.Errorf("an exit from the old window counted: %+v", got)
+	}
+	if got := r.exit(t, c, "y", "w2", 0); got.Exits != 1 {
+		t.Errorf("an exit from the new window: %+v", got)
+	}
+}
+
+func TestReloadKeepsWindow(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	for i := 0; i < 3; i++ {
+		if !r.claim(t, c, 2, "w1", false) {
+			t.Fatalf("claim %d: the same id lost its window", i)
+		}
+	}
+	if r.currentWindow(c) != "w1" || r.signCount(c) != 0 {
+		t.Errorf("window %q, %d signs", r.currentWindow(c), r.signCount(c))
+	}
+	if !r.claim(t, c, 2, "w1", true) || r.signCount(c) != 0 {
+		t.Errorf("a take over by the current window wrote a sign")
+	}
+}
+
+func TestClaimOnlyByOwnAttempt(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	if r.claim(t, c, 3, "w9", true) {
+		t.Error("a student with no attempt took a window")
+	}
+	if r.currentWindow(c) != "w1" {
+		t.Errorf("window changed to %q", r.currentWindow(c))
+	}
+}

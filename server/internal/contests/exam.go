@@ -122,3 +122,61 @@ func (s *Service) RecordSign(ctx context.Context, c *Contest, userID int64, kind
 		c.ID, userID, kind, windowID, now.UnixMilli(), c.ID, userID, windowID)
 	return err
 }
+
+// AuditExamWindowTaken is {"user_id"}: a student moved the exam to a new
+// window.
+const AuditExamWindowTaken = "exam_window_taken"
+
+// ClaimWindow makes windowID the student's current exam window and reports
+// whether it is. The first claim, or a claim by the current window, succeeds
+// and changes nothing. Another window succeeds only with takeOver, which
+// stores a window_take_over sign and an audit row in the same transaction.
+// Only the attempt's own student has a row to change, and a database error
+// fails closed.
+func (s *Service) ClaimWindow(ctx context.Context, c *Contest, userID int64, windowID string, takeOver bool) (bool, error) {
+	if !c.Exam.ExamMode || windowID == "" {
+		return false, nil
+	}
+	now := s.now()
+	st, err := s.StateAt(ctx, c, userID, now)
+	if err != nil || !st.Open {
+		return false, err
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var cur string
+	err = tx.QueryRowContext(ctx, `SELECT window_id FROM contest_starts WHERE contest_id = ? AND user_id = ?`, c.ID, userID).Scan(&cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if cur == windowID {
+		return true, nil
+	}
+	if cur != "" && !takeOver {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE contest_starts SET window_id = ? WHERE contest_id = ? AND user_id = ?`, windowID, c.ID, userID); err != nil {
+		return false, err
+	}
+	if cur != "" {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO exam_signals (contest_id, user_id, kind, window_id, at) VALUES (?, ?, 'window_take_over', ?, ?)`,
+			c.ID, userID, windowID, now.UnixMilli()); err != nil {
+			return false, err
+		}
+		var email, role string
+		if err := tx.QueryRowContext(ctx, `SELECT email, role FROM users WHERE id = ?`, userID).Scan(&email, &role); err != nil {
+			return false, err
+		}
+		if err := recordAt(ctx, tx, c.ID, Actor{ID: userID, Email: email, Role: role}, AuditExamWindowTaken,
+			map[string]any{"user_id": userID}, now.UnixMilli()); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
+}

@@ -165,3 +165,35 @@ func TestEarlyEndDuringSubmit(t *testing.T) {
 		t.Errorf("%d submissions written", n)
 	}
 }
+
+// In exam mode Run and Submit carry the window id: a missing or different
+// one is refused inside the transaction, nothing is written.
+func TestMissingWindowHeaderRefused(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	p := r.importPack(t, nil)
+	if _, err := r.svc.DB.Exec(`INSERT INTO contests (id, slug, title, starts_at, ends_at, created_at, updated_at) VALUES (1, 'c', 'C', 0, 1, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`INSERT INTO contest_starts (contest_id, user_id, started_at, honour_accepted_at, window_id) VALUES (1, 2, 0, 0, 'w1')`); err != nil {
+		t.Fatal(err)
+	}
+	var rev int64
+	r.svc.DB.QueryRow("SELECT id FROM problem_revisions WHERE problem_id = ? AND content_hash = ?", p.ID, p.ContentHash).Scan(&rev)
+	for _, w := range []string{"", "w2"} {
+		sc := Scope{ContestID: 1, RevisionID: rev, Exam: true, WindowID: w}
+		if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: p.ID, UserID: 2, Scope: sc, Language: "cpp17", Source: "int main(){}", ClientKey: "k"}); !errors.Is(err, ErrOtherWindow) {
+			t.Errorf("submit with window %q: %v, want ErrOtherWindow", w, err)
+		}
+		if _, err := r.svc.Run(ctx, RunRequest{ProblemID: p.ID, UserID: 2, Scope: sc, Language: "cpp17", Source: "int main(){}"}); !errors.Is(err, ErrOtherWindow) {
+			t.Errorf("run with window %q: %v, want ErrOtherWindow", w, err)
+		}
+	}
+	if n := countRows(t, r, "submissions"); n != 0 {
+		t.Errorf("%d submissions written", n)
+	}
+	sc := Scope{ContestID: 1, RevisionID: rev, Exam: true, WindowID: "w1"}
+	if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: p.ID, UserID: 2, Scope: sc, Language: "cpp17", Source: "int main(){}", ClientKey: "k"}); errors.Is(err, ErrOtherWindow) {
+		t.Errorf("the current window was refused: %v", err)
+	}
+}

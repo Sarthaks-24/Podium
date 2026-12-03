@@ -7,18 +7,43 @@
   with one button that returns to full screen (focus lands on it); and,
   after the exit limit, an ended screen that says the code is saved. The
   covers fill the screen, so nothing behind them can be used.
-  Props: `api` (the contest's API path), `exam` (the contest's rules),
+  It also keeps the page to one window (V225-18): it claims this tab's window
+  id, and when another window is the current one it shows a cover with one
+  button, "Use this window instead", that takes over.
+  Props: `api` (the contest's API path), `slug`, `exam` (the contest's rules),
   `fullscreen` (whether the page is in full screen), `onreturn`.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { watchExam, type ExitAnswer } from '../lib/exam';
+  import { claimWindow, closeWindow, openWindow, watchExam, type ExitAnswer } from '../lib/exam';
   import type { ExamOptions } from '../lib/contests';
 
-  let { api, exam, fullscreen, onreturn }: { api: string; exam: ExamOptions; fullscreen: boolean; onreturn: () => void } = $props();
+  let { api, slug, exam, fullscreen, onreturn }: { api: string; slug: string; exam: ExamOptions; fullscreen: boolean; onreturn: () => void } = $props();
 
   let answer = $state.raw<ExitAnswer | null>(null);
   let button = $state<HTMLButtonElement | null>(null);
+  let other = $state(false);
+  let takeButton = $state<HTMLButtonElement | null>(null);
+
+  // Claim this tab's window; check again when the tab is shown, so a window
+  // another tab took over learns it before the student types on.
+  $effect(() => {
+    const recheck = () => {
+      if (!document.hidden && !other) void claimWindow(api, false).then((ok) => (other = !ok), () => undefined);
+    };
+    void openWindow(api, slug).then((ok) => (other = !ok), () => undefined);
+    document.addEventListener('visibilitychange', recheck);
+    window.addEventListener('focus', recheck);
+    return () => {
+      document.removeEventListener('visibilitychange', recheck);
+      window.removeEventListener('focus', recheck);
+      closeWindow();
+    };
+  });
+
+  async function takeOver() {
+    other = !(await claimWindow(api, true).catch(() => false));
+  }
 
   const limit = $derived(answer?.allowed ?? exam.exam_exit_limit ?? 0);
   const left = $derived(exam.exam_on_limit === 'record' ? null : Math.max(0, limit - (answer?.exits ?? 0)));
@@ -33,7 +58,8 @@
   });
 
   $effect(() => {
-    if (!fullscreen && !answer?.ended) button?.focus();
+    if (other && !answer?.ended) takeButton?.focus();
+    else if (!fullscreen && !answer?.ended) button?.focus();
   });
 </script>
 
@@ -44,6 +70,11 @@
       Your exam ended because you left full screen more than {limit} {limit === 1 ? 'time' : 'times'}. Your code is saved. Ask the person running the exam if this was a mistake.
     </p>
     <a class="btn btn-secondary" href="/">Your contests</a>
+  </div>
+{:else if other}
+  <div class="cover" role="alertdialog" aria-modal="true" aria-label="Exam open in another window" aria-describedby="exam-other-text">
+    <p id="exam-other-text" class="lead">This exam is now open in another window.</p>
+    <button bind:this={takeButton} type="button" class="btn btn-primary" onclick={takeOver}>Use this window instead</button>
   </div>
 {:else if !fullscreen}
   <div class="cover" role="alertdialog" aria-modal="true" aria-label="You left full screen" aria-describedby="exam-cover-text">

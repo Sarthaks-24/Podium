@@ -6,7 +6,10 @@ package httpapi
 // similar-code counts.
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +128,74 @@ func TestFullScreenExitIsCountedForOrganisers(t *testing.T) {
 	joined := strings.Join(texts, "\n")
 	if strings.Count(joined, "Left full screen.") != 2 || !strings.Contains(joined, "Left full screen 2 times.") {
 		t.Errorf("timeline: %s", joined)
+	}
+}
+
+func (b *browser) doWindow(method, path, window string, body any) (int, map[string]any) {
+	b.s.t.Helper()
+	buf, _ := json.Marshal(body)
+	req, _ := http.NewRequest(method, b.s.srv.URL+path, bytes.NewReader(buf))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", b.s.srv.URL)
+	if window != "" {
+		req.Header.Set("X-Exam-Window", window)
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		b.s.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func TestExamWindowRoute(t *testing.T) {
+	s := newSite(t)
+	owner := s.signedIn("owner@college.edu", "Owner")
+	pa := s.importProblem(owner, "plus-a")
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+	s.createContest(owner, "exam", start, map[string]int64{"A": pa}, map[string]any{"exam_mode": true, "exam_exit_limit": 3})
+	asha := s.signedIn("asha@college.edu", "Asha Rao")
+	s.at(start, 5)
+	if code, out := asha.do("POST", "/api/contests/exam/start", map[string]any{"accept_honour": true}, s.srv.URL); code != 200 {
+		t.Fatalf("start: %d %v", code, out)
+	}
+	win := func(id string, take bool) int {
+		code, _ := asha.do("POST", "/api/contests/exam/exam/window", map[string]any{"window_id": id, "take_over": take}, s.srv.URL)
+		return code
+	}
+	if code, _ := asha.do("POST", "/api/contests/exam/exam/window", map[string]any{"take_over": true}, s.srv.URL); code != 422 {
+		t.Errorf("no id: %d, want 422", code)
+	}
+	if win("w1", false) != 200 || win("w1", false) != 200 {
+		t.Fatal("the first window, claimed twice, was refused")
+	}
+	if win("w2", false) != 409 {
+		t.Error("a second window took over without asking")
+	}
+	sub := map[string]any{"language": "cpp17", "source": "correct", "client_key": "k1"}
+	path := "/api/contests/exam/problems/A/submit"
+	if code, out := asha.doWindow("POST", path, "", sub); code != 409 || out["error"].(map[string]any)["code"] != "other_window" {
+		t.Errorf("no header: %d %v", code, out)
+	}
+	if code, _ := asha.doWindow("POST", path, "w2", sub); code != 409 {
+		t.Errorf("wrong window: %d, want 409", code)
+	}
+	if code, _ := asha.doWindow("POST", "/api/contests/exam/problems/A/run", "", map[string]any{"language": "cpp17", "source": "correct"}); code != 409 {
+		t.Errorf("run without header: %d, want 409", code)
+	}
+	if code, out := asha.doWindow("POST", path, "w1", sub); code != 202 {
+		t.Errorf("current window: %d %v", code, out)
+	}
+	if win("w2", true) != 200 {
+		t.Fatal("take over refused")
+	}
+	if code, _ := asha.doWindow("POST", path, "w1", map[string]any{"language": "cpp17", "source": "correct", "client_key": "k2"}); code != 409 {
+		t.Errorf("old window after take over: %d, want 409", code)
+	}
+	other := s.signedIn("ravi@college.edu", "Ravi")
+	if code, _ := other.do("POST", "/api/contests/exam/exam/window", map[string]any{"window_id": "w9", "take_over": true}, s.srv.URL); code == 200 {
+		t.Error("a student with no attempt claimed a window")
 	}
 }

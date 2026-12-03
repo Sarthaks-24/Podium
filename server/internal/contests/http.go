@@ -432,6 +432,41 @@ func (d *Handlers) RecordExamSign(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// ClaimExamWindow is POST exam/window: the page says which window it is, and
+// with take_over asks to become the current one. 409 other_window when another
+// window is current. The server decides; the id only has to match.
+func (d *Handlers) ClaimExamWindow(w http.ResponseWriter, r *http.Request) {
+	c, access, ok := d.studentContest(w, r)
+	if !ok {
+		return
+	}
+	if access != AccessParticipate {
+		d.contestError(w, r, ErrNotFound)
+		return
+	}
+	var req struct {
+		WindowID string `json:"window_id"`
+		TakeOver bool   `json:"take_over"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.WindowID) == 0 || len(req.WindowID) > 64 {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_window", "Send a window id.")
+		return
+	}
+	current, err := d.Contests.ClaimWindow(r.Context(), c, auth.UserFrom(r.Context()).ID, req.WindowID, req.TakeOver)
+	if err != nil {
+		d.internalError(w, r, err)
+		return
+	}
+	if !current {
+		httpx.WriteError(w, http.StatusConflict, "other_window", submissions.ErrOtherWindow.Error())
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"current": true})
+}
+
 // contestTarget is the contest problem a workspace request is about and
 // the rules that apply to the viewer.
 type contestTarget struct {
@@ -490,6 +525,7 @@ func (d *Handlers) contestProblem(w http.ResponseWriter, r *http.Request) (*cont
 		}
 		return t, true
 	}
+	t.scope.Exam, t.scope.WindowID = c.Exam.ExamMode, r.Header.Get("X-Exam-Window")
 	if !c.ProblemsVisible(st, now) {
 		if now.Before(c.Schedule.StartsAt) {
 			d.contestError(w, r, ErrBeforeStart)

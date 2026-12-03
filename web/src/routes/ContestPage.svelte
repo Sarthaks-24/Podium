@@ -469,7 +469,7 @@
     </div>
   {/if}
   {#if exam?.exam_mode && phase === 'during' && ExamLayer}
-    <ExamLayer {api} {exam} {fullscreen} onreturn={enterFullscreen} />
+    <ExamLayer {api} {slug} {exam} {fullscreen} onreturn={enterFullscreen} />
   {/if}
   {#if phase === 'during'}
     <ContestBanner items={banner} ondismiss={dismiss} ondismissall={dismissAll} onopen={openMessages} />

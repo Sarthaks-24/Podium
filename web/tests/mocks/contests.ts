@@ -107,6 +107,8 @@ export interface Options {
   /** Week 7, the draft in the organiser's list, has a problem that changed since it was added. */
   staleDraft?: boolean;
   /** Exam options the contest starts with (V3-25); all off by default. Settings saved later override them. */
+  /** The current exam window, shared by every page that is given the same object (G4). */
+  windowRef?: { current: string };
   exam?: { full_screen?: boolean; count_focus?: boolean; block_paste?: boolean; block_copy?: boolean; exam_mode?: boolean; exam_exit_limit?: number; exam_on_limit?: 'end' | 'record' };
   /** The problem's own starter code by language (v4 E5); none by default. */
   starters?: Record<string, string>;
@@ -226,6 +228,10 @@ export async function mockApi(page: Page, options: Options = {}) {
     exitPosts: [] as Json[],
     exitIds: new Set<string>(),
     signs: [] as Json[],
+    /** Window claims the page posted, and the X-Exam-Window header on each Run and Submit (G4). */
+    windowPosts: [] as Json[],
+    windowHeaders: [] as (string | undefined)[],
+    windowRef: options.windowRef ?? { current: '' },
     submits: [] as Json[],
     /** Draft saves on the contest's workspace routes (P5 sign-out guard). */
     draftPuts: [] as Json[],
@@ -547,6 +553,16 @@ export async function mockApi(page: Page, options: Options = {}) {
         const allowed = options.exam?.exam_exit_limit ?? 3;
         return json(route, 200, { exits: state.exitIds.size, allowed, ended: options.exam?.exam_on_limit !== 'record' && state.exitIds.size > allowed });
       }
+      if (path === '/api/contests/week-6/exam/window' && method === 'POST') {
+        const body = req.postDataJSON() as { window_id: string; take_over: boolean };
+        state.windowPosts.push(body);
+        const ref = state.windowRef;
+        if (ref.current && ref.current !== body.window_id && !body.take_over) {
+          return json(route, 409, { error: { code: 'other_window', message: 'This exam is now open in another window.' } });
+        }
+        ref.current = body.window_id;
+        return json(route, 200, { current: true });
+      }
       if (path === '/api/contests/week-6/exam/sign' && method === 'POST') {
         state.signs.push(req.postDataJSON() as Json);
         return json(route, 204);
@@ -612,6 +628,13 @@ export async function mockApi(page: Page, options: Options = {}) {
           state.drafts[label] = { language: body.language, source: body.source, updated_at: nowMs() };
         }
         if (prob[3] === 'draft' || prob[3] === 'events') return json(route, 204);
+        if (prob[3] === 'run' || prob[3] === 'submit') {
+          const header = req.headers()['x-exam-window'];
+          state.windowHeaders.push(header);
+          if (options.exam?.exam_mode && header !== state.windowRef.current) {
+            return json(route, 409, { error: { code: 'other_window', message: 'This exam is now open in another window.' } });
+          }
+        }
         if (prob[3] === 'run') {
           state.runs.push({ ...(req.postDataJSON() as Json), label });
           return json(route, 202, { id: 70, state: 'queued', queue_position: 1, compile_output: '', results: [], server_now: nowMs() });

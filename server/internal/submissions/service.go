@@ -62,6 +62,10 @@ var (
 	// ErrContestOver refuses a contest submit once the student's attempt has
 	// ended early (403 contest_over).
 	ErrContestOver = errors.New("The contest has ended.")
+	// ErrOtherWindow refuses an exam-mode contest run or submit whose
+	// window id is missing or is not the student's current window (409
+	// other_window).
+	ErrOtherWindow = errors.New("This exam is now open in another window.")
 	// ErrChecking refuses a submit or run outside a contest pin while Podium
 	// is still proving the languages of the problem (409 checking). A pinned
 	// student is judged on the pinned revision and is not refused.
@@ -123,6 +127,10 @@ func (s *Service) now() time.Time {
 // problem) or inside one.
 type Scope struct {
 	ContestID int64
+	// Exam marks a student's request in an exam-mode contest: WindowID,
+	// from the X-Exam-Window header, must be the student's current window.
+	Exam     bool
+	WindowID string
 	// LockedCode is the contest's setting for a function problem's locked
 	// code: "shown" (also when empty), "folded" or "hidden". It is set
 	// only for students; staff always get the code.
@@ -492,6 +500,9 @@ func (s *Service) Submit(ctx context.Context, r SubmitRequest) (v *SubmissionVie
 		}
 		// Not for practice, which opens after an early end too. Staff have
 		// no start row, so they pass.
+		if err := checkWindow(ctx, tx, r.UserID, r.Scope); err != nil {
+			return nil, false, err
+		}
 		if !r.Scope.Practice {
 			var ended sql.NullInt64
 			err := tx.QueryRowContext(ctx, `SELECT ended_early_at FROM contest_starts WHERE contest_id = ? AND user_id = ?`,
@@ -808,6 +819,9 @@ func (s *Service) Run(ctx context.Context, r RunRequest) (*RunView, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
+	if err := checkWindow(ctx, tx, r.UserID, r.Scope); err != nil {
+		return nil, err
+	}
 	if err := checkPin(ctx, tx, p, r.Scope.RevisionID); err != nil {
 		return nil, err
 	}
@@ -989,4 +1003,25 @@ func (s *Service) Info(ctx context.Context, id int64) (Info, error) {
 		return Info{}, ErrNotFound
 	}
 	return i, err
+}
+
+// checkWindow refuses an exam-mode request whose window id is not the
+// student's current one. It reads inside the caller's transaction, so a take
+// over committed meanwhile still refuses; a failed read refuses too.
+func checkWindow(ctx context.Context, tx *sql.Tx, userID int64, sc Scope) error {
+	if !sc.Exam || sc.Practice {
+		return nil
+	}
+	var cur string
+	err := tx.QueryRowContext(ctx, `SELECT window_id FROM contest_starts WHERE contest_id = ? AND user_id = ?`, sc.ContestID, userID).Scan(&cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrOtherWindow
+	}
+	if err != nil {
+		return err
+	}
+	if sc.WindowID == "" || sc.WindowID != cur {
+		return ErrOtherWindow
+	}
+	return nil
 }
