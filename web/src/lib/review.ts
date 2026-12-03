@@ -105,7 +105,7 @@ export interface Pair {
   signal?: Signal;
 }
 
-export type MomentKind = 'submission' | 'paste' | 'blur' | 'focus' | 'second_session' | 'shared_device';
+export type MomentKind = 'submission' | 'paste' | 'blur' | 'focus' | 'second_session' | 'shared_device' | 'exam_exit' | 'exam_sign';
 
 /** One entry of a student's timeline. */
 export interface Moment {

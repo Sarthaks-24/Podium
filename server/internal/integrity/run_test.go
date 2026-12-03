@@ -353,3 +353,32 @@ func TestTimelineListsEventsAndSharedDevices(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewShowsExitsAndSigns(t *testing.T) {
+	r := newRig(t)
+	mustExec(t, r.db, `INSERT INTO exam_exits (contest_id, user_id, client_id, window_id, at) VALUES (?, 1, 'c1', 'w1', 10)`, r.contest)
+	mustExec(t, r.db, `INSERT INTO exam_exits (contest_id, user_id, client_id, window_id, at) VALUES (?, 2, 'c2', 'w1', 11)`, r.contest)
+	mustExec(t, r.db, `INSERT INTO exam_signals (contest_id, user_id, kind, window_id, at) VALUES (?, 1, 'devtools_key', 'w1', 20)`, r.contest)
+	mustExec(t, r.db, `INSERT INTO exam_signals (contest_id, user_id, kind, window_id, at) VALUES (?, 1, 'window_take_over', 'w2', 30)`, r.contest)
+	tl, err := r.svc.Timeline(context.Background(), r.contest, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text []string
+	for _, m := range tl {
+		text = append(text, m.Kind+": "+m.Text)
+	}
+	all := strings.Join(text, "\n")
+	for _, want := range []string{
+		"exam_exit: Left the exam page.",
+		"exam_sign: Sign, not proof: the developer tools key was pressed.",
+		"exam_sign: Sign, not proof: the exam was opened in a second window.",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("timeline lacks %q:\n%s", want, all)
+		}
+	}
+	if strings.Count(all, "exam_exit") != 1 {
+		t.Errorf("another student's exit leaked:\n%s", all)
+	}
+}

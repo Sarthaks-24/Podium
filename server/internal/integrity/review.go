@@ -200,6 +200,33 @@ func (s *Service) Timeline(ctx context.Context, contestID, userID int64) ([]Mome
 	if err != nil {
 		return nil, err
 	}
+	rows, err = s.DB.QueryContext(ctx, `SELECT at, 'exam_exit', '' FROM exam_exits WHERE contest_id = ? AND user_id = ?
+		UNION ALL SELECT at, 'exam_sign', kind FROM exam_signals WHERE contest_id = ? AND user_id = ?`, contestID, userID, contestID, userID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var m Moment
+		var sign string
+		if err := rows.Scan(&m.At, &m.Kind, &sign); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		switch sign {
+		case "":
+			m.Text = "Left the exam page."
+		case "devtools_key":
+			m.Text = "Sign, not proof: the developer tools key was pressed."
+		case "window_take_over":
+			m.Text = "Sign, not proof: the exam was opened in a second window."
+		}
+		out = append(out, m)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
 	sortMoments(out)
 	return out, nil
 }
