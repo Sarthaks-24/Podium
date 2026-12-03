@@ -166,7 +166,7 @@ func (s *Service) Ban(ctx context.Context, in BanInput, by Actor) (*Ban, error) 
 			return nil, err
 		}
 	}
-	details := map[string]any{"ban_id": id, "scope": in.Scope, "sessions_ended": len(ended)}
+	details := map[string]any{"ban_id": id, "scope": in.Scope, "sessions_ended": len(ended), "reason": reason}
 	if in.Scope == BanContest {
 		details["contest_id"] = in.ContestID
 	}
@@ -213,7 +213,7 @@ func (s *Service) Lift(ctx context.Context, id int64, reason string, by Actor) e
 	if _, err := tx.ExecContext(ctx, `UPDATE bans SET lifted_at = ?, lifted_by = ?, lift_reason = ? WHERE id = ?`, now, by.ID, reason, id); err != nil {
 		return err
 	}
-	details := map[string]any{"ban_id": id, "scope": scope}
+	details := map[string]any{"ban_id": id, "scope": scope, "reason": reason}
 	if contest != nil {
 		details["contest_id"] = *contest
 	}

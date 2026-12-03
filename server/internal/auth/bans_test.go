@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -127,6 +128,22 @@ func TestLiftedBanAllows(t *testing.T) {
 	f.s.DB.QueryRow("SELECT count(*) FROM site_audit WHERE action IN ('ban_made', 'ban_lifted')").Scan(&n)
 	if n != 3 {
 		t.Errorf("%d ban audit rows, want 3", n)
+	}
+	for action, want := range map[string]string{
+		auth.AuditBanMade:   banReason,
+		auth.AuditBanLifted: "Apologised and agreed to the rules",
+	} {
+		var raw string
+		if err := f.s.DB.QueryRow("SELECT details FROM site_audit WHERE action = ? ORDER BY id LIMIT 1", action).Scan(&raw); err != nil {
+			t.Fatalf("%s audit row: %v", action, err)
+		}
+		var d map[string]any
+		if err := json.Unmarshal([]byte(raw), &d); err != nil {
+			t.Fatalf("%s details json: %v", action, err)
+		}
+		if d["reason"] != want {
+			t.Errorf("%s audit reason = %v, want %q", action, d["reason"], want)
+		}
 	}
 }
 
