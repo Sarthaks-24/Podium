@@ -179,6 +179,11 @@ func (s *Service) Ban(ctx context.Context, in BanInput, by Actor) (*Ban, error) 
 			return nil, err
 		}
 	}
+	if s.OnBanned != nil {
+		if err := s.OnBanned(ctx, tx, a.ID, in.Scope); err != nil {
+			return nil, err
+		}
+	}
 	details := map[string]any{"ban_id": id, "scope": in.Scope, "sessions_ended": len(ended), "reason": reason}
 	if in.Scope == BanContest {
 		details["contest_id"] = in.ContestID

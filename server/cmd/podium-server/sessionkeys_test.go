@@ -42,6 +42,10 @@ func TestNewServicesWiresSessionEndsToTheKeys(t *testing.T) {
 	if svc.auth.OnForget == nil {
 		t.Fatal("OnForget is not set after newServices")
 	}
+	// A battles or site ban removes the person from waiting rooms (V225-48).
+	if svc.auth.OnBanned == nil {
+		t.Fatal("OnBanned is not set after newServices")
+	}
 	svc.aiKeys.Put("tok", ai.KeyEntry{Provider: ai.ProviderAnthropic, Key: ai.NewSecret("sk-" + "ant-test-fake")})
 	sum := sha256.Sum256([]byte("tok"))
 	svc.auth.OnSessionsEnded([]string{hex.EncodeToString(sum[:])})

@@ -126,6 +126,11 @@ type Service struct {
 	// rolls the whole forget back.
 	OnForget func(ctx context.Context, tx *sql.Tx, userID int64) ([]ForgetCount, error)
 
+	// OnBanned, when set, runs inside Ban's transaction after the ban row
+	// is written (battles: remove from waiting rooms on a battles or site
+	// ban, V225-48). An error rolls the ban back.
+	OnBanned func(ctx context.Context, tx *sql.Tx, userID int64, scope string) error
+
 	// org caches the site settings (site.go).
 	org orgCache
 	// keep caches the keep-signed-in setting (keep.go).

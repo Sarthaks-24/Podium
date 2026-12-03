@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/Sarthaks-24/podium/internal/auth"
 )
 
 // banUser inserts a live ban of scope on the user, as the bans service would.
@@ -59,4 +61,71 @@ func TestSiteBanRefusesBattles(t *testing.T) {
 	wantErr(t, err, ErrBlocked)
 	_, err = r.svc.Create(ctx, 2, arrays)
 	wantErr(t, err, ErrBlocked)
+}
+
+func TestBanRemovesFromWaitingRoom(t *testing.T) {
+	ctx := context.Background()
+	r := newRoomRig(t)
+	asvc := &auth.Service{DB: r.svc.DB, Now: r.svc.Now, OnBanned: r.svc.OnBanned}
+	if _, err := r.svc.DB.Exec(`INSERT INTO users (id, email, name, role, created_at) VALUES (99, 'owner@college.edu', 'Owner', 'owner', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	owner := auth.Actor{ID: 99, Email: "owner@college.edu", Role: auth.Owner}
+
+	// Waiting room with players 1 (host), 2, 3 and 4.
+	waiting := r.create(t, 1)
+	r.joinAll(t, waiting.Code, 2, 3, 4)
+
+	// A contests ban leaves the player in the waiting room.
+	if _, err := asvc.Ban(ctx, auth.BanInput{Email: "u4@college.edu", Scope: auth.BanContests, Reason: "Copied in a contest"}, owner); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.svc.Get(ctx, waiting.Code, Viewer{ID: 1, Role: auth.Student})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Players) != 4 {
+		t.Fatalf("contests ban changed waiting room: got %d players, want 4", len(got.Players))
+	}
+
+	// A battles ban removes the player from the waiting room.
+	if _, err := asvc.Ban(ctx, auth.BanInput{Email: "u2@college.edu", Scope: auth.BanBattles, Reason: "Spamming waiting rooms"}, owner); err != nil {
+		t.Fatal(err)
+	}
+	got, err = r.svc.Get(ctx, waiting.Code, Viewer{ID: 1, Role: auth.Student})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Players) != 3 {
+		t.Errorf("battles-banned player still in waiting room: got %d players, want 3", len(got.Players))
+	}
+
+	// A site ban removes the player from the waiting room.
+	if _, err := asvc.Ban(ctx, auth.BanInput{Email: "u3@college.edu", Scope: auth.BanSite, Reason: "Abuse across the site"}, owner); err != nil {
+		t.Fatal(err)
+	}
+	got, err = r.svc.Get(ctx, waiting.Code, Viewer{ID: 1, Role: auth.Student})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Players) != 2 {
+		t.Errorf("site-banned player still in waiting room: got %d players, want 2", len(got.Players))
+	}
+
+	// A running battle keeps its players untouched.
+	running := newJudgeRig(t)
+	runAuth := &auth.Service{DB: running.svc.DB, Now: running.svc.Now, OnBanned: running.svc.OnBanned}
+	if _, err := running.svc.DB.Exec(`INSERT INTO users (id, email, name, role, created_at) VALUES (99, 'owner@college.edu', 'Owner', 'owner', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runAuth.Ban(ctx, auth.BanInput{Email: "u2@college.edu", Scope: auth.BanBattles, Reason: "Spamming waiting rooms"}, owner); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := running.svc.DB.QueryRow(`SELECT count(*) FROM battle_players bp JOIN battle_rooms br ON br.id = bp.room_id WHERE br.code = ? AND bp.user_id = 2`, running.code).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Errorf("running room player count = %d, want 1", count)
+	}
 }
