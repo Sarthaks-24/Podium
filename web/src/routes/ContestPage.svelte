@@ -100,6 +100,8 @@
   let ExamLayer = $state.raw<typeof import('../components/ExamCover.svelte').default | null>(null);
   /** Raised when the open problem moved to a new revision, so its statement reloads. */
   let statementKey = $state(0);
+  /** Raised when staff let this student back into an exam that ended early. */
+  let letBackKey = $state(0);
 
   // After the end: the student's place and their submissions per problem.
   let standings = $state.raw<Standings | null>(null);
@@ -257,6 +259,7 @@
       refetchSoon(0, true);
       return;
     }
+    if (type === 'contest' && (data as { exam_let_back?: boolean }).exam_let_back) letBackKey++;
     if (type === 'announcement' || type === 'clarification' || type === 'contest') refetchSoon(type === 'contest' ? 0 : 400, true);
   }
 
@@ -469,7 +472,7 @@
     </div>
   {/if}
   {#if exam?.exam_mode && phase === 'during' && ExamLayer}
-    <ExamLayer {api} {slug} {exam} {fullscreen} onreturn={enterFullscreen} />
+    <ExamLayer {api} {slug} {exam} {fullscreen} onreturn={enterFullscreen} letBack={letBackKey} />
   {/if}
   {#if phase === 'during'}
     <ContestBanner items={banner} ondismiss={dismiss} ondismissall={dismissAll} onopen={openMessages} />

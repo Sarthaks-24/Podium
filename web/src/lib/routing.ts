@@ -30,6 +30,7 @@ export type RouteName =
   | 'contest-console'
   | 'contest-results'
   | 'contest-integrity'
+  | 'contest-exam'
   | 'integrity-pair'
   | 'privacy'
   | 'me'
@@ -86,6 +87,7 @@ export const ROUTES: readonly RouteDef[] = [
   { pattern: '/admin/contests/:id/console', name: 'contest-console', auth: true, title: 'Live', role: 'organiser', section: 'contests' },
   { pattern: '/admin/contests/:id/results', name: 'contest-results', auth: true, title: 'Results', role: 'organiser', section: 'contests' },
   { pattern: '/admin/contests/:id/integrity', name: 'contest-integrity', auth: true, title: 'Similar code', role: 'organiser', section: 'contests' },
+  { pattern: '/admin/contests/:id/exam', name: 'contest-exam', auth: true, title: 'Exam', role: 'organiser', section: 'contests' },
   {
     pattern: '/admin/contests/:id/integrity/signals/:signal',
     name: 'integrity-pair',

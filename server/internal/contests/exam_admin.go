@@ -256,7 +256,12 @@ func (d *Handlers) LetBackExam(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	d.examDone(w, r, c, userID, AuditExamLetBack, d.Contests.LetBack(r.Context(), c, userID, req.Reason, req.ExtraMinutes, actor(r)))
+	err := d.Contests.LetBack(r.Context(), c, userID, req.Reason, req.ExtraMinutes, actor(r))
+	if err == nil {
+		// The student's ended screen refetches and shows the contest again.
+		d.Contests.publishTo(EventContest, map[string]any{"contest": c.Slug, "contest_id": c.ID, "exam_let_back": true}, userID)
+	}
+	d.examDone(w, r, c, userID, AuditExamLetBack, err)
 }
 
 // ResetExamExits is POST admin/contests/{id}/exam/{user}/reset-exits.

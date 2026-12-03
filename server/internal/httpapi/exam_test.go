@@ -268,3 +268,27 @@ func TestExamPageRoles(t *testing.T) {
 		}
 	}
 }
+
+// A let back reaches the student's open page as a contest event, so the ended
+// screen refreshes into the contest without a reload.
+func TestLetBackNudgesTheStudent(t *testing.T) {
+	s := newSite(t)
+	owner := s.signedIn("owner@college.edu", "Owner")
+	pa := s.importProblem(owner, "plus-a")
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+	id := s.createContest(owner, "exam", start, map[string]int64{"A": pa}, map[string]any{"exam_mode": true, "exam_exit_limit": 1})
+	asha := s.signedIn("asha@college.edu", "Asha Rao")
+	s.at(start, 5)
+	asha.do("POST", "/api/contests/exam/start", map[string]any{"accept_honour": true}, s.srv.URL)
+	asha.do("POST", "/api/contests/exam/exam/window", map[string]any{"window_id": "w1"}, s.srv.URL)
+	for _, cid := range []string{"c1", "c2"} {
+		asha.do("POST", "/api/contests/exam/exam/exit", map[string]any{"client_id": cid, "window_id": "w1"}, s.srv.URL)
+	}
+	events, stop := openStream(t, asha, "ua-a")
+	defer stop()
+	path := fmt.Sprintf("/api/admin/contests/%d/exam/%d/let-back", id, asha.userID())
+	if code, out := owner.do("POST", path, map[string]any{"reason": "Wifi dropped in the lab"}, s.srv.URL); code != 204 {
+		t.Fatalf("let back: %d %v", code, out)
+	}
+	waitFor(t, events, "contest")
+}

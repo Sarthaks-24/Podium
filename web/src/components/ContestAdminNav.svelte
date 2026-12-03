@@ -20,7 +20,7 @@
     state: ContestState | '';
     /** False shows the state word "Draft"; left out, the state alone decides. */
     published?: boolean;
-    current: 'settings' | 'console' | 'results' | 'integrity';
+    current: 'settings' | 'console' | 'results' | 'integrity' | 'exam';
     unanswered?: number;
     actions?: Snippet;
   }
@@ -36,7 +36,7 @@
     { id: 'console', label: 'Live', href: `${base}/console` },
     { id: 'results', label: 'Results', href: `${base}/results` },
   ] as const);
-  const here = $derived(current === 'integrity' ? 'Similar code' : (links.find((l) => l.id === current)?.label ?? ''));
+  const here = $derived(current === 'integrity' ? 'Similar code' : current === 'exam' ? 'Exam' : (links.find((l) => l.id === current)?.label ?? ''));
 
   $effect(() => {
     if (unanswered !== undefined) return;

@@ -591,6 +591,24 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     },
   },
 
+  // The Exam page and its let back dialog (stage G5b).
+  {
+    name: 'exam-page',
+    path: '/admin/contests/4/exam',
+    mock: contestsAs({ who: 'organiser', phase: 'during', exam: { exam_mode: true, exam_exit_limit: 3 } }),
+    ready: (p) => expect(p.getByRole('table', { name: /Exam attempts/ })).toBeVisible(),
+  },
+  {
+    name: 'exam-page-let-back',
+    path: '/admin/contests/4/exam',
+    mock: contestsAs({ who: 'organiser', phase: 'during', exam: { exam_mode: true, exam_exit_limit: 3 } }),
+    ready: (p) => expect(p.getByRole('table', { name: /Exam attempts/ })).toBeVisible(),
+    steps: async (p) => {
+      await p.getByRole('row').filter({ hasText: 'Asha Rao' }).getByRole('button', { name: 'Let back in' }).click();
+      await expect(p.getByRole('dialog', { name: 'Let back in Asha Rao' })).toBeVisible();
+    },
+  },
+
   // Footer, sign-in and the main pages.
   { name: 'footer', path: '/', mock: (p) => screens.mockApi(p, 'student'), ready: (p) => expect(p.locator('footer')).toContainText('Problems with the site?') },
   {

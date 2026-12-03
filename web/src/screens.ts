@@ -53,6 +53,7 @@ export const SCREENS: Record<RouteName, ScreenDef> = {
   'contest-console': lazy(() => import('./routes/ContestConsole.svelte')),
   'contest-results': lazy(() => import('./routes/ContestResults.svelte')),
   'contest-integrity': lazy(() => import('./routes/ContestIntegrity.svelte')),
+  'contest-exam': lazy(() => import('./routes/ContestExam.svelte')),
   'integrity-pair': lazy(() => import('./routes/IntegrityPair.svelte')),
   battles: lazy(() => import('./routes/battles/Battles.svelte')),
   'battle-new': lazy(() => import('./routes/battles/NewBattle.svelte')),

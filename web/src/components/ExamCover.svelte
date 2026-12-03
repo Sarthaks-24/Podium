@@ -10,15 +10,17 @@
   It also keeps the page to one window (V225-18): it claims this tab's window
   id, and when another window is the current one it shows a cover with one
   button, "Use this window instead", that takes over.
+  When staff let the student back in, `letBack` changes and the ended screen
+  gives way to the contest with one exit left.
   Props: `api` (the contest's API path), `slug`, `exam` (the contest's rules),
-  `fullscreen` (whether the page is in full screen), `onreturn`.
+  `fullscreen` (whether the page is in full screen), `onreturn`, `letBack`.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
   import { claimWindow, closeWindow, openWindow, watchExam, type ExitAnswer } from '../lib/exam';
   import type { ExamOptions } from '../lib/contests';
 
-  let { api, slug, exam, fullscreen, onreturn }: { api: string; slug: string; exam: ExamOptions; fullscreen: boolean; onreturn: () => void } = $props();
+  let { api, slug, exam, fullscreen, onreturn, letBack = 0 }: { api: string; slug: string; exam: ExamOptions; fullscreen: boolean; onreturn: () => void; letBack?: number } = $props();
 
   let answer = $state.raw<ExitAnswer | null>(null);
   let button = $state<HTMLButtonElement | null>(null);
@@ -39,6 +41,11 @@
       window.removeEventListener('focus', recheck);
       closeWindow();
     };
+  });
+
+  // Staff let this student back in: the server allows one more exit.
+  $effect(() => {
+    if (letBack > 0) answer = { exits: 0, allowed: 1, ended: false };
   });
 
   async function takeOver() {

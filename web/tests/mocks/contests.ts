@@ -228,6 +228,17 @@ export async function mockApi(page: Page, options: Options = {}) {
     exitPosts: [] as Json[],
     exitIds: new Set<string>(),
     signs: [] as Json[],
+    /** The Exam page's students and the contest-wide setting (G5b), and what the page posted. */
+    examPage: {
+      onLimit: (options.exam?.exam_on_limit ?? 'end') as 'end' | 'record',
+      students: [
+        { user_id: 7, name: 'Asha Rao', email: 'asha@college.edu', exits: 4, allowed: 3, last_exit_at: nowMs() - 20 * MIN, signs: 0, ended: true, ended_at: nowMs() - 20 * MIN, exempt: false },
+        { user_id: 8, name: 'Bilal Khan', email: 'bilal@college.edu', exits: 1, allowed: 3, last_exit_at: nowMs() - 2 * MIN, signs: 2, ended: false, ended_at: 0, exempt: false },
+        { user_id: 9, name: 'Chen Wu', email: 'chen@college.edu', exits: 0, allowed: 3, last_exit_at: 0, signs: 0, ended: false, ended_at: 0, exempt: false },
+        { user_id: 10, name: 'Divya Nair', email: 'divya@college.edu', exits: 0, allowed: 3, last_exit_at: 0, signs: 0, ended: false, ended_at: 0, exempt: true },
+      ] as Json[],
+      posts: [] as { path: string; body: Json }[],
+    },
     /** Window claims the page posted, and the X-Exam-Window header on each Run and Submit (G4). */
     windowPosts: [] as Json[],
     windowHeaders: [] as (string | undefined)[],
@@ -734,6 +745,34 @@ export async function mockApi(page: Page, options: Options = {}) {
         state.reveals++;
         state.revealedAt = nowMs();
         return json(route, 200, adminContest());
+      }
+      // The Exam page (G5b): the reason is checked as Go does (10 to 500 characters).
+      if (path === '/api/admin/contests/4/exam' && method === 'GET') {
+        return json(route, 200, { exam_mode: true, limit: options.exam?.exam_exit_limit ?? 3, on_limit: state.examPage.onLimit, students: state.examPage.students });
+      }
+      const examAct = path.match(/^\/api\/admin\/contests\/4\/exam\/(\d+|on-limit)(?:\/(let-back|reset-exits|exempt))?$/);
+      if (examAct && (method === 'POST' || method === 'PUT')) {
+        const body = req.postDataJSON() as Json;
+        const reason = String(body.reason ?? '').trim();
+        if (reason.length < 10 || reason.length > 500) {
+          return apiError(route, 400, 'bad_request', 'Give a reason of 10 to 500 characters.', { fields: { reason: 'Give a reason of 10 to 500 characters.' } });
+        }
+        state.examPage.posts.push({ path: path.replace('/api/admin/contests/4/exam/', ''), body });
+        if (examAct[1] === 'on-limit') {
+          state.examPage.onLimit = body.on_limit as 'end' | 'record';
+          return route.fulfill({ status: 204 });
+        }
+        const s = state.examPage.students.find((x) => String(x.user_id) === examAct[1]);
+        if (!s) return apiError(route, 404, 'not_found', 'That student has not started this contest.');
+        if (examAct[2] === 'let-back') {
+          if (!s.ended) return apiError(route, 409, 'not_ended', 'That attempt has not ended, so there is nothing to undo.');
+          Object.assign(s, { ended: false, ended_at: 0, exits: 0, allowed: 1 });
+        } else if (examAct[2] === 'reset-exits') {
+          Object.assign(s, { exits: 0, allowed: options.exam?.exam_exit_limit ?? 3 });
+        } else if (examAct[2] === 'exempt') {
+          s.exempt = body.exempt === true;
+        }
+        return route.fulfill({ status: 204 });
       }
       if (path === '/api/admin/contests/4/pause' && method === 'POST') {
         state.pauses++;
