@@ -45,6 +45,11 @@ type services struct {
 	points      *points.Service
 }
 
+// wireForget attaches module hooks needed when erasing an account (V225-47).
+func wireForget(a *auth.Service, database *sql.DB) {
+	a.OnForget = (&battles.Service{DB: database}).Forget
+}
+
 // newServices builds the services and applies the start-up rules that
 // need them: the configured owner and domains, the run-mode record, and
 // marking integrity checks a shutdown interrupted.
