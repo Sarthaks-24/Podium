@@ -132,6 +132,7 @@ func (s *Service) RecordExit(ctx context.Context, c *Contest, userID int64, clie
 		c.ID, userID, resetAt).Scan(&out.Exits); err != nil {
 		return ExitState{}, err
 	}
+	justEnded := false
 	if open && out.Exits > out.Allowed && onLimit == OnLimitEnd && exempt == 0 && !out.Ended {
 		if _, err := tx.ExecContext(ctx, `UPDATE contest_starts SET ended_early_at = ? WHERE contest_id = ? AND user_id = ? AND ended_early_at IS NULL`,
 			now.UnixMilli(), c.ID, userID); err != nil {
@@ -146,11 +147,12 @@ func (s *Service) RecordExit(ctx context.Context, c *Contest, userID int64, clie
 			return ExitState{}, err
 		}
 		out.Ended = true
+		justEnded = true
 	}
 	if err := tx.Commit(); err != nil {
 		return ExitState{}, fmt.Errorf("record exit: %w", err)
 	}
-	if out.Ended {
+	if justEnded {
 		s.changed(c.ID)
 	}
 	return out, nil

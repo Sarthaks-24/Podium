@@ -102,6 +102,8 @@
   let statementKey = $state(0);
   /** Raised when staff let this student back into an exam that ended early. */
   let letBackKey = $state(0);
+  /** Exits left reported by ExamLayer for the in-workspace banner slot. */
+  let examLeft = $state<number | null>(null);
 
   // After the end: the student's place and their submissions per problem.
   let standings = $state.raw<Standings | null>(null);
@@ -471,6 +473,9 @@
       <button type="button" class="btn btn-secondary" onclick={enterFullscreen}>Return to full screen</button>
     </div>
   {/if}
+  {#if phase === 'during' && exam?.exam_mode && examLeft !== null}
+    <p class="banner session-notice" role="status">Exits left: {examLeft}</p>
+  {/if}
   {#if phase === 'during'}
     <ContestBanner items={banner} ondismiss={dismiss} ondismissall={dismissAll} onopen={openMessages} />
   {/if}
@@ -512,9 +517,9 @@
   <PageState kind="forbidden" message={banMessage(contest.ban, contest.title)} />
 {:else if showWorkspace && currentProblem}
   {#if exam?.exam_mode && phase === 'during' && ExamLayer}
-    <ExamLayer {api} {slug} {exam} initial={contest.my_exam ?? null} {fullscreen} onreturn={enterFullscreen} letBack={letBackKey} />
+    <ExamLayer {api} {slug} {exam} initial={contest.my_exam ?? null} {fullscreen} onreturn={enterFullscreen} onleft={(n) => (examLeft = n)} letBack={letBackKey} />
   {/if}
-  {#key `${current}:${phase}`}
+  {#key `${current}:${phase}:${letBackKey}`}
     <Workspace
       base="{api}/problems/{encodeURIComponent(current)}"
       mirrorId="contest:{contest.id}:{current}"

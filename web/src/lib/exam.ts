@@ -22,6 +22,7 @@ export const RESEND_MS = 2_000;
 let windowId = '';
 let channel: BroadcastChannel | null = null;
 let windowReady: Promise<unknown> = Promise.resolve();
+let windowGen = 0;
 
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 
@@ -35,12 +36,13 @@ export const PING_MS = 150;
  * request carries it, and it is claimed without taking over.
  */
 export function openWindow(api: string, slug: string): Promise<boolean> {
-  const run = openWindowInner(api, slug);
+  const gen = ++windowGen;
+  const run = openWindowInner(api, slug, gen);
   windowReady = run.catch(() => false);
   return run;
 }
 
-async function openWindowInner(api: string, slug: string): Promise<boolean> {
+async function openWindowInner(api: string, slug: string, gen: number): Promise<boolean> {
   const key = `podium-exam-window:${slug}`;
   let id = '';
   try {
@@ -70,6 +72,7 @@ async function openWindowInner(api: string, slug: string): Promise<boolean> {
       if (taken) id = '';
     }
   }
+  if (gen !== windowGen) return true;
   if (!id) id = newId();
   try {
     sessionStorage.setItem(key, id);
@@ -95,6 +98,7 @@ export async function claimWindow(api: string, takeOver: boolean): Promise<boole
 
 /** Stops sending the window id, when the exam layer goes away. */
 export function closeWindow(): void {
+  windowGen++;
   channel?.close();
   channel = null;
   setExamWindow('');

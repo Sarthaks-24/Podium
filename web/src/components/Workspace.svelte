@@ -378,7 +378,7 @@
   let hinted = 0;
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || page.state !== 'ready') return;
+    if (event.defaultPrevented || page.state !== 'ready' || document.querySelector('[role="alertdialog"]')) return;
     const modKey = isMac ? event.metaKey : event.ctrlKey;
     if (!modKey || event.altKey) return;
     const target = event.target as Element | null;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 const goodReason = "Wifi dropped during the exam"
@@ -178,11 +179,28 @@ func TestSetOnLimit(t *testing.T) {
 }
 
 func TestExamRowsStates(t *testing.T) {
-	r, c := examRig(t, 1, nil)
+	r, c := examRig(t, 1, func(e *Edit) { e.Audience = AudienceInvited })
 	ctx := context.Background()
+	// Add an invited student (user 9) who has not started yet.
+	if _, err := r.svc.DB.ExecContext(ctx, `INSERT INTO users (id, email, name, role, created_at) VALUES (9, 'dev@college.edu', 'Dev', 'student', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.ExecContext(ctx, `INSERT INTO contest_invites (contest_id, user_id, invited_by, invited_at) VALUES (?, 2, 1, 0), (?, 9, 1, 0)`, c.ID, c.ID); err != nil {
+		t.Fatal(err)
+	}
 	rows, err := r.svc.ExamRows(ctx, c)
-	if err != nil || len(rows) != 1 || rows[0].UserID != 2 || rows[0].Ended || rows[0].Exits != 0 || rows[0].Allowed != 1 {
+	if err != nil || len(rows) != 2 {
 		t.Fatalf("fresh: %v %+v", err, rows)
+	}
+	byID := map[int64]ExamRow{}
+	for _, row := range rows {
+		byID[row.UserID] = row
+	}
+	if byID[2].State != "in" || byID[2].Ended || byID[2].Exits != 0 || byID[2].Allowed != 1 {
+		t.Fatalf("started student: %+v", byID[2])
+	}
+	if byID[9].State != "not_started" {
+		t.Fatalf("invited unstarted student state = %q, want not_started", byID[9].State)
 	}
 	*r.now = at(11)
 	if err := r.svc.RecordSign(ctx, c, 2, "devtools_key", "w1"); err != nil {
@@ -192,8 +210,13 @@ func TestExamRowsStates(t *testing.T) {
 	*r.now = at(12)
 	r.exit(t, c, "b", "w1", 0)
 	rows, _ = r.svc.ExamRows(ctx, c)
-	got := rows[0]
-	if !got.Ended || got.Exits != 2 || got.Signs != 1 || got.LastExitAt != at(12).UnixMilli() || got.EndedAt != at(12).UnixMilli() {
+	var got ExamRow
+	for _, row := range rows {
+		if row.UserID == 2 {
+			got = row
+		}
+	}
+	if !got.Ended || got.State != "ended_early" || got.Exits != 2 || got.Signs != 1 || got.LastExitAt != at(12).UnixMilli() || got.EndedAt != at(12).UnixMilli() {
 		t.Errorf("after two exits: %+v", got)
 	}
 	*r.now = at(13)
@@ -201,16 +224,37 @@ func TestExamRowsStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ = r.svc.ExamRows(ctx, c)
-	if !rows[0].Exempt || rows[0].State != "ended_early" {
-		t.Errorf("exempt/state not shown: %+v", rows[0])
+	for _, row := range rows {
+		if row.UserID == 2 {
+			got = row
+		}
+	}
+	if !got.Exempt || got.State != "ended_early" {
+		t.Errorf("exempt/state not shown: %+v", got)
+	}
+	// Moving past contest close transitions state to "finished".
+	*r.now = c.Schedule.Close().Add(time.Minute)
+	rows, _ = r.svc.ExamRows(ctx, c)
+	for _, row := range rows {
+		if row.UserID == 2 {
+			got = row
+		}
+	}
+	if got.State != "finished" {
+		t.Errorf("finished student state = %q, want finished", got.State)
 	}
 	// Banning the student transitions state to "banned" (highest precedence).
 	if _, err := r.svc.DB.ExecContext(ctx, `INSERT INTO bans (user_id, scope, contest_id, reason, at) VALUES (2, 'contest', ?, 'cheating reason text', ?)`, c.ID, at(13).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ = r.svc.ExamRows(ctx, c)
-	if rows[0].State != "banned" {
-		t.Errorf("banned student state = %q, want banned", rows[0].State)
+	for _, row := range rows {
+		if row.UserID == 2 {
+			got = row
+		}
+	}
+	if got.State != "banned" {
+		t.Errorf("banned student state = %q, want banned", got.State)
 	}
 }
 

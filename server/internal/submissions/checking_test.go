@@ -197,3 +197,32 @@ func TestMissingWindowHeaderRefused(t *testing.T) {
 		t.Errorf("the current window was refused: %v", err)
 	}
 }
+
+func TestRunRefusesBannedAndEndedEarly(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	p := r.importPack(t, nil)
+	if _, err := r.svc.DB.Exec(`INSERT INTO contests (id, slug, title, starts_at, ends_at, created_at, updated_at) VALUES (1, 'c', 'C', 0, 1, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`INSERT INTO contest_starts (contest_id, user_id, started_at, honour_accepted_at, window_id, ended_early_at) VALUES (1, 2, 0, 0, 'w1', 500)`); err != nil {
+		t.Fatal(err)
+	}
+	var rev int64
+	r.svc.DB.QueryRow("SELECT id FROM problem_revisions WHERE problem_id = ? AND content_hash = ?", p.ID, p.ContentHash).Scan(&rev)
+	sc := Scope{ContestID: 1, RevisionID: rev, Exam: true, WindowID: "wrong"}
+	// Ended early takes precedence over other window in both Run and Submit.
+	if _, err := r.svc.Run(ctx, RunRequest{ProblemID: p.ID, UserID: 2, Scope: sc, Language: "cpp17", Source: "int main(){}"}); !errors.Is(err, ErrContestOver) {
+		t.Errorf("ended-early run: %v, want ErrContestOver", err)
+	}
+	if _, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: p.ID, UserID: 2, Scope: sc, Language: "cpp17", Source: "int main(){}", ClientKey: "k1"}); !errors.Is(err, ErrContestOver) {
+		t.Errorf("ended-early submit: %v, want ErrContestOver", err)
+	}
+	// Active ban takes highest precedence over ended early in Run.
+	if _, err := r.svc.DB.Exec(`INSERT INTO bans (user_id, scope, contest_id, reason, at) VALUES (2, 'contest', 1, 'cheating reason text', 100)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.Run(ctx, RunRequest{ProblemID: p.ID, UserID: 2, Scope: sc, Language: "cpp17", Source: "int main(){}"}); !errors.Is(err, ErrBanned) {
+		t.Errorf("banned run: %v, want ErrBanned", err)
+	}
+}

@@ -172,8 +172,8 @@
   });
 
   function onKeydown(event: KeyboardEvent) {
-    // A dialog opened from the menu takes its own Escape.
-    const dialogOpen = document.querySelector('dialog[open]') !== null;
+    // A dialog or exam cover takes its own keyboard focus and blocks ?/Escape shortcuts.
+    const dialogOpen = document.querySelector('dialog[open], [role="alertdialog"]') !== null;
     if (event.key === 'Escape' && menuOpen && !event.defaultPrevented && !dialogOpen) {
       menuOpen = false;
       menuButton?.focus();

@@ -14,7 +14,8 @@
   gives way to the contest with one exit left.
   Props: `api` (the contest's API path), `slug`, `exam` (the contest's rules),
   `initial` (the student's exam state from GET /api/contests/{slug}, if any),
-  `fullscreen` (whether the page is in full screen), `onreturn`, `letBack`.
+  `fullscreen` (whether the page is in full screen), `onreturn`, `onleft`
+  (reports exits left for the workspace banner slot), `letBack`.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -30,8 +31,18 @@
     initial = null,
     fullscreen,
     onreturn,
+    onleft,
     letBack = 0,
-  }: { api: string; slug: string; exam: ExamOptions; initial?: InitialExam | null; fullscreen: boolean; onreturn: () => void; letBack?: number } = $props();
+  }: {
+    api: string;
+    slug: string;
+    exam: ExamOptions;
+    initial?: InitialExam | null;
+    fullscreen: boolean;
+    onreturn: () => void;
+    onleft?: (left: number | null) => void;
+    letBack?: number;
+  } = $props();
 
   let answer = $state.raw<ExitAnswer | null>(null);
   let button = $state<HTMLButtonElement | null>(null);
@@ -39,15 +50,18 @@
   let takeButton = $state<HTMLButtonElement | null>(null);
   let switchedAway = $state(false);
   let switchButton = $state<HTMLButtonElement | null>(null);
+  let wasEnded = false;
 
   const exempt = $derived(initial?.exempt === true);
   const ended = $derived(answer?.ended ?? initial?.ended ?? false);
 
   // Keep local state in sync with server truth on load, reload, reset exits, or let back.
+  // Never clear switchedAway on routine background refetches unless transitioning out of ended.
   $effect(() => {
     if (initial) {
       answer = { exits: initial.exits, allowed: initial.allowed, ended: initial.ended };
-      if (!initial.ended) switchedAway = false;
+      if (wasEnded && !initial.ended) switchedAway = false;
+      wasEnded = initial.ended;
     }
   });
 
@@ -73,6 +87,7 @@
     if (letBack > 0) {
       answer = { exits: 0, allowed: 1, ended: false };
       switchedAway = false;
+      wasEnded = false;
     }
   });
 
@@ -87,6 +102,11 @@
 
   const limit = $derived(answer?.allowed ?? initial?.allowed ?? exam.exam_exit_limit ?? 0);
   const left = $derived(exam.exam_on_limit === 'record' ? null : Math.max(0, limit - (answer?.exits ?? initial?.exits ?? 0)));
+
+  $effect(() => {
+    onleft?.(exempt || ended ? null : left);
+    return () => onleft?.(null);
+  });
 
   $effect(() => {
     if (ended) return;
@@ -133,8 +153,6 @@
     <p id="exam-switch-text" class="lead">You left the exam window. The clock is still running.{left === null ? '' : ` Exits left: ${left}.`}</p>
     <button bind:this={switchButton} type="button" class="btn btn-primary" onclick={() => (switchedAway = false)}>Return to the exam</button>
   </div>
-{:else if !exempt && left !== null}
-  <p class="banner session-notice" role="status">Exits left: {left}</p>
 {/if}
 
 <style>

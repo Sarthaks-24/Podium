@@ -313,7 +313,11 @@ func (d *Handlers) ResetExamExits(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	d.examDone(w, r, c, userID, AuditExamExitsReset, d.Contests.ResetExits(r.Context(), c, userID, req.Reason, actor(r)))
+	err := d.Contests.ResetExits(r.Context(), c, userID, req.Reason, actor(r))
+	if err == nil {
+		d.Contests.publishTo(EventContest, map[string]any{"contest": c.Slug, "contest_id": c.ID}, userID)
+	}
+	d.examDone(w, r, c, userID, AuditExamExitsReset, err)
 }
 
 // SetExamExempt is PUT admin/contests/{id}/exam/{user}/exempt.
@@ -329,7 +333,11 @@ func (d *Handlers) SetExamExempt(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	d.examDone(w, r, c, userID, AuditExamExempt, d.Contests.SetExempt(r.Context(), c, userID, req.Exempt, req.Reason, actor(r)))
+	err := d.Contests.SetExempt(r.Context(), c, userID, req.Exempt, req.Reason, actor(r))
+	if err == nil {
+		d.Contests.publishTo(EventContest, map[string]any{"contest": c.Slug, "contest_id": c.ID}, userID)
+	}
+	d.examDone(w, r, c, userID, AuditExamExempt, err)
 }
 
 // SetExamOnLimit is PUT admin/contests/{id}/exam/on-limit.
@@ -345,5 +353,9 @@ func (d *Handlers) SetExamOnLimit(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	d.examDone(w, r, c, 0, AuditExamOnLimit, d.Contests.SetOnLimit(r.Context(), c, req.OnLimit, req.Reason, actor(r)))
+	err := d.Contests.SetOnLimit(r.Context(), c, req.OnLimit, req.Reason, actor(r))
+	if err == nil {
+		d.Contests.publish(r.Context(), c, false, EventContest, map[string]any{"contest": c.Slug, "contest_id": c.ID})
+	}
+	d.examDone(w, r, c, 0, AuditExamOnLimit, err)
 }
