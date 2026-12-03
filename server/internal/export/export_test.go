@@ -129,9 +129,13 @@ func TestExportColumnAllowList(t *testing.T) {
 		}
 	}
 
-	// Prove the guard fails when a query returns a column not on its allow-list.
+	// Prove the guard fails when a query returns a column not on its allow-list
+	// (both extra columns and same-length column swaps).
 	if err := checkColumns([]string{"id", "email", "google_sub"}, []string{"id", "email"}); err == nil {
-		t.Fatal("checkColumns accepted an unlisted column google_sub")
+		t.Fatal("checkColumns accepted an extra unlisted column google_sub")
+	}
+	if err := checkColumns([]string{"id", "google_sub"}, []string{"id", "email"}); err == nil {
+		t.Fatal("checkColumns accepted a same-length unlisted column google_sub")
 	}
 }
 
@@ -536,5 +540,49 @@ func TestExportTooLarge(t *testing.T) {
 		if !errors.Is(err, ErrTooLarge) {
 			t.Errorf("Build %s with MaxBytes=64: err = %v, want ErrTooLarge", format, err)
 		}
+	}
+}
+
+func TestExportCSVNeutralizesFormulas(t *testing.T) {
+	d := openTestDB(t)
+	uid := seedRichFixture(t, d)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `UPDATE users SET name = '=cmd|''/C calc''!A0' WHERE id = ?`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(ctx, `UPDATE clarifications SET question = '+SUM(A1:A2)' WHERE id = 60`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(ctx, `UPDATE contest_points_adjustments SET delta = -10 WHERE id = 40`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(ctx, `UPDATE submissions SET source = '=1+1' WHERE id = 30`); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := &Service{DB: d}
+	zipBytes, _, err := svc.Build(ctx, uid, AllSections, FormatZip)
+	if err != nil {
+		t.Fatalf("Build zip: %v", err)
+	}
+	files, _ := readZipText(t, zipBytes)
+	if !strings.Contains(files["profile.csv"], "'=cmd|'/C calc'!A0") {
+		t.Errorf("profile.csv did not neutralize formula name:\n%s", files["profile.csv"])
+	}
+	if !strings.Contains(files["questions.csv"], "'+SUM(A1:A2)") {
+		t.Errorf("questions.csv did not neutralize formula question:\n%s", files["questions.csv"])
+	}
+	if !strings.Contains(files["contests.csv"], ",-10,") {
+		t.Errorf("contests.csv should keep numeric delta -10 unprefixed:\n%s", files["contests.csv"])
+	}
+	if got := files["code/contest-midterm/A/30.cpp"]; got != "=1+1" {
+		t.Errorf("code file should stay unmodified, got %q", got)
+	}
+
+	if got := safeSeg(".", "fallback"); got != "fallback" {
+		t.Errorf("safeSeg('.') = %q, want fallback", got)
+	}
+	if got := safeSeg("../a\\b", "fallback"); strings.Contains(got, "/") || strings.Contains(got, "\\") || strings.Contains(got, "..") {
+		t.Errorf("safeSeg traversal left unsafe chars: %q", got)
 	}
 }

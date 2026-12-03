@@ -41,10 +41,28 @@ func safeSeg(s, fallback string) string {
 	s = strings.ReplaceAll(s, "/", "_")
 	s = strings.ReplaceAll(s, "\\", "_")
 	s = strings.ReplaceAll(s, "..", "_")
-	if s == "" {
+	if s == "" || s == "." {
 		return fallback
 	}
 	return s
+}
+
+func csvNeutralize(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
+
+func csvCell(v any) string {
+	if s, ok := v.(string); ok {
+		return csvNeutralize(s)
+	}
+	return cell(v)
 }
 
 func cell(v any) string {
@@ -122,15 +140,15 @@ func writeSectionZip(zw *zip.Writer, sec string, val any) error {
 		sessions := m["sessions"].([]map[string]any)
 		header := []string{"kind", "id", "email", "name", "role", "disabled", "created_at", "last_login_at", "theme", "verdicts", "leaderboards_hidden", "expires_at", "remember", "last_seen_at"}
 		rows := [][]string{{
-			"account", cell(acct["id"]), cell(acct["email"]), cell(acct["name"]), cell(acct["role"]),
-			cell(acct["disabled"]), cell(acct["created_at"]), cell(acct["last_login_at"]),
-			cell(acct["theme"]), cell(acct["verdicts"]), cell(acct["leaderboards_hidden"]),
+			"account", csvCell(acct["id"]), csvCell(acct["email"]), csvCell(acct["name"]), csvCell(acct["role"]),
+			csvCell(acct["disabled"]), csvCell(acct["created_at"]), csvCell(acct["last_login_at"]),
+			csvCell(acct["theme"]), csvCell(acct["verdicts"]), csvCell(acct["leaderboards_hidden"]),
 			"", "", "",
 		}}
 		for _, s := range sessions {
 			rows = append(rows, []string{
-				"session", "", "", "", "", "", cell(s["created_at"]), "", "", "", "",
-				cell(s["expires_at"]), cell(s["remember"]), cell(s["last_seen_at"]),
+				"session", "", "", "", "", "", csvCell(s["created_at"]), "", "", "", "",
+				csvCell(s["expires_at"]), csvCell(s["remember"]), csvCell(s["last_seen_at"]),
 			})
 		}
 		return writeCSVEntry(zw, "profile.csv", header, rows)
@@ -147,32 +165,32 @@ func writeSectionZip(zw *zip.Writer, sec string, val any) error {
 		var rows [][]string
 		for _, r := range m["starts"].([]map[string]any) {
 			rows = append(rows, []string{
-				"start", cell(r["contest_id"]), cell(r["contest_slug"]), cell(r["contest_title"]),
-				cell(r["started_at"]), cell(r["honour_accepted_at"]), "",
+				"start", csvCell(r["contest_id"]), csvCell(r["contest_slug"]), csvCell(r["contest_title"]),
+				csvCell(r["started_at"]), csvCell(r["honour_accepted_at"]), "",
 				"", "", "", "", "", "", "", "", "", "", "", "", "", "",
 			})
 		}
 		for _, r := range m["extensions"].([]map[string]any) {
 			rows = append(rows, []string{
-				"extension", cell(r["contest_id"]), cell(r["contest_slug"]), cell(r["contest_title"]),
-				"", "", cell(r["minutes"]),
+				"extension", csvCell(r["contest_id"]), csvCell(r["contest_slug"]), csvCell(r["contest_title"]),
+				"", "", csvCell(r["minutes"]),
 				"", "", "", "", "", "", "", "", "", "", "", "", "", "",
 			})
 		}
 		for _, r := range m["results"].([]map[string]any) {
 			rows = append(rows, []string{
-				"result", cell(r["contest_id"]), cell(r["contest_slug"]), cell(r["contest_title"]),
+				"result", csvCell(r["contest_id"]), csvCell(r["contest_slug"]), csvCell(r["contest_title"]),
 				"", "", "",
-				cell(r["problem_id"]), cell(r["problem_slug"]), cell(r["problem_label"]),
-				cell(r["best_score"]), cell(r["max_score"]), cell(r["submissions"]),
+				csvCell(r["problem_id"]), csvCell(r["problem_slug"]), csvCell(r["problem_label"]),
+				csvCell(r["best_score"]), csvCell(r["max_score"]), csvCell(r["submissions"]),
 				"", "", "", "", "", "", "", "",
 			})
 		}
 		for _, r := range m["points_awards"].([]map[string]any) {
 			rows = append(rows, []string{
-				"points_award", cell(r["contest_id"]), cell(r["contest_slug"]), cell(r["contest_title"]),
+				"points_award", csvCell(r["contest_id"]), csvCell(r["contest_slug"]), csvCell(r["contest_title"]),
 				"", "", "", "", "", "", "", "", "",
-				cell(r["place"]), cell(r["field"]), cell(r["points"]), cell(r["removed_at"]), cell(r["updated_at"]),
+				csvCell(r["place"]), csvCell(r["field"]), csvCell(r["points"]), csvCell(r["removed_at"]), csvCell(r["updated_at"]),
 				"", "", "",
 			})
 		}
@@ -180,7 +198,7 @@ func writeSectionZip(zw *zip.Writer, sec string, val any) error {
 			rows = append(rows, []string{
 				"points_adjustment", "", "", "", "", "", "", "", "", "", "", "", "",
 				"", "", "", "", "",
-				cell(r["id"]), cell(r["delta"]), cell(r["at"]),
+				csvCell(r["id"]), csvCell(r["delta"]), csvCell(r["at"]),
 			})
 		}
 		return writeCSVEntry(zw, "contests.csv", header, rows)
@@ -212,12 +230,12 @@ func writeSectionZip(zw *zip.Writer, sec string, val any) error {
 				}
 			}
 			rows = append(rows, []string{
-				cell(sub["id"]), cell(sub["contest_id"]), cell(sub["contest_slug"]), cell(sub["problem_label"]),
-				cell(sub["problem_id"]), cell(sub["problem_slug"]), cell(sub["kind"]), cell(sub["language"]),
-				cell(sub["state"]), cell(sub["verdict"]), cell(sub["score"]), cell(sub["max_score"]),
-				cell(sub["max_time_ms"]), cell(sub["max_memory_kb"]), cell(sub["practice"]),
-				cell(sub["created_at"]), cell(sub["judged_at"]),
-				strings.Join(sampleParts, ";"), codePath,
+				csvCell(sub["id"]), csvCell(sub["contest_id"]), csvCell(sub["contest_slug"]), csvCell(sub["problem_label"]),
+				csvCell(sub["problem_id"]), csvCell(sub["problem_slug"]), csvCell(sub["kind"]), csvCell(sub["language"]),
+				csvCell(sub["state"]), csvCell(sub["verdict"]), csvCell(sub["score"]), csvCell(sub["max_score"]),
+				csvCell(sub["max_time_ms"]), csvCell(sub["max_memory_kb"]), csvCell(sub["practice"]),
+				csvCell(sub["created_at"]), csvCell(sub["judged_at"]),
+				csvNeutralize(strings.Join(sampleParts, ";")), csvNeutralize(codePath),
 			})
 			if err := writeTextEntry(zw, codePath, cell(sub["source"])); err != nil {
 				return err
@@ -232,48 +250,48 @@ func writeSectionZip(zw *zip.Writer, sec string, val any) error {
 			"room_id", "state", "topics", "difficulty", "problem_count", "minutes", "rated",
 			"created_at", "started_at", "ended_at", "joined_at", "left_at", "gave_up_at", "player_count",
 			"before", "after", "place", "weight_note",
-			"id", "position", "problem_id", "problem_slug", "language", "judged_at", "verdict", "solved",
+			"id", "position", "problem_id", "problem_slug", "submission_kind", "language", "judged_at", "verdict", "solved",
 			"at", "updated_at", "code_path",
 		}
 		var rows [][]string
 		if n, ok := m["name"].(map[string]any); ok && n != nil {
 			rows = append(rows, []string{
-				"name", cell(n["name"]), "", "", "", "",
+				"name", csvCell(n["name"]), "", "", "", "",
 				"", "", "", "", "", "", "", "", "", "", "", "", "", "",
-				"", "", "", "", "", "", "", "", "", "", "", "", "", cell(n["updated_at"]), "",
+				"", "", "", "", "", "", "", "", "", "", "", "", "", "", csvCell(n["updated_at"]), "",
 			})
 		}
 		if r, ok := m["rating"].(map[string]any); ok && r != nil {
 			rows = append(rows, []string{
-				"rating", "", cell(r["rating"]), cell(r["battles"]), cell(r["streak"]), cell(r["best_streak"]),
+				"rating", "", csvCell(r["rating"]), csvCell(r["battles"]), csvCell(r["streak"]), csvCell(r["best_streak"]),
 				"", "", "", "", "", "", "", "", "", "", "", "", "", "",
-				"", "", "", "", "", "", "", "", "", "", "", "", "", cell(r["updated_at"]), "",
+				"", "", "", "", "", "", "", "", "", "", "", "", "", "", csvCell(r["updated_at"]), "",
 			})
 		}
 		for _, r := range m["rooms"].([]map[string]any) {
 			rows = append(rows, []string{
 				"room", "", "", "", "", "",
-				cell(r["room_id"]), cell(r["state"]), cell(r["topics"]), cell(r["difficulty"]),
-				cell(r["problem_count"]), cell(r["minutes"]), cell(r["rated"]),
-				cell(r["created_at"]), cell(r["started_at"]), cell(r["ended_at"]),
-				cell(r["joined_at"]), cell(r["left_at"]), cell(r["gave_up_at"]), cell(r["player_count"]),
-				"", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+				csvCell(r["room_id"]), csvCell(r["state"]), csvCell(r["topics"]), csvCell(r["difficulty"]),
+				csvCell(r["problem_count"]), csvCell(r["minutes"]), csvCell(r["rated"]),
+				csvCell(r["created_at"]), csvCell(r["started_at"]), csvCell(r["ended_at"]),
+				csvCell(r["joined_at"]), csvCell(r["left_at"]), csvCell(r["gave_up_at"]), csvCell(r["player_count"]),
+				"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
 			})
 		}
 		for _, r := range m["rating_changes"].([]map[string]any) {
 			rows = append(rows, []string{
 				"rating_change", "", "", "", "", "",
-				cell(r["room_id"]), "", "", "", "", "", "", "", cell(r["room_started_at"]), "", "", "", "", "",
-				cell(r["before"]), cell(r["after"]), cell(r["place"]), cell(r["weight_note"]),
-				"", "", "", "", "", "", "", "", "", "", "",
+				csvCell(r["room_id"]), "", "", "", "", "", "", "", csvCell(r["room_started_at"]), "", "", "", "", "",
+				csvCell(r["before"]), csvCell(r["after"]), csvCell(r["place"]), csvCell(r["weight_note"]),
+				"", "", "", "", "", "", "", "", "", "", "", "",
 			})
 		}
 		for _, r := range m["rating_adjustments"].([]map[string]any) {
 			rows = append(rows, []string{
 				"rating_adjustment", "", "", "", "", "",
 				"", "", "", "", "", "", "", "", "", "", "", "", "", "",
-				cell(r["before"]), cell(r["after"]), "", "",
-				cell(r["id"]), "", "", "", "", "", "", "", cell(r["at"]), "", "",
+				csvCell(r["before"]), csvCell(r["after"]), "", "",
+				csvCell(r["id"]), "", "", "", "", "", "", "", "", csvCell(r["at"]), "", "",
 			})
 		}
 		for _, sub := range m["submissions"].([]map[string]any) {
@@ -285,12 +303,12 @@ func writeSectionZip(zw *zip.Writer, sec string, val any) error {
 			)
 			rows = append(rows, []string{
 				"submission", "", "", "", "", "",
-				cell(sub["room_id"]), "", "", "", "", "", "",
-				cell(sub["created_at"]), "", "", "", "", "", "",
+				csvCell(sub["room_id"]), "", "", "", "", "", "",
+				csvCell(sub["created_at"]), "", "", "", "", "", "",
 				"", "", "", "",
-				cell(sub["id"]), cell(sub["position"]), cell(sub["problem_id"]), cell(sub["problem_slug"]),
-				cell(sub["language"]), cell(sub["judged_at"]), cell(sub["verdict"]), cell(sub["solved"]),
-				"", "", codePath,
+				csvCell(sub["id"]), csvCell(sub["position"]), csvCell(sub["problem_id"]), csvCell(sub["problem_slug"]),
+				csvCell(sub["kind"]), csvCell(sub["language"]), csvCell(sub["judged_at"]), csvCell(sub["verdict"]), csvCell(sub["solved"]),
+				"", "", csvNeutralize(codePath),
 			})
 			if err := writeTextEntry(zw, codePath, cell(sub["source"])); err != nil {
 				return err
@@ -304,16 +322,16 @@ func writeSectionZip(zw *zip.Writer, sec string, val any) error {
 		var rows [][]string
 		for _, r := range m["events"].([]map[string]any) {
 			rows = append(rows, []string{
-				"event", cell(r["id"]), cell(r["contest_id"]), cell(r["contest_slug"]), "",
-				cell(r["problem_id"]), cell(r["problem_slug"]), cell(r["kind"]), cell(r["size"]), cell(r["created_at"]),
+				"event", csvCell(r["id"]), csvCell(r["contest_id"]), csvCell(r["contest_slug"]), "",
+				csvCell(r["problem_id"]), csvCell(r["problem_slug"]), csvCell(r["kind"]), csvCell(r["size"]), csvCell(r["created_at"]),
 				"", "",
 			})
 		}
 		for _, r := range m["cases"].([]map[string]any) {
 			rows = append(rows, []string{
-				"case", cell(r["id"]), cell(r["contest_id"]), cell(r["contest_slug"]), cell(r["contest_title"]),
+				"case", csvCell(r["id"]), csvCell(r["contest_id"]), csvCell(r["contest_slug"]), csvCell(r["contest_title"]),
 				"", "", "", "", "",
-				cell(r["decision"]), cell(r["decided_at"]),
+				csvCell(r["decision"]), csvCell(r["decided_at"]),
 			})
 		}
 		return writeCSVEntry(zw, "integrity.csv", header, rows)
@@ -328,7 +346,7 @@ func writeFlatCSV(zw *zip.Writer, name string, cols []string, items []map[string
 	for _, it := range items {
 		row := make([]string, len(cols))
 		for i, c := range cols {
-			row[i] = cell(it[c])
+			row[i] = csvCell(it[c])
 		}
 		rows = append(rows, row)
 	}

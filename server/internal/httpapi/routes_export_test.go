@@ -62,10 +62,22 @@ func TestExportRefusedForAdminByDefault(t *testing.T) {
 		}
 	}
 
-	// Admin is refused with 403 export_not_allowed by default (export_roles = owner).
-	code, out := r.admin.do("POST", path, body, s.srv.URL)
-	if code != http.StatusForbidden || banErrCode(out) != "export_not_allowed" {
-		t.Fatalf("admin export by default: %d %v, want 403 export_not_allowed", code, out)
+	// Unauthenticated /api/auth/config must not expose the internal export_roles setting.
+	if code, cfg := r.out.do("GET", "/api/auth/config", nil, ""); code != http.StatusOK {
+		t.Fatalf("auth config: %d %v", code, cfg)
+	} else if orgMap, _ := cfg["organisation"].(map[string]any); orgMap != nil {
+		if _, leaked := orgMap["export_roles"]; leaked {
+			t.Errorf("GET /api/auth/config leaked export_roles: %v", orgMap)
+		}
+	}
+
+	// Admin is refused with 403 export_not_allowed by default (export_roles = owner),
+	// even for a non-existent id (no user id probing).
+	for _, p := range []string{path, "/api/admin/people/999999/export"} {
+		code, out := r.admin.do("POST", p, body, s.srv.URL)
+		if code != http.StatusForbidden || banErrCode(out) != "export_not_allowed" {
+			t.Fatalf("admin export by default on %s: %d %v, want 403 export_not_allowed", p, code, out)
+		}
 	}
 
 	// Owner succeeds and gets an attachment.
@@ -78,7 +90,7 @@ func TestExportRefusedForAdminByDefault(t *testing.T) {
 	}
 
 	// Owner switches export_roles to owner_admin; admin can now export zip too.
-	code, out = r.owner.do("PUT", "/api/admin/site-settings", map[string]any{
+	code, out := r.owner.do("PUT", "/api/admin/site-settings", map[string]any{
 		"name": "", "contact_email": "", "phone": "", "privacy_contact": "",
 		"export_roles": auth.ExportRolesOwnerAdmin,
 	}, s.srv.URL)

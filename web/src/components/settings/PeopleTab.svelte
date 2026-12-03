@@ -155,19 +155,28 @@
       if (!res.ok) {
         let code = '';
         let message = UNEXPECTED_MESSAGE;
+        let fieldDetail = '';
         try {
-          const parsed = (await res.json()) as { error?: { code?: string; message?: string } };
+          const parsed = (await res.json()) as { error?: { code?: string; message?: string; fields?: Record<string, string> } };
           if (parsed.error?.code) code = parsed.error.code;
           if (parsed.error?.message) message = parsed.error.message;
+          if (parsed.error?.fields) {
+            fieldDetail = Object.values(parsed.error.fields).filter(Boolean).join(' ');
+          }
         } catch {
           // Leave default unexpected error sentence.
+        }
+        if (res.status === 401) {
+          exportPerson = null;
+          window.location.assign('/signin');
+          return;
         }
         if (res.status === 403 && code === 'forbidden') {
           exportPerson = null;
           onforbidden();
           return;
         }
-        exportError = message;
+        exportError = fieldDetail || message;
         return;
       }
       const blob = await res.blob();

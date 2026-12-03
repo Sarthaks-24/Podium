@@ -403,7 +403,12 @@ func (d *Handlers) SetSiteSettings(w http.ResponseWriter, r *http.Request) {
 	exportRoles := ""
 	if req.ExportRoles != nil {
 		exportRoles = *req.ExportRoles
-	} else if cur, err := d.Auth.Organisation(r.Context()); err == nil {
+	} else {
+		cur, err := d.Auth.Organisation(r.Context())
+		if err != nil {
+			d.internalError(w, r, err)
+			return
+		}
 		exportRoles = cur.ExportRoles
 	}
 	o, err := d.Auth.SetOrganisation(r.Context(), Organisation{Name: *req.Name, ContactEmail: *req.ContactEmail,

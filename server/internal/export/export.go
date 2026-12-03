@@ -16,20 +16,32 @@ import (
 // MaxBytes is the maximum size of a generated export file.
 const MaxBytes = 50 << 20
 
+// Export file formats accepted by Service.Build.
 const (
+	// FormatJSON produces a single JSON document with all requested sections.
 	FormatJSON = "json"
-	FormatZip  = "zip"
+	// FormatZip produces a zip archive of CSV tables and submitted code files.
+	FormatZip = "zip"
 )
 
+// Export section identifiers accepted by Service.Build.
 const (
-	SectionProfile     = "profile"
-	SectionContests    = "contests"
-	SectionBans        = "bans"
-	SectionDrafts      = "drafts"
-	SectionQuestions   = "questions"
+	// SectionProfile exports the account row and sign-in timestamps.
+	SectionProfile = "profile"
+	// SectionContests exports contest starts, extensions, results and points.
+	SectionContests = "contests"
+	// SectionBans exports ban scopes and dates without staff reasons.
+	SectionBans = "bans"
+	// SectionDrafts exports saved practice and contest code drafts.
+	SectionDrafts = "drafts"
+	// SectionQuestions exports contest clarification questions and answers.
+	SectionQuestions = "questions"
+	// SectionSubmissions exports submissions and sample-only test outcomes.
 	SectionSubmissions = "submissions"
-	SectionBattles     = "battles"
-	SectionIntegrity   = "integrity"
+	// SectionBattles exports battle name, rating, rooms (player count only) and code.
+	SectionBattles = "battles"
+	// SectionIntegrity exports integrity events and case decisions without staff reasons.
+	SectionIntegrity = "integrity"
 )
 
 // AllSections lists every valid export section in display order.
@@ -44,12 +56,18 @@ var AllSections = []string{
 	SectionIntegrity,
 }
 
+// Sentinel errors returned by Service.Build.
 var (
-	ErrBusy           = errors.New("another export is already running")
-	ErrTooLarge       = errors.New("export exceeds the 50 MB size limit")
-	ErrNotFound       = errors.New("account not found")
+	// ErrBusy reports that another personal data export is already running.
+	ErrBusy = errors.New("another export is already running")
+	// ErrTooLarge reports that the generated export exceeds the 50 MB cap.
+	ErrTooLarge = errors.New("export exceeds the 50 MB size limit")
+	// ErrNotFound reports that no user exists with the requested id.
+	ErrNotFound = errors.New("account not found")
+	// ErrInvalidSection reports an empty or unknown section list.
 	ErrInvalidSection = errors.New("unknown export section")
-	ErrInvalidFormat  = errors.New("unknown export format")
+	// ErrInvalidFormat reports a format other than json or zip.
+	ErrInvalidFormat = errors.New("unknown export format")
 )
 
 var buildMu sync.Mutex
@@ -448,15 +466,13 @@ func (s *Service) Build(ctx context.Context, userID int64, sections []string, fo
 	name := fmt.Sprintf("podium-data-%d-%s.%s", userID, now.Format("2006-01-02"), format)
 	switch format {
 	case FormatJSON:
-		b, err := json.MarshalIndent(doc, "", "  ")
-		if err != nil {
+		lb := &limitedBuffer{max: s.limit()}
+		enc := json.NewEncoder(lb)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(doc); err != nil {
 			return nil, "", err
 		}
-		b = append(b, '\n')
-		if len(b) > s.limit() {
-			return nil, "", ErrTooLarge
-		}
-		return b, name, nil
+		return lb.buf.Bytes(), name, nil
 	case FormatZip:
 		b, err := buildZip(ordered, doc.Sections, s.limit())
 		if err != nil {
