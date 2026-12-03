@@ -43,6 +43,7 @@
         contact_email: org.contact_email.trim(),
         phone: org.phone.trim(),
         privacy_contact: org.privacy_contact.trim(),
+        export_roles: org.export_roles ?? 'owner',
       });
       org = { ...saved };
       runMode.organisation = { ...saved };
@@ -87,6 +88,22 @@
           {#if errors[f.key]}<p id="org-{f.key}-error" class="field-error">{errors[f.key]}</p>{/if}
         </div>
       {/each}
+      <div class="field">
+        <label for="org-export_roles">Who can export personal data</label>
+        <select
+          id="org-export_roles"
+          class="select"
+          value={org.export_roles ?? 'owner'}
+          onchange={(e) => (org.export_roles = e.currentTarget.value as 'owner' | 'owner_admin')}
+          aria-invalid={errors.export_roles ? 'true' : undefined}
+          aria-describedby="org-export_roles-help{errors.export_roles ? ' org-export_roles-error' : ''}"
+        >
+          <option value="owner">Owner only</option>
+          <option value="owner_admin">Owner and admins</option>
+        </select>
+        <p id="org-export_roles-help" class="field-help">Controls who can download a person's data from the People tab.</p>
+        {#if errors.export_roles}<p id="org-export_roles-error" class="field-error">{errors.export_roles}</p>{/if}
+      </div>
     </div>
     {#if error}<p class="field-error" role="alert">{error}</p>{/if}
     <button type="submit" class="btn btn-secondary" disabled={busy}>Save organisation details</button>
