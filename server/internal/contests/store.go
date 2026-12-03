@@ -263,6 +263,11 @@ type Service struct {
 	BoardEvery time.Duration
 	afterFunc  func(time.Duration, func())
 
+	// lastSign is each student's latest stored exam sign, for RecordSign's
+	// one a second.
+	signMu   sync.Mutex
+	lastSign map[[2]int64]time.Time
+
 	board      boardCache
 	codeViewMu sync.Mutex
 	codeViews  map[string]time.Time

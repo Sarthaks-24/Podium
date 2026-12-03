@@ -14,7 +14,7 @@ var (
 	// ErrBeforeStart is ErrNotStarted before the contest's start time,
 	// when accepting the rules is refused too.
 	ErrBeforeStart = errors.New("The contest has not started yet. The contest page shows when it starts.")
-	ErrContestOver = errors.New("The contest has ended.")
+	ErrContestOver = submissions.ErrContestOver
 	// ErrBanned refuses a banned student. The reason is never shown.
 	ErrBanned       = submissions.ErrBanned
 	ErrPracticeWait = errors.New("Your time is up. Practice opens when every student's time is up.")

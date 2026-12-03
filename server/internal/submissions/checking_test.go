@@ -137,3 +137,31 @@ func TestBanDuringSubmit(t *testing.T) {
 		t.Errorf("%d submissions written", n)
 	}
 }
+
+// An early end committed between the handler's window check and Submit's
+// transaction must still refuse: Submit re-reads ended_early_at inside.
+func TestEarlyEndDuringSubmit(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	p := r.importPack(t, nil)
+	if _, err := r.svc.DB.Exec(`INSERT INTO contests (id, slug, title, starts_at, ends_at, created_at, updated_at) VALUES (1, 'c', 'C', 0, 1, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`INSERT INTO contest_starts (contest_id, user_id, started_at, honour_accepted_at) VALUES (1, 2, 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	r.svc.beforeWrite = func() {
+		if _, err := r.svc.DB.Exec(`UPDATE contest_starts SET ended_early_at = 5 WHERE contest_id = 1 AND user_id = 2`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rev int64
+	r.svc.DB.QueryRow("SELECT id FROM problem_revisions WHERE problem_id = ? AND content_hash = ?", p.ID, p.ContentHash).Scan(&rev)
+	_, _, err := r.svc.Submit(ctx, SubmitRequest{ProblemID: p.ID, UserID: 2, Scope: Scope{ContestID: 1, RevisionID: rev}, Language: "cpp17", Source: "int main(){}", ClientKey: "k"})
+	if !errors.Is(err, ErrContestOver) {
+		t.Fatalf("submit after an early end: %v, want ErrContestOver", err)
+	}
+	if n := countRows(t, r, "submissions"); n != 0 {
+		t.Errorf("%d submissions written", n)
+	}
+}

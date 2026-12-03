@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // AuditExamEnded is {"user_id", "exits", "allowed"}: an attempt ended
@@ -90,4 +91,34 @@ func (s *Service) RecordExit(ctx context.Context, c *Contest, userID int64, clie
 		s.changed(c.ID)
 	}
 	return out, nil
+}
+
+// RecordSign stores one sign (a blocked dev tools key, a window take over)
+// for a student in an exam contest. A student's signs are kept at most one a
+// second, counted in memory, and never end an attempt. A sign from another
+// window than the current one, or outside an open attempt, is dropped.
+func (s *Service) RecordSign(ctx context.Context, c *Contest, userID int64, kind, windowID string) error {
+	if !c.Exam.ExamMode {
+		return nil
+	}
+	now := s.now()
+	st, err := s.StateAt(ctx, c, userID, now)
+	if err != nil || !st.Open {
+		return err
+	}
+	key := [2]int64{c.ID, userID}
+	s.signMu.Lock()
+	if last, ok := s.lastSign[key]; ok && now.Sub(last) < time.Second {
+		s.signMu.Unlock()
+		return nil
+	}
+	if s.lastSign == nil {
+		s.lastSign = map[[2]int64]time.Time{}
+	}
+	s.lastSign[key] = now
+	s.signMu.Unlock()
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO exam_signals (contest_id, user_id, kind, window_id, at)
+		SELECT ?, ?, ?, ?, ? FROM contest_starts WHERE contest_id = ? AND user_id = ? AND window_id = ?`,
+		c.ID, userID, kind, windowID, now.UnixMilli(), c.ID, userID, windowID)
+	return err
 }

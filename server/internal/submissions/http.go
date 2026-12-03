@@ -65,6 +65,8 @@ func WriteError(log *slog.Logger, w http.ResponseWriter, r *http.Request, err er
 		httpx.WriteError(w, http.StatusConflict, "deleted", err.Error())
 	case errors.Is(err, ErrBanned):
 		httpx.WriteError(w, http.StatusForbidden, "banned", err.Error())
+	case errors.Is(err, ErrContestOver):
+		httpx.WriteError(w, http.StatusForbidden, "contest_over", err.Error())
 	case errors.Is(err, ErrChecking):
 		httpx.WriteError(w, http.StatusConflict, "checking", err.Error())
 	case errors.As(err, &notReady):

@@ -403,6 +403,35 @@ func (d *Handlers) RecordExamExit(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
+// RecordExamSign is POST exam/sign: one sign from the page. It answers 204
+// whether or not the sign was stored; signs never end an attempt.
+func (d *Handlers) RecordExamSign(w http.ResponseWriter, r *http.Request) {
+	c, access, ok := d.studentContest(w, r)
+	if !ok {
+		return
+	}
+	if access != AccessParticipate {
+		d.contestError(w, r, ErrNotFound)
+		return
+	}
+	var req struct {
+		Kind     string `json:"kind"`
+		WindowID string `json:"window_id"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.Kind != "devtools_key" && req.Kind != "window_take_over" || len(req.WindowID) == 0 || len(req.WindowID) > 64 {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_sign", "Send a sign kind and a window id.")
+		return
+	}
+	if err := d.Contests.RecordSign(r.Context(), c, auth.UserFrom(r.Context()).ID, req.Kind, req.WindowID); err != nil {
+		d.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // contestTarget is the contest problem a workspace request is about and
 // the rules that apply to the viewer.
 type contestTarget struct {

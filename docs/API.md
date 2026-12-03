@@ -915,6 +915,7 @@ Every route needs a signed-in user. A published, unarchived contest is open to s
 | `POST /api/contests/{slug}/problems/{label}/submit` | as the workspace | 202 `Submission`; 200 for a repeated `client_key` |
 | `POST /api/contests/{slug}/problems/{label}/events` | as the workspace | 204 |
 | `POST /api/contests/{slug}/exam/exit` | `{"client_id","window_id","client_at"}` | 200 `{exits, allowed, ended}`; 422 `bad_exit` without ids. A repeated `client_id` is counted once; an exit is ignored (counts only) when exam mode is off, the attempt is not open, or `window_id` is not the current window. Time is the server's; `client_at` is stored for information. Not rate limited. When the count passes `allowed` and the contest ends attempts (and the student is not exempt) the attempt ends and `ended` is true |
+| `POST /api/contests/{slug}/exam/sign` | `{"kind","window_id"}` | 204; 422 `bad_sign` for a kind other than `devtools_key` or `window_take_over` or a missing id. Stored only for an open exam attempt and the current window, at most one a second per student; never ends an attempt |
 | `GET /api/contests/{slug}/standings` | `?as=student` for an organiser | 200 `Standings`: a student gets the board for their state; an organiser the full board, or with `?as=student` the board students get now |
 | `POST /api/contests/{slug}/clarifications` | `{"problem_label":"A" or null,"question":"...","client_key"}` | 201 `{clarification, server_now}`; a repeated `client_key` (v1.3) answers with the first question and tells nobody again |
 

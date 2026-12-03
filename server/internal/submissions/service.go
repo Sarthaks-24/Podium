@@ -59,6 +59,9 @@ var (
 	// ErrBanned refuses a contest submit from a banned student (403 banned).
 	// The reason is never shown.
 	ErrBanned = errors.New("You can't take part in this contest right now.")
+	// ErrContestOver refuses a contest submit once the student's attempt has
+	// ended early (403 contest_over).
+	ErrContestOver = errors.New("The contest has ended.")
 	// ErrChecking refuses a submit or run outside a contest pin while Podium
 	// is still proving the languages of the problem (409 checking). A pinned
 	// student is judged on the pinned revision and is not refused.
@@ -486,6 +489,19 @@ func (s *Service) Submit(ctx context.Context, r SubmitRequest) (v *SubmissionVie
 			return nil, false, err
 		} else if b != nil {
 			return nil, false, ErrBanned
+		}
+		// Not for practice, which opens after an early end too. Staff have
+		// no start row, so they pass.
+		if !r.Scope.Practice {
+			var ended sql.NullInt64
+			err := tx.QueryRowContext(ctx, `SELECT ended_early_at FROM contest_starts WHERE contest_id = ? AND user_id = ?`,
+				r.Scope.ContestID, r.UserID).Scan(&ended)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, false, err
+			}
+			if ended.Valid {
+				return nil, false, ErrContestOver
+			}
 		}
 	}
 	if err := checkPin(ctx, tx, p, r.Scope.RevisionID); err != nil {

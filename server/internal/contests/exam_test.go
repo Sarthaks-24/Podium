@@ -3,6 +3,7 @@ package contests
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // examRig starts student 2 in an exam contest whose current window is "w1".
@@ -159,5 +160,49 @@ func TestExitIgnoredWhenNotExamOrNotOpen(t *testing.T) {
 	r2.svc.DB.QueryRow(`SELECT count(*) FROM exam_exits WHERE user_id = 3`).Scan(&n)
 	if n != 0 {
 		t.Errorf("a student who never started got %d rows", n)
+	}
+}
+
+func (r *svcRig) sign(t *testing.T, c *Contest, kind, windowID string) {
+	t.Helper()
+	if err := r.svc.RecordSign(context.Background(), c, 2, kind, windowID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *svcRig) signCount(c *Contest) (n int) {
+	r.svc.DB.QueryRow(`SELECT count(*) FROM exam_signals WHERE contest_id = ? AND user_id = 2`, c.ID).Scan(&n)
+	return n
+}
+
+func TestSignsNeverEnd(t *testing.T) {
+	r, c := examRig(t, 0, nil)
+	r.sign(t, c, "devtools_key", "w1")
+	if r.signCount(c) != 1 {
+		t.Fatalf("%d signs stored, want 1", r.signCount(c))
+	}
+	st, _ := r.svc.State(context.Background(), c, 2)
+	if !st.Open {
+		t.Errorf("a sign closed the window: %+v", st)
+	}
+	var ended *int64
+	r.svc.DB.QueryRow(`SELECT ended_early_at FROM contest_starts WHERE contest_id = ? AND user_id = 2`, c.ID).Scan(&ended)
+	if ended != nil {
+		t.Errorf("a sign ended the attempt")
+	}
+}
+
+func TestSignsLimited(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	for i := 0; i < 5; i++ {
+		r.sign(t, c, "devtools_key", "w1")
+	}
+	if n := r.signCount(c); n != 1 {
+		t.Fatalf("%d signs stored in one second, want 1", n)
+	}
+	*r.now = r.now.Add(1100 * time.Millisecond)
+	r.sign(t, c, "devtools_key", "w1")
+	if n := r.signCount(c); n != 2 {
+		t.Fatalf("%d signs after a second, want 2", n)
 	}
 }
