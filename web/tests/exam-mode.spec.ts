@@ -1,6 +1,6 @@
 // Exam mode (V225-10, stage G1b): one switch in the editor with an exit limit
 // and an on-limit choice, and the rules screen a student reads before "Start
-// the exam". Leaving full screen and the cover screens come in later tasks.
+// the exam", then leaving full screen (G3): the cover, exits left, the ended screen and dev tools signs.
 import { expect, test, type Page } from '@playwright/test';
 import * as contests from './mocks/contests';
 
@@ -11,6 +11,10 @@ async function fakeFullscreen(page: Page) {
     const w = window as unknown as { fullscreenRequests: number };
     w.fullscreenRequests = 0;
     Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => el });
+    (window as unknown as { leaveFullscreen: () => void }).leaveFullscreen = () => {
+      el = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    };
     Element.prototype.requestFullscreen = () => {
       w.fullscreenRequests++;
       el = document.documentElement;
@@ -105,4 +109,65 @@ test('with exam mode off, the start button and the page are unchanged', async ({
   await page.goto('/contests/week-6');
   await expect(page.getByRole('button', { name: /start the contest/i })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Exam rules' })).toHaveCount(0);
+});
+
+async function startExam(page: Page, exam: contests.Options['exam'] = { exam_mode: true, exam_exit_limit: 3 }) {
+  await fakeFullscreen(page);
+  const api = await contests.mockApi(page, { phase: 'ready', exam });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/contests/week-6');
+  await page.getByRole('button', { name: 'Start the exam' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/A plus B/);
+  await expect(page.getByRole('status').filter({ hasText: /^Exits left: / })).toBeVisible();
+  return api;
+}
+
+const leave = (page: Page) => page.evaluate(() => (window as unknown as { leaveFullscreen: () => void }).leaveFullscreen());
+
+test('leaving full screen shows the cover and the exits left, and Return to full screen closes it', async ({ page }) => {
+  const api = await startExam(page);
+  await leave(page);
+  const cover = page.getByRole('alertdialog', { name: 'You left full screen' });
+  await expect(cover).toContainText('You left full screen. The clock is still running. Exits left: 2.');
+  expect(api.exitPosts).toHaveLength(1);
+  await expect(cover.getByRole('button', { name: 'Return to full screen' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cover).toHaveCount(0);
+});
+
+test('the fourth exit shows the ended screen', async ({ page }) => {
+  await startExam(page);
+  for (let i = 0; i < 4; i++) {
+    await leave(page);
+    if (i < 3) {
+      await page.getByRole('button', { name: 'Return to full screen' }).click();
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    }
+  }
+  await expect(page.getByText('Your exam ended because you left full screen more than 3 times. Your code is saved. Ask the person running the exam if this was a mistake.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Return to full screen' })).toHaveCount(0);
+});
+
+test('a resent client id does not double count', async ({ page }) => {
+  let first = true;
+  await page.route('**/exam/exit', async (route) => {
+    if (first) {
+      first = false;
+      await route.abort();
+      return;
+    }
+    await route.fallback();
+  });
+  const api = await startExam(page);
+  await leave(page);
+  await expect.poll(() => api.exitPosts.length, { timeout: 15_000 }).toBe(1);
+  expect(api.exitIds.size).toBe(1);
+  await expect(page.getByRole('alertdialog')).toContainText('Exits left: 2.');
+});
+
+test('a blocked key sends one sign', async ({ page }) => {
+  const api = await startExam(page);
+  await page.keyboard.press('F12');
+  await expect.poll(() => api.signs.length).toBe(1);
+  expect(api.signs[0]).toMatchObject({ kind: 'devtools_key' });
 });

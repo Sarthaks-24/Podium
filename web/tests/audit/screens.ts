@@ -63,6 +63,26 @@ const editorLoaded = (page: Page) => expect(page.getByLabel('Title', { exact: tr
 const contestWorkspaceLoaded = (page: Page) => expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
 
 /** Opens "Theme and colours" from the account menu (the Menu panel under 768 px). */
+/** Full screen is simulated (the browser will not enter it here); then the exam starts. */
+async function startFakeExam(page: Page) {
+  await page.evaluate(() => {
+    let el: Element | null = null;
+    Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => el });
+    (window as unknown as { leaveFullscreen: () => void }).leaveFullscreen = () => {
+      el = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    };
+    Element.prototype.requestFullscreen = () => {
+      el = document.documentElement;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    };
+  });
+  await page.getByRole('button', { name: 'Start the exam' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/A plus B/);
+  await expect(page.getByRole('status').filter({ hasText: /^Exits left: / })).toBeVisible();
+}
+
 async function themeDialog(page: Page) {
   await page.route('**/api/me/preferences', (route) => json(route, 200, {}));
   if ((page.viewportSize()?.width ?? 1440) < 768) {
@@ -442,6 +462,26 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     path: '/contests/week-6',
     mock: contestsAs({ phase: 'ready', exam: { exam_mode: true } }),
     ready: (p) => expect(p.getByRole('button', { name: 'Start the exam' })).toBeVisible(),
+  },
+  {
+    name: 'contest-exam-out',
+    path: '/contests/week-6',
+    mock: contestsAs({ phase: 'ready', exam: { exam_mode: true } }),
+    steps: async (p) => {
+      await startFakeExam(p);
+      await p.evaluate(() => (window as unknown as { leaveFullscreen: () => void }).leaveFullscreen());
+      await expect(p.getByRole('alertdialog', { name: 'You left full screen' })).toBeVisible();
+    },
+  },
+  {
+    name: 'contest-exam-ended',
+    path: '/contests/week-6',
+    mock: contestsAs({ phase: 'ready', exam: { exam_mode: true, exam_exit_limit: 0 } }),
+    steps: async (p) => {
+      await startFakeExam(p);
+      await p.evaluate(() => (window as unknown as { leaveFullscreen: () => void }).leaveFullscreen());
+      await expect(p.getByRole('heading', { name: 'Exam ended' })).toBeVisible();
+    },
   },
   {
     name: 'contest-exam-editor',

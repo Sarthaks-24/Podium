@@ -96,6 +96,8 @@
   let timeUp = $state(false);
   /** Whether the page is in full screen, for the exam option's line. */
   let fullscreen = $state(false);
+  /** The exam layer, fetched only for an exam contest so the first load stays small (G3). */
+  let ExamLayer = $state.raw<typeof import('../components/ExamCover.svelte').default | null>(null);
   /** Raised when the open problem moved to a new revision, so its statement reloads. */
   let statementKey = $state(0);
 
@@ -142,6 +144,9 @@
   const secondSession = $derived(!sessionNoticeHidden && (otherTab || contest?.second_session === true));
   const exam = $derived(contest && !contest.organiser ? contest.rules : null);
   const examText = $derived(examLine(exam));
+  $effect(() => {
+    if (exam?.exam_mode && phase === 'during' && !ExamLayer) void import('../components/ExamCover.svelte').then((m) => (ExamLayer = m.default));
+  });
   const startNow = $derived(contest ? startLine(contest, ticker.now) : { kind: 'before' as const, ms: 0 });
   const used = $derived(
     contest && currentProblem && phase === 'during'
@@ -457,11 +462,14 @@
       <button type="button" class="btn btn-quiet" onclick={() => (sessionNoticeHidden = true)}>Dismiss</button>
     </div>
   {/if}
-  {#if phase === 'during' && exam?.full_screen && !fullscreen}
+  {#if phase === 'during' && exam?.full_screen && !exam.exam_mode && !fullscreen}
     <div class="banner session-notice" role="status">
       <p>This contest counts each time you leave full screen.</p>
       <button type="button" class="btn btn-secondary" onclick={enterFullscreen}>Return to full screen</button>
     </div>
+  {/if}
+  {#if exam?.exam_mode && phase === 'during' && ExamLayer}
+    <ExamLayer {api} {exam} {fullscreen} onreturn={enterFullscreen} />
   {/if}
   {#if phase === 'during'}
     <ContestBanner items={banner} ondismiss={dismiss} ondismissall={dismissAll} onopen={openMessages} />

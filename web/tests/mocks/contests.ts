@@ -222,6 +222,10 @@ export async function mockApi(page: Page, options: Options = {}) {
     /** The ban the contest answers with; a test sets it, then pushes a contest event. */
     ban: (options.ban ?? null) as { scope: string; until: number | null } | null,
     starts: 0,
+    /** Exam exits the page posted, resends included (G3), the distinct client ids, and the signs. */
+    exitPosts: [] as Json[],
+    exitIds: new Set<string>(),
+    signs: [] as Json[],
     submits: [] as Json[],
     /** Draft saves on the contest's workspace routes (P5 sign-out guard). */
     draftPuts: [] as Json[],
@@ -535,6 +539,17 @@ export async function mockApi(page: Page, options: Options = {}) {
         if (body.accept_honour !== true) return apiError(route, 400, 'bad_request', 'Read the rules and agree to them to start.', { fields: { accept_honour: 'Read the rules and agree to them to start.' } });
         state.accepted = true;
         return json(route, 200, contest());
+      }
+      if (path === '/api/contests/week-6/exam/exit' && method === 'POST') {
+        const body = req.postDataJSON() as Json;
+        state.exitPosts.push(body);
+        state.exitIds.add(String(body.client_id));
+        const allowed = options.exam?.exam_exit_limit ?? 3;
+        return json(route, 200, { exits: state.exitIds.size, allowed, ended: options.exam?.exam_on_limit !== 'record' && state.exitIds.size > allowed });
+      }
+      if (path === '/api/contests/week-6/exam/sign' && method === 'POST') {
+        state.signs.push(req.postDataJSON() as Json);
+        return json(route, 204);
       }
       if (path === '/api/contests/week-6/standings' && method === 'GET') {
         state.boardQueries.push(url.search);
