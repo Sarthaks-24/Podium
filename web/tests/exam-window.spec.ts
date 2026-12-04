@@ -56,6 +56,8 @@ test('Run and Submit send the window id', async ({ page }) => {
   const ref = { current: '' };
   const api = await openExam(page, ref);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/A plus B/);
+  // The mock only accepts Run once the window claim has landed.
+  await expect.poll(() => ref.current).toBeTruthy();
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect.poll(() => api.runs.length).toBe(1);
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
