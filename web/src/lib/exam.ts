@@ -23,6 +23,7 @@ let windowId = '';
 let channel: BroadcastChannel | null = null;
 let windowReady: Promise<unknown> = Promise.resolve();
 let windowGen = 0;
+let windowCancel: (() => void) | null = null;
 
 const newId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 
@@ -36,6 +37,8 @@ export const PING_MS = 150;
  * request carries it, and it is claimed without taking over.
  */
 export function openWindow(api: string, slug: string): Promise<boolean> {
+  windowCancel?.();
+  windowCancel = null;
   const gen = ++windowGen;
   const run = openWindowInner(api, slug, gen);
   windowReady = run.catch(() => false);
@@ -82,7 +85,22 @@ async function openWindowInner(api: string, slug: string, gen: number): Promise<
   windowId = id;
   ready = true;
   setExamWindow(id);
-  return claimWindow(api, false);
+  while (gen === windowGen) {
+    try {
+      return await claimWindow(api, false);
+    } catch (e) {
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500) throw e;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, RESEND_MS);
+        windowCancel = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      windowCancel = null;
+    }
+  }
+  return true;
 }
 
 /** Asks the server whether this window is the current one; take over makes it so. */
@@ -99,6 +117,8 @@ export async function claimWindow(api: string, takeOver: boolean): Promise<boole
 /** Stops sending the window id, when the exam layer goes away. */
 export function closeWindow(): void {
   windowGen++;
+  windowCancel?.();
+  windowCancel = null;
   channel?.close();
   channel = null;
   setExamWindow('');

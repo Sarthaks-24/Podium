@@ -18,6 +18,17 @@ test('organiser enables unlimited submissions with a minimum wait', async ({ pag
   await wait.fill('5');
   await wait.blur();
   await expect(page.getByText('With unlimited submissions, set a wait of at least 10 seconds.')).toBeVisible();
+
+  // Unchecking clears the stale min_gap_s error and saves min_gap_s = 5 cleanly.
+  await unlimited.uncheck();
+  await expect(page.getByText('With unlimited submissions, set a wait of at least 10 seconds.')).toHaveCount(0);
+  await expect.poll(() => api.settingsPuts.some((body) => body.unlimited_submissions === false)).toBe(true);
+
+  // Re-checking with min_gap_s = 5 highlights min_gap_s immediately without a doomed PUT.
+  const putsBefore = api.settingsPuts.length;
+  await unlimited.check();
+  await expect(page.getByText('With unlimited submissions, set a wait of at least 10 seconds.')).toBeVisible();
+  expect(api.settingsPuts.length).toBe(putsBefore);
 });
 
 test('student sees unlimited rules and a counter without a maximum', async ({ page }) => {

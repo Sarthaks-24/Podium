@@ -259,3 +259,24 @@ test('exam cover opens as a modal dialog that blocks Escape, Tab escape and Ctrl
   expect(insideCover).toBe(true);
   expect(submitted).toBe(0);
 });
+
+test('a later contest reload clears Exam ended even when SSE misses let-back', async ({ page }) => {
+  const myExam = { exits: 0, allowed: 0, ended: false, exempt: false };
+  await fakeFullscreen(page);
+  const api = await contests.mockApi(page, { who: 'student', phase: 'during', exam: { exam_mode: true, exam_exit_limit: 0 }, myExam });
+  await page.route('**/exam/exit', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ exits: 1, allowed: 0, ended: true }) }));
+  await page.goto('/contests/week-6');
+  await expect(page.getByRole('button', { name: 'Return to full screen' })).toBeVisible();
+  await page.getByRole('button', { name: 'Return to full screen' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+
+  await leave(page);
+  await expect(page.getByRole('heading', { name: 'Exam ended' })).toBeVisible();
+
+  // Simulate staff letting the student back in while SSE missed exam_let_back:
+  // a plain contest event triggers GET /api/contests/week-6 with ended: false.
+  myExam.allowed = 1;
+  myExam.ended = false;
+  api.stream.push({ type: 'contest', data: { slug: 'week-6' } });
+  await expect(page.getByRole('heading', { name: 'Exam ended' })).toHaveCount(0, { timeout: 10_000 });
+});

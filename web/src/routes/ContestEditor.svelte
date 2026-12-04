@@ -398,6 +398,7 @@
       edits[k] = (edits[k] ?? 0) + 1;
       delete next[k];
     }
+    if (keys.includes('unlimited_submissions')) delete next.min_gap_s;
     fields = next;
     pending = [...pending, ...keys.filter((k) => !pending.includes(k))];
     if (saveState === 'failed') saveState = '';
@@ -440,7 +441,7 @@
       case 'exam_exit_limit':
         return n(f.exam_exit_limit, 0, 20) ? '' : 'Set a limit from 0 to 20.';
       case 'min_gap_s':
-        if (f.unlimited_submissions && whole(f.min_gap_s) < 10) return 'With unlimited submissions, set a wait of at least 10 seconds.';
+        if (f.unlimited_submissions) return n(f.min_gap_s, 10, 3600) ? '' : 'With unlimited submissions, set a wait of at least 10 seconds.';
         return n(f.min_gap_s, 0, 3600) ? '' : 'Set a wait from 0 to 3600 seconds.';
       case 'max_per_problem':
         return n(f.max_per_problem, 1, 1000) ? '' : 'Allow from 1 to 1000 submissions per problem.';
@@ -475,13 +476,16 @@
     // The start and the length make the end, so they are checked and sent as one.
     let keys = [...pending];
     if (keys.includes('starts_at') !== keys.includes('length')) keys = [...keys, keys.includes('starts_at') ? 'length' : 'starts_at'];
+    if (keys.includes('unlimited_submissions') && !keys.includes('min_gap_s')) keys = [...keys, 'min_gap_s'];
     const local: Partial<Record<Key, string>> = {};
     for (const k of keys) {
       const why = check(k, form);
       if (why) local[k] = why;
     }
     const bad = Object.keys(local) as Key[];
-    const tied = (k: Key) => (k === 'starts_at' || k === 'length') && (local.starts_at !== undefined || local.length !== undefined);
+    const tied = (k: Key) =>
+      ((k === 'starts_at' || k === 'length') && (local.starts_at !== undefined || local.length !== undefined)) ||
+      ((k === 'unlimited_submissions' || k === 'min_gap_s') && (local.unlimited_submissions !== undefined || local.min_gap_s !== undefined));
     const good = keys.filter((k) => !bad.includes(k) && !tied(k));
     if (bad.length > 0) {
       fields = { ...fields, ...local };
@@ -554,6 +558,7 @@
     for (const [name, text] of Object.entries(e.fields)) {
       if (name === 'ends_at') out.length = text;
       else if (name === 'description_md') out[keys.includes('description_md') ? 'description_md' : 'honour_text'] = text;
+      else if (name === 'min_gap_s' && keys.includes('unlimited_submissions')) out.min_gap_s = text;
       else if ((keys as string[]).includes(name)) out[name as Key] = text;
     }
     return out;

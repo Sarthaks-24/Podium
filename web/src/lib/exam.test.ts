@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { isDevToolsKey } from './exam';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { closeWindow, isDevToolsKey, openWindow, RESEND_MS } from './exam';
 
 const key = (o: Partial<Parameters<typeof isDevToolsKey>[0]>) => ({ key: '', code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...o });
 
@@ -17,5 +17,27 @@ describe('isDevToolsKey', () => {
     expect(isDevToolsKey(key({ code: 'KeyI', ctrlKey: true }))).toBe(false);
     expect(isDevToolsKey(key({ code: 'KeyU' }))).toBe(false);
     expect(isDevToolsKey(key({ key: 'F11' }))).toBe(false);
+  });
+});
+
+describe('openWindow', () => {
+  afterEach(() => {
+    closeWindow();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('retries initial window claim after a transient network error', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError('network down'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ current: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const p = openWindow('/api/contests/week-6', 'week-6');
+    await vi.advanceTimersByTimeAsync(RESEND_MS);
+    await expect(p).resolves.toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

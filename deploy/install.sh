@@ -872,7 +872,6 @@ upgrade_recovery_message() {
   printf 'Find what holds a unit with: sudo systemctl status podium-server podium-litestream podium-backup\n'
   resume=$(upgrade_finish_command "$ids" "$reason" "$by")
   printf 'To finish: %s\n' "$resume"
-  printf 'Or start the old release: sudo systemctl start podium-server podium-judge podium-litestream podium-backup.timer\n'
   printf 'To roll back: sudo %s/install.sh rollback\n' "$LIB"
 }
 
@@ -1013,8 +1012,8 @@ upgrade_accept_step() {
   else
     accept_code=$?
   fi
-  if (( accept_code == 2 )); then
-    local accept_failure="accept-ai-drafts could not complete (exit 2). The migration may have applied; check the error above."
+  if (( accept_code != 0 && accept_code != 1 )); then
+    local accept_failure="accept-ai-drafts could not complete (exit $accept_code). The migration may have applied; check the error above."
     if [[ $accept_output == *"database check failed"* ]]; then
       accept_failure="The migration completed, but the post-migration database check failed. No acceptances were written."
     fi

@@ -130,3 +130,33 @@ test('organisers see acceptance details without the withdrawal action', async ({
   await expect(page.getByRole('button', { name: 'Withdraw acceptance' })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('bulk accept result handles two problems with the same title', async ({ page }) => {
+  await mockApi(page);
+  await page.route('**/api/me', (route) => json(route, 200, { id: 1, email: 'admin@example.com', name: 'Admin', avatar_url: '', role: 'admin', theme: '', verdicts: 'standard' }));
+  const problems = [1, 2].map((id) => summaryOf({
+    ...problemFixtures()[id],
+    title: 'Shared title',
+    tags: ['AI draft'],
+    origin: 'ai',
+    validated: true,
+    validated_at: T0,
+    accepted: false,
+  }));
+  await page.route('**/api/admin/problems', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return json(route, 200, { problems });
+  });
+  await page.route('**/api/admin/problems/accept', (route) => json(route, 200, { accepted: [1, 2], refused: [] }));
+  await page.goto('/admin/problems');
+
+  const boxes = page.getByRole('checkbox', { name: 'Select Shared title' });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await page.getByRole('button', { name: 'Accept without review' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Accept AI drafts without review' });
+  await dialog.getByLabel('Reason').fill('Reviewed both drafts together');
+  await dialog.getByRole('button', { name: 'Accept without review' }).click();
+  await expect(dialog.locator('.accept-result li')).toHaveCount(2);
+});

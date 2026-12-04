@@ -45,6 +45,25 @@ func TestContestTakesAcceptedAIDraftWithoutReason(t *testing.T) {
 	}
 }
 
+func TestUpdatePinAllowsReviewedAIOriginWithoutTag(t *testing.T) {
+	r := newSvc(t)
+	r.svc.Problems = &problems.Service{DB: r.svc.DB}
+	c := r.contest(t, nil)
+	bankProblem(t, r, 1)
+	// AI-origin problem with solution_by_person=0 whose "ai draft" tag was removed after review.
+	execNoFK(t, r, `UPDATE problems SET tags='["graphs"]', origin='ai', solution_by_person=0 WHERE id=1`)
+	if _, err := r.svc.SetProblems(context.Background(), c.ID, []ProblemChoice{{ProblemID: 1, Label: "A", AIReason: "Reviewed the AI solution before the contest."}}, owner, nil); err != nil {
+		t.Fatalf("set reviewed AI-origin problem: %v", err)
+	}
+	execNoFK(t, r, `INSERT INTO problem_revisions (id, problem_id, rev, content_hash, title, created_at, subtasks) VALUES (2, 1, 2, 'h1', 'Problem 1', 1, '[{"idx":1,"points":100}]')`)
+	read := ContestProblem{Label: "A", ProblemID: 1, RevisionID: 1, Points: []int{100}}
+	from := &problems.Revision{ID: 1, ProblemID: 1, Rev: 1, ContentHash: "h1", Subtasks: []problems.RevisionSubtask{{Idx: 1, Points: 100}}}
+	to := &problems.Revision{ID: 2, ProblemID: 1, Rev: 2, ContentHash: "h1", Subtasks: []problems.RevisionSubtask{{Idx: 1, Points: 100}}}
+	if _, err := r.svc.applyPin(context.Background(), c, read, "A", from, to, owner, false); err != nil {
+		t.Fatalf("applyPin reviewed AI-origin problem without tag: %v", err)
+	}
+}
+
 func TestContestRefusesLapsedAcceptance(t *testing.T) {
 	r := newSvc(t)
 	r.svc.Problems = &problems.Service{DB: r.svc.DB}

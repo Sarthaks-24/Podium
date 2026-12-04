@@ -28,6 +28,15 @@
   let error = $state('');
   let busy = $state(false);
 
+  $effect(() => {
+    if (open) {
+      user = '';
+      until = '';
+      reason = '';
+      error = '';
+    }
+  });
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const who = students.find((s) => String(s.user_id) === user);
@@ -82,7 +91,7 @@
     </div>
     <div class="field">
       <label for="cban-reason">Reason</label>
-      <textarea id="cban-reason" class="input" rows="3" aria-required="true" aria-describedby="cban-reason-help" bind:value={reason}></textarea>
+      <textarea id="cban-reason" class="input" rows="3" maxlength="500" aria-required="true" aria-describedby="cban-reason-help" bind:value={reason}></textarea>
       <p id="cban-reason-help" class="field-help">Staff read this. The student is not shown it.</p>
     </div>
     {#if error}<p class="field-error" role="alert">{error}</p>{/if}

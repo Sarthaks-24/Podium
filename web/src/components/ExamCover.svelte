@@ -29,6 +29,7 @@
     slug,
     exam,
     initial = null,
+    initialAt = 0,
     fullscreen,
     onreturn,
     onleft,
@@ -38,6 +39,7 @@
     slug: string;
     exam: ExamOptions;
     initial?: InitialExam | null;
+    initialAt?: number;
     fullscreen: boolean;
     onreturn: () => void;
     onleft?: (left: number | null) => void;
@@ -52,7 +54,7 @@
   let switchedAway = $state(false);
   let switchButton = $state<HTMLButtonElement | null>(null);
   let wasEnded = false;
-  let localEnded = false;
+  let localEndedAt = 0;
 
   const exempt = $derived(initial?.exempt === true);
   const ended = $derived(answer?.ended ?? initial?.ended ?? false);
@@ -62,14 +64,16 @@
 
   // Keep local state in sync with server truth on load, reload, reset exits, or let back.
   // Never clear switchedAway on routine background refetches unless transitioning out of ended.
-  // Ignore a stale pre-exit snapshot when a local exit just ended the attempt.
+  // Ignore only a pre-exit snapshot whose request started before a local exit ended the attempt.
   $effect(() => {
     if (initial) {
-      if (localEnded && !initial.ended && !wasEnded) return;
+      if (localEndedAt > 0 && !initial.ended && initialAt < localEndedAt) return;
       answer = { exits: initial.exits, allowed: initial.allowed, ended: initial.ended };
-      if (wasEnded && !initial.ended) {
+      if ((wasEnded || localEndedAt > 0) && !initial.ended) {
         switchedAway = false;
-        localEnded = false;
+        localEndedAt = 0;
+      } else if (initial.ended) {
+        localEndedAt = 0;
       }
       wasEnded = initial.ended;
     }
@@ -98,7 +102,7 @@
       answer = { exits: 0, allowed: 1, ended: false };
       switchedAway = false;
       wasEnded = false;
-      localEnded = false;
+      localEndedAt = 0;
     }
   });
 
@@ -126,7 +130,7 @@
         api,
         (a) => {
           answer = a;
-          if (a.ended) localEnded = true;
+          if (a.ended) localEndedAt = Date.now();
         },
         () => {
           if (!exempt) switchedAway = true;

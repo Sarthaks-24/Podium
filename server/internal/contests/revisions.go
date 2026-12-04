@@ -205,15 +205,14 @@ func (s *Service) applyPin(ctx context.Context, c *Contest, cp ContestProblem, l
 	if err := refuseChecking(ctx, tx, cp.ProblemID, label); err != nil {
 		return nil, err
 	}
-	aiDraft, accepted, err := acceptedAIDraft(ctx, tx, cp.ProblemID, hash, tags, origin, solutionByPerson != 0)
+	_, accepted, err := acceptedAIDraft(ctx, tx, cp.ProblemID, hash, tags, origin, solutionByPerson != 0)
 	if err != nil {
 		return nil, err
 	}
-	if aiDraft && !accepted {
+	if !accepted {
 		if err := refuseAIDraft(tags, cp.ProblemID, label); err != nil {
 			return nil, err
 		}
-		return nil, refusalError(RefuseAIDraft, label)
 	}
 	if to.Reconstructed || to.ContentHash != hash || validated.String != hash {
 		return nil, fmt.Errorf("%w: revision %d", ErrRevisionNotReady, to.Rev)

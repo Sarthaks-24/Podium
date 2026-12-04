@@ -1094,8 +1094,8 @@ sudo ./install.sh upgrade-finish \
 
 | Failure point | Database | What to do |
 | --- | --- | --- |
-| A unit is still active, or the exclusive database lock is refused | Old schema, untouched | Check `sudo systemctl status podium-server podium-litestream podium-backup`. Rerun the printed `upgrade-finish` command, or start the old release with `sudo systemctl start podium-server podium-judge podium-litestream podium-backup.timer`. |
-| The ids, reason or owner cannot be used before migration | Old schema, untouched | Fix the input, rerun the printed command, or start the old release with the command above. |
+| A unit is still active, or the exclusive database lock is refused | Old schema, untouched | Check `sudo systemctl status podium-server podium-litestream podium-backup`. Rerun the printed `upgrade-finish` command, or roll back with `sudo /usr/local/lib/podium/install.sh rollback`. |
+| The ids, reason or owner cannot be used before migration | Old schema, untouched | Fix the input, rerun the printed command, or roll back with `sudo /usr/local/lib/podium/install.sh rollback`. |
 | Migration, database check or acceptance returns exit 2 after it starts | The migration may be applied; acceptance did not complete | Read the printed error, fix the cause and rerun the printed `upgrade-finish` command. If the upgrade cannot be completed, roll back. |
 | Some ids are refused after migration | Migrated; accepted problems are kept | Fix the refused ids and rerun the printed `upgrade-finish` command. A rollback is also available. |
 | The battle pool check fails | Migrated; accepted problems are kept | Use the listed ids to correct the problem or id file, then rerun `upgrade-finish`; otherwise roll back. |

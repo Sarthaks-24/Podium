@@ -21,9 +21,10 @@
   import { showToast } from '../../lib/toast.svelte';
 
   interface Props {
+    active?: boolean;
     onforbidden: () => void;
   }
-  let { onforbidden }: Props = $props();
+  let { active = true, onforbidden }: Props = $props();
 
   interface BanRow {
     id: number;
@@ -197,6 +198,22 @@
       busy = false;
     }
   }
+
+  let lastQuery = router.query.toString();
+
+  // Re-apply query parameters when RatingsTab links back to an already-mounted BansTab.
+  $effect(() => {
+    const q = router.query.toString();
+    if (!active || q === lastQuery) return;
+    lastQuery = q;
+    const nextScope = router.query.get('scope') ?? '';
+    const scopeChanged = nextScope !== filterScope;
+    filterScope = nextScope;
+    find = router.query.get('email') ?? '';
+    if (scopeChanged) void load();
+    const prefill = router.query.get('ban');
+    if (prefill !== null) openBan(prefill, nextScope || 'site');
+  });
 
   onMount(() => {
     void load();

@@ -811,6 +811,40 @@ if [[ $out == *"result=0"* && $out == *"podium-server accept-ai-drafts"* && $out
 out=$(run_accept_case c inactive "$tmp/missing-ids.txt" 2>&1)
 if [[ $out == *"result=2"* && $out == *"$tmp/missing-ids.txt"* && $out != *"systemctl stop"* ]]; then pass "a missing ids file refuses with exit 2 before stopping anything"; else fail "missing ids case: $out"; fi
 
+run_accept_unexpected_exit() (
+  local calls="$tmp/c4-unexpected.calls"
+  : > "$calls"
+  export CALLS="$calls" LIB="$tmp/lib" HERE="$tmp/test-release"
+  systemctl() {
+    printf 'systemctl %s\n' "$*" >> "$CALLS"
+    if [[ $1 == is-active ]]; then echo inactive; fi
+    return 0
+  }
+  chgrp() { :; }
+  runuser() { shift 3; "$@"; }
+  envval() { :; }
+  podium-server() {
+    printf 'podium-server %s\n' "$*" >> "$CALLS"
+    if [[ $1 == accept-ai-drafts ]]; then echo "killed"; return 137; fi
+    return 0
+  }
+  finish_upgrade() { printf 'finish_upgrade\n' >> "$CALLS"; }
+  eval "$(fn upgrade_finish_command)"
+  eval "$(fn upgrade_recovery_message)"
+  eval "$(fn stop_upgrade_units)"
+  eval "$(fn upgrade_units_stopped)"
+  eval "$(fn upgrade_accept_step)"
+  if upgrade_accept_step "$tmp/podium.db" "$tmp/backup" test-release "$tmp/ids.txt" "Reviewed" owner@college.edu; then code=0; else code=$?; fi
+  cat "$CALLS"
+  printf 'result=%s\n' "$code"
+)
+out=$(run_accept_unexpected_exit 2>&1)
+if [[ $out == *"result=2"* && $out == *"exit 137"* && $out != *"finish_upgrade"* && $out != *"start the old release"* ]]; then
+  pass "unexpected accept-ai-drafts exit code stops with recovery and never prints start the old release"
+else
+  fail "unexpected accept-ai-drafts exit code case: $out"
+fi
+
 run_upgrade_finish_active() (
   local calls="$tmp/c4-finish-active.calls"
   : > "$calls"

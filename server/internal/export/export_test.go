@@ -543,6 +543,21 @@ func TestExportTooLarge(t *testing.T) {
 	}
 }
 
+func TestExportTooLargeAbortsDuringRowLoad(t *testing.T) {
+	d := openTestDB(t)
+	uid := seedSimpleFixture(t, d)
+	// Highly compressible source: ~16 KB raw compresses to ~200 bytes in zip,
+	// so only the row-loading budget catches it before serialization.
+	big := strings.Repeat("a", 16*1024)
+	if _, err := d.Exec(`UPDATE drafts SET source = ? WHERE user_id = ?`, big, uid); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{DB: d, MaxBytes: 4096}
+	if _, _, err := svc.Build(context.Background(), uid, []string{SectionDrafts}, FormatZip); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("Build zip with 16KB compressible draft and MaxBytes=4096: err = %v, want ErrTooLarge", err)
+	}
+}
+
 func TestExportCSVNeutralizesFormulas(t *testing.T) {
 	d := openTestDB(t)
 	uid := seedRichFixture(t, d)

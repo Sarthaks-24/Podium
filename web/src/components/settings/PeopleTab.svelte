@@ -179,7 +179,13 @@
         exportError = fieldDetail || message;
         return;
       }
-      const blob = await res.blob();
+      let blob: Blob;
+      try {
+        blob = await res.blob();
+      } catch {
+        exportError = NETWORK_MESSAGE;
+        return;
+      }
       const filename = attachmentName(res.headers.get('Content-Disposition'), `podium-data-${person.id}.${exportFormat}`);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');

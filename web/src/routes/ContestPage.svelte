@@ -102,6 +102,8 @@
   let statementKey = $state(0);
   /** Raised when staff let this student back into an exam that ended early. */
   let letBackKey = $state(0);
+  /** Local timestamp when the current contest snapshot request started. */
+  let contestLoadedAt = $state(0);
   /** Exits left reported by ExamLayer for the in-workspace banner slot. */
   let examLeft = $state<number | null>(null);
 
@@ -238,15 +240,16 @@
       const sent = Date.now();
       const data = await getJSON<Contest>(api);
       serverClock.observe(data.server_now, sent, Date.now());
-      return data;
+      return { data, sent };
     },
-    (data) => {
+    ({ data, sent }) => {
       refreshTicker();
       const restore = keepHeadingFocus();
       const nextEnded = data.my_exam?.ended === true;
       if (prevExamEnded && !nextEnded) letBackKey++;
       prevExamEnded = nextEnded;
       contest = data;
+      contestLoadedAt = sent;
       setTitle(data.title);
       void restore();
     },
@@ -538,7 +541,7 @@
   <PageState kind="forbidden" message={banMessage(contest.ban, contest.title)} />
 {:else if showWorkspace && currentProblem}
   {#if exam?.exam_mode && phase === 'during' && ExamLayer}
-    <ExamLayer {api} {slug} {exam} initial={contest.my_exam ?? null} {fullscreen} onreturn={enterFullscreen} onleft={(n) => (examLeft = n)} letBack={letBackKey} />
+    <ExamLayer {api} {slug} {exam} initial={contest.my_exam ?? null} initialAt={contestLoadedAt} {fullscreen} onreturn={enterFullscreen} onleft={(n) => (examLeft = n)} letBack={letBackKey} />
   {/if}
   {#key `${current}:${phase}:${letBackKey}`}
     <Workspace

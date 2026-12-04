@@ -119,8 +119,7 @@
 {/if}
 
 {#if canWithdraw}
-  <Dialog open={withdrawOpen} onclose={() => (withdrawOpen = false)} labelledby="withdraw-title" busy={withdrawBusy} kind="small">
-    <h2 id="withdraw-title">Withdraw acceptance</h2>
+  <Dialog open={withdrawOpen} onclose={() => (withdrawOpen = false)} title="Withdraw acceptance" closeLabel="Close" busy={withdrawBusy} kind="small">
     <form class="form" novalidate onsubmit={runWithdraw}>
       <div class="field">
         <label for="withdraw-reason">Reason</label>

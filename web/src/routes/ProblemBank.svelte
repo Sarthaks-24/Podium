@@ -140,7 +140,7 @@ import type { AdminContestSummary } from '../lib/contests';
   let acceptBusy = $state(false);
   let acceptReason = $state('');
   let acceptError = $state('');
-  let acceptResult = $state<{ accepted: string[]; refused: { title: string; reason: string }[] } | null>(null);
+  let acceptResult = $state<{ accepted: { id: number; title: string }[]; refused: { title: string; reason: string }[] } | null>(null);
 
   const pickedIds = $derived(sorted.filter((p) => picked.has(p.id) && addable(p)).map((p) => p.id));
   const acceptablePickedIds = $derived(sorted.filter((p) => picked.has(p.id) && acceptable(p)).map((p) => p.id));
@@ -210,7 +210,7 @@ import type { AdminContestSummary } from '../lib/contests';
       const acceptedIds = new Set(out.accepted);
       problems = problems.map((p) => acceptedIds.has(p.id) ? { ...p, accepted: true } : p);
       acceptResult = {
-        accepted: out.accepted.map(titleOf),
+        accepted: out.accepted.map((id) => ({ id, title: titleOf(id) })),
         refused: out.refused.map((r) => ({ title: titleOf(r.id), reason: ACCEPT_REFUSAL_TEXT[r.code] ?? 'Could not accept this problem.' })),
       };
       picked = new Set([...picked].filter((id) => !acceptedIds.has(id)));
@@ -790,13 +790,12 @@ import type { AdminContestSummary } from '../lib/contests';
   oncancel={() => (addConfirm = false)}
 />
 
-<Dialog open={acceptDialogOpen} onclose={() => (acceptDialogOpen = false)} labelledby="accept-title" busy={acceptBusy} kind="small">
-  <h2 id="accept-title">Accept AI drafts without review</h2>
+<Dialog open={acceptDialogOpen} onclose={() => (acceptDialogOpen = false)} title="Accept AI drafts without review" closeLabel="Close" busy={acceptBusy} kind="small">
   {#if acceptResult}
     {#if acceptResult.accepted.length > 0}
       <section class="accept-result">
         <h3>Accepted</h3>
-        <ul>{#each acceptResult.accepted as title (title)}<li>{title}</li>{/each}</ul>
+        <ul>{#each acceptResult.accepted as item (item.id)}<li>{item.title}</li>{/each}</ul>
       </section>
     {/if}
     {#if acceptResult.refused.length > 0}

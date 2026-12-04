@@ -340,7 +340,23 @@ func checkColumns(got, allowed []string) error {
 	return nil
 }
 
-func queryRows(ctx context.Context, tx *sql.Tx, spec querySpec, args ...any) ([]map[string]any, error) {
+type rowBudget struct {
+	used int
+	max  int
+}
+
+func (b *rowBudget) charge(n int) error {
+	if b == nil || b.max <= 0 {
+		return nil
+	}
+	b.used += n
+	if b.used > b.max {
+		return ErrTooLarge
+	}
+	return nil
+}
+
+func queryRows(ctx context.Context, tx *sql.Tx, spec querySpec, budget *rowBudget, args ...any) ([]map[string]any, error) {
 	rows, err := tx.QueryContext(ctx, spec.sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("export %s: %w", spec.name, err)
@@ -367,12 +383,24 @@ func queryRows(ctx context.Context, tx *sql.Tx, spec querySpec, args ...any) ([]
 			return nil, fmt.Errorf("export %s scan: %w", spec.name, err)
 		}
 		row := make(map[string]any, len(cols))
+		rowBytes := len(cols) * 16
 		for i, c := range cols {
 			if b, ok := vals[i].([]byte); ok {
-				row[c] = string(b)
+				s := string(b)
+				row[c] = s
+				rowBytes += len(s)
+			} else if s, ok := vals[i].(string); ok {
+				row[c] = s
+				rowBytes += len(s)
 			} else {
 				row[c] = vals[i]
+				if vals[i] != nil {
+					rowBytes += 8
+				}
 			}
+		}
+		if err := budget.charge(rowBytes); err != nil {
+			return nil, err
 		}
 		out = append(out, row)
 	}
@@ -461,7 +489,8 @@ func (s *Service) Build(ctx context.Context, userID int64, sections []string, fo
 	}
 	defer tx.Rollback()
 
-	accounts, err := queryRows(ctx, tx, qProfileAccount, userID)
+	budget := &rowBudget{max: s.limit()}
+	accounts, err := queryRows(ctx, tx, qProfileAccount, budget, userID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -476,7 +505,7 @@ func (s *Service) Build(ctx context.Context, userID int64, sections []string, fo
 		Sections:   make(map[string]any, len(ordered)),
 	}
 	for _, sec := range ordered {
-		val, err := s.buildSection(ctx, tx, userID, sec, accounts[0])
+		val, err := s.buildSection(ctx, tx, userID, sec, accounts[0], budget)
 		if err != nil {
 			return nil, "", err
 		}
@@ -504,10 +533,10 @@ func (s *Service) Build(ctx context.Context, userID int64, sections []string, fo
 	}
 }
 
-func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, section string, account map[string]any) (any, error) {
+func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, section string, account map[string]any, budget *rowBudget) (any, error) {
 	switch section {
 	case SectionProfile:
-		sessions, err := queryRows(ctx, tx, qProfileSessions, userID)
+		sessions, err := queryRows(ctx, tx, qProfileSessions, budget, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -516,23 +545,23 @@ func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, se
 			"sessions": sessions,
 		}, nil
 	case SectionContests:
-		starts, err := queryRows(ctx, tx, qContestStarts, userID)
+		starts, err := queryRows(ctx, tx, qContestStarts, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		exts, err := queryRows(ctx, tx, qContestExtensions, userID)
+		exts, err := queryRows(ctx, tx, qContestExtensions, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		results, err := queryRows(ctx, tx, qContestResults, userID)
+		results, err := queryRows(ctx, tx, qContestResults, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		awards, err := queryRows(ctx, tx, qContestPointsAwards, userID)
+		awards, err := queryRows(ctx, tx, qContestPointsAwards, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		adjs, err := queryRows(ctx, tx, qContestPointsAdjustments, userID)
+		adjs, err := queryRows(ctx, tx, qContestPointsAdjustments, budget, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -544,17 +573,17 @@ func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, se
 			"points_adjustments": adjs,
 		}, nil
 	case SectionBans:
-		return queryRows(ctx, tx, qBans, userID)
+		return queryRows(ctx, tx, qBans, budget, userID)
 	case SectionDrafts:
-		return queryRows(ctx, tx, qDrafts, userID)
+		return queryRows(ctx, tx, qDrafts, budget, userID)
 	case SectionQuestions:
-		return queryRows(ctx, tx, qQuestions, userID)
+		return queryRows(ctx, tx, qQuestions, budget, userID)
 	case SectionSubmissions:
-		subs, err := queryRows(ctx, tx, qSubmissions, userID)
+		subs, err := queryRows(ctx, tx, qSubmissions, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		tests, err := queryRows(ctx, tx, qSubmissionSampleTests, userID)
+		tests, err := queryRows(ctx, tx, qSubmissionSampleTests, budget, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -578,27 +607,27 @@ func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, se
 		}
 		return subs, nil
 	case SectionBattles:
-		names, err := queryRows(ctx, tx, qBattleName, userID)
+		names, err := queryRows(ctx, tx, qBattleName, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		ratings, err := queryRows(ctx, tx, qBattleRating, userID)
+		ratings, err := queryRows(ctx, tx, qBattleRating, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		changes, err := queryRows(ctx, tx, qBattleRatingChanges, userID)
+		changes, err := queryRows(ctx, tx, qBattleRatingChanges, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		adjs, err := queryRows(ctx, tx, qBattleRatingAdjustments, userID)
+		adjs, err := queryRows(ctx, tx, qBattleRatingAdjustments, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		rooms, err := queryRows(ctx, tx, qBattleRooms, userID)
+		rooms, err := queryRows(ctx, tx, qBattleRooms, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		subs, err := queryRows(ctx, tx, qBattleSubmissions, userID)
+		subs, err := queryRows(ctx, tx, qBattleSubmissions, budget, userID)
 		if err != nil {
 			return nil, err
 		}
@@ -619,19 +648,19 @@ func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, se
 			"submissions":        subs,
 		}, nil
 	case SectionIntegrity:
-		events, err := queryRows(ctx, tx, qIntegrityEvents, userID)
+		events, err := queryRows(ctx, tx, qIntegrityEvents, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		cases, err := queryRows(ctx, tx, qIntegrityCases, userID)
+		cases, err := queryRows(ctx, tx, qIntegrityCases, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		examExits, err := queryRows(ctx, tx, qExamExits, userID)
+		examExits, err := queryRows(ctx, tx, qExamExits, budget, userID)
 		if err != nil {
 			return nil, err
 		}
-		examSignals, err := queryRows(ctx, tx, qExamSignals, userID)
+		examSignals, err := queryRows(ctx, tx, qExamSignals, budget, userID)
 		if err != nil {
 			return nil, err
 		}

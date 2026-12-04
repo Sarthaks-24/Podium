@@ -74,7 +74,7 @@
   let ratingsFailed = $state(false);
 
   // The Bans tab is loaded on demand too.
-  type BansProps = { onforbidden: () => void };
+  type BansProps = { active?: boolean; onforbidden: () => void };
   let BansTab = $state<Component<BansProps> | null>(null);
   let bansFailed = $state(false);
 
@@ -197,7 +197,7 @@
     </div>
     <div id="settings-panel-bans" role="tabpanel" aria-labelledby="settings-tab-bans" hidden={tab !== 'bans'}>
       {#if BansTab}
-        <BansTab onforbidden={forbid} />
+        <BansTab active={tab === 'bans'} onforbidden={forbid} />
       {:else if bansFailed}
         <div class="section">
           <p class="field-error" role="alert">The Bans tab did not load. Check your connection, then try again.</p>
