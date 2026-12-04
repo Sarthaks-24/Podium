@@ -150,13 +150,13 @@ jobs:
         name: hostile-program suite (calib)
         run: |
           cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -tags sandbox -o bin/calib.test ./internal/judge/calib
-          cd .. && bash tools/sandbox-test.sh server/bin/calib.test -test.v -test.timeout 10m
+          cd .. && sudo bash tools/sandbox-test.sh server/bin/calib.test -test.v -test.timeout 10m
       - if: matrix.part == 'worker'
         name: judge worker acceptance suite
         run: |
           cp -r problems /tmp/podium-problems && chmod -R a+rX /tmp/podium-problems
           cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -tags sandbox -o bin/worker.test ./internal/worker
-          cd .. && bash tools/sandbox-test.sh server/bin/worker.test -test.v -test.timeout 20m -examples /tmp/podium-problems
+          cd .. && sudo bash tools/sandbox-test.sh server/bin/worker.test -test.v -test.timeout 20m -examples /tmp/podium-problems
       - if: matrix.part == 'selftest'
         name: podium-judge selftest
         run: |
