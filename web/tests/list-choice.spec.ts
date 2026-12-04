@@ -216,6 +216,7 @@ test('the Reset confirm works with the keyboard alone', async ({ page }) => {
   expect(await editorText(page)).toContain('// mine');
   await reset.focus();
   await page.keyboard.press('Enter');
+  await expect(ask.getByRole('button', { name: 'Keep my code' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(ask.getByRole('button', { name: 'Start again with ArrayList<Integer>' })).toBeFocused();
   await page.keyboard.press('Enter');

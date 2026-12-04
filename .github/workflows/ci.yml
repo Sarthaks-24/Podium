@@ -62,6 +62,10 @@ jobs:
   e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -85,8 +89,9 @@ jobs:
       - if: steps.pw-cache.outputs.cache-hit == 'true'
         run: cd web && npx playwright install-deps chromium
       # The core path first: if a student or organiser job broke, say so in the first minute.
-      - run: cd web && npx playwright test core-path
-      - run: cd web && npx playwright test --grep-invert "pixel baselines"
+      - if: matrix.shard == 1
+        run: cd web && npx playwright test core-path --workers=4
+      - run: cd web && npx playwright test --grep-invert "pixel baselines" --workers=4 --shard=${{ matrix.shard }}/4
 
   sandbox:
     runs-on: ubuntu-24.04
