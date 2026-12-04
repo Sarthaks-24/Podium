@@ -72,7 +72,8 @@ test.describe('bans tab', () => {
     await expect(dialog).toBeHidden();
     const sent = state.calls.find((c) => c.method === 'POST' && c.path === '/api/admin/bans')!.body as Record<string, unknown>;
     expect(sent).toMatchObject({ email: 'asha@college.edu', scope: 'site', reason: 'Used a second account in a contest' });
-    expect(sent.until).toBe(new Date(2099, 0, 2, 10, 30).getTime());
+    // Browser runs in Asia/Kolkata (playwright.config.ts), so compare against IST regardless of runner TZ.
+    expect(sent.until).toBe(Date.parse('2099-01-02T10:30:00+05:30'));
     await expect(banRow(page, 'asha@college.edu')).toContainText('Site');
 
     await page.getByRole('button', { name: 'Lift ban of asha@college.edu' }).click();

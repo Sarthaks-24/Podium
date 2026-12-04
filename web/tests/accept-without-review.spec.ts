@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 import { json, mockApi, problemFixtures, summaryOf, T0 } from './mocks/problems';
-import { formatDateTime } from '../src/lib/format';
 
 test('accepts eligible AI drafts with a reason, shows refusals and updates the badge', async ({ page }) => {
   await mockApi(page);
@@ -69,7 +68,8 @@ test('accepts eligible AI drafts with a reason, shows refusals and updates the b
   await page.goto('/admin/problems/1');
   await expect(page.getByText('The AI assistant wrote this draft. Read the statement, the solutions and the tests before you use it. Students see it only after it is validated and either reviewed or accepted without review, in a contest or in battles. The AI draft tag goes when you change and save the statement or a solution.', { exact: true })).toBeVisible();
   await expect(page.getByText('reviewer@example.com')).toBeVisible();
-  await expect(page.locator('.acceptance-note time')).toHaveText(formatDateTime(T0));
+  // Browser runs in Asia/Kolkata (playwright.config.ts); T0 (2026-10-16T20:39:52.359Z) is 17 Oct 2026 02:09 IST.
+  await expect(page.locator('.acceptance-note time')).toHaveText('17 Oct 2026 02:09');
   await expect(page.getByText('Reviewed generated tests')).toBeVisible();
 
   await page.getByRole('button', { name: 'Withdraw acceptance' }).click();

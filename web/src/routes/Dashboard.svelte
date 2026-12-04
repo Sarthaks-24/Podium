@@ -220,11 +220,9 @@
     border-bottom: var(--rule) solid var(--line);
   }
 
-  /* Four tabs do not fit a phone in one row: they wrap rather than scroll the page. */
-  @media (width < 768px) {
-    .tab-row :global(.tabs) {
-      flex-wrap: wrap;
-    }
+  /* Tabs wrap when the bar is narrower than all nine owner tabs rather than overflowing the page. */
+  .tab-row :global(.tabs) {
+    flex-wrap: wrap;
   }
 
   .panels {

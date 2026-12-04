@@ -1,15 +1,8 @@
-# Runs on every push: gofmt, go vet, Go tests, svelte-check, ESLint, Vitest
-# (the `make check` target), plus a Linux release build and the size
-# budget of a student's first load (web/scripts/size-budget.mjs). The e2e job runs
-# the mocked Playwright suite against the Vite dev server, without the
-# pixel baselines: their references are Windows renders kept in the
-# git-ignored cache/, so they run only on the owner's machine. A third job
-# installs isolate on the ubuntu-24.04 runner (cgroup v2) with the VM's own
-# install.sh steps and runs the hostile-program suite (`make
-# sandbox-test`) and `podium-judge selftest`, the check the VM runs after
-# an install or a compiler update (B1.9). If the runner ever cannot host
-# isolate, the sandbox job fails at its install step, not silently; the VM
-# check stays `sudo -u judge podium-judge selftest`.
+# Runs on every push: Go checks, race detector, web checks + release build +
+# size budget, mocked Playwright e2e (4 shards), and the isolate sandbox suite
+# + podium-judge selftest (3 parallel slices). Every job runs in parallel so
+# CI finishes in ~5 minutes while covering the exact same gates as `make check`,
+# `make build`, `make sandbox-test`, and `podium-judge selftest`.
 name: ci
 
 # Push only: the owner is the sole developer and opens no pull requests.
@@ -25,9 +18,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  check-go:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      # tools/b2-calls-test.sh counts B2 list calls with real rclone.
+      - run: sudo apt-get install -y --no-install-recommends rclone
+      - name: gofmt, tidy, vet and shell tests
+        run: |
+          out=$(cd server && gofmt -l .)
+          test -z "$out" || { echo "gofmt needed:"; echo "$out"; exit 1; }
+          cd server && go mod tidy -diff
+          go vet ./...
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go vet -tags sandbox,fakeai ./...
+          cd ..
+          bash tools/install-test.sh
+          bash tools/reset-boxes-test.sh
+          bash tools/podium-alert-test.sh
+          bash tools/offsite-test.sh
+          bash tools/b2-calls-test.sh
+          bash tools/sandbox-wrapper-test.sh
+          bash tools/deploy-test.sh
+      - name: Go unit tests
+        run: cd server && go test -count=1 ./...
+      - name: Go vulnerability scan
+        run: cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+  check-race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      # The race detector needs cgo, which the Ubuntu runner has (gcc).
+      - run: cd server && go test -race ./...
+
+  check-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -42,26 +82,21 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: cd web && npm ci
-      # tools/b2-calls-test.sh counts B2 list calls with real rclone.
-      - run: sudo apt-get install -y --no-install-recommends rclone
-      - run: make check
-      # The race detector needs cgo, which the Ubuntu runner has (gcc).
-      - run: cd server && go test -race ./...
+      - run: cd web && npm run check && npm run lint && npm test
       - run: make build
       # A student's first load (entry script, its preloads, the stylesheets)
       # against the gzip budget in web/scripts/size-budget.mjs (v2 P6 F8.3).
       - name: web size budget
         run: cd web && npm run size
-      # Known vulnerabilities in the Go toolchain and modules the code reaches,
-      # and in the packages the web app ships (dev tooling left out).
-      - name: vulnerability scan
-        run: |
-          cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
-          cd ../web && npm audit --omit=dev --audit-level=high
+      - name: web vulnerability scan
+        run: cd web && npm audit --omit=dev --audit-level=high
 
   e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    env:
+      # Match playwright.config.ts timezoneId so Node and Chromium agree on local times.
+      TZ: Asia/Kolkata
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +130,11 @@ jobs:
 
   sandbox:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [calib, worker, selftest]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -107,11 +146,19 @@ jobs:
       # The VM's install steps: compilers and runtimes, isolate with its
       # cgroup keeper and tmpfs box root, testlib.h, the judge user.
       - run: sudo deploy/install.sh packages isolate testlib users
-      # The tests run as user judge, which cannot read the checkout under
-      # /home/runner when that is not world-readable: judge a copy (C2-012).
-      - run: cp -r problems /tmp/podium-problems && chmod -R a+rX /tmp/podium-problems
-      - run: make sandbox-test SANDBOX_EXAMPLES=/tmp/podium-problems
-      - name: podium-judge selftest
+      - if: matrix.part == 'calib'
+        name: hostile-program suite (calib)
+        run: |
+          cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -tags sandbox -o bin/calib.test ./internal/judge/calib
+          cd .. && bash tools/sandbox-test.sh server/bin/calib.test -test.v -test.timeout 10m
+      - if: matrix.part == 'worker'
+        name: judge worker acceptance suite
+        run: |
+          cp -r problems /tmp/podium-problems && chmod -R a+rX /tmp/podium-problems
+          cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go test -c -tags sandbox -o bin/worker.test ./internal/worker
+          cd .. && bash tools/sandbox-test.sh server/bin/worker.test -test.v -test.timeout 20m -examples /tmp/podium-problems
+      - if: matrix.part == 'selftest'
+        name: podium-judge selftest
         run: |
           cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/podium-judge ./cmd/podium-judge
           sudo install -m 755 bin/podium-judge /usr/local/bin/podium-judge
