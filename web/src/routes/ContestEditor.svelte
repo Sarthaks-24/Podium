@@ -946,7 +946,7 @@
     <PageState kind="error" message={page.error} onretry={load} />
   {/if}
 {:else}
-  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} current="settings">
+  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} exam={contest.exam_mode} current="settings">
     {#snippet actions()}
       <div class="publish-row">
         <p class="publish-line"><MonoDigits text={statusLine} /></p>

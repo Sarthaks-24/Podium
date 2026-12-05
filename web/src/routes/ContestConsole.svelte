@@ -563,6 +563,7 @@
     title={contest.title}
     state={contest.state}
     published={contest.published}
+    exam={contest.exam_mode}
     current="console"
     {unanswered}
     actions={timeActions}
@@ -579,7 +580,6 @@
       <button type="button" class="btn btn-secondary btn-compact" onclick={() => (extendOpen = true)}>Extend</button>
       <button type="button" class="btn btn-secondary btn-compact" onclick={() => (extraOpen = true)}>Extra time</button>
       <button type="button" class="btn btn-secondary btn-compact" onclick={() => (banOpen = true)}>Ban a student</button>
-      {#if contest.exam_mode}<a class="btn btn-secondary btn-compact" href="/admin/contests/{encodeURIComponent(id)}/exam">Exam page</a>{/if}
       {#if contest.paused}
         <button type="button" class="btn btn-primary btn-compact" onclick={resume}>Resume judging</button>
       {:else}

@@ -1,11 +1,12 @@
 <!--
   ContestAdminNav: the header of the organiser screens for one contest:
   the trail, the contest's title with its state word, and the tabs Setup,
-  Live (with the unanswered count) and Results, then "Student view". The
-  count comes from the `unanswered` prop when the screen has it, otherwise
-  from one request, and a failed request shows no count. The similar-code
-  page has no tab and is named in the trail. The links wrap onto a second
-  row on narrow screens, so the page never scrolls sideways at 320 px.
+  Live (with the unanswered count), Results, and Exam (when exam mode is on),
+  then "Student view". The count comes from the `unanswered` prop when the
+  screen has it, otherwise from one request, and a failed request shows no
+  count. The similar-code page has no tab and is named in the trail. The links
+  wrap onto a second row on narrow screens, so the page never scrolls sideways
+  at 320 px.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -21,11 +22,12 @@
     /** False shows the state word "Draft"; left out, the state alone decides. */
     published?: boolean;
     current: 'settings' | 'console' | 'results' | 'integrity' | 'exam';
+    exam?: boolean;
     unanswered?: number;
     actions?: Snippet;
   }
 
-  let { id, slug, title, state: contestState, published, current, unanswered, actions }: Props = $props();
+  let { id, slug, title, state: contestState, published, current, exam = false, unanswered, actions }: Props = $props();
 
   let fetched = $state<number | null>(null);
   const count = $derived(unanswered ?? fetched ?? 0);
@@ -35,8 +37,9 @@
     { id: 'settings', label: 'Setup', href: base },
     { id: 'console', label: 'Live', href: `${base}/console` },
     { id: 'results', label: 'Results', href: `${base}/results` },
-  ] as const);
-  const here = $derived(current === 'integrity' ? 'Similar code' : current === 'exam' ? 'Exam' : (links.find((l) => l.id === current)?.label ?? ''));
+    ...(exam ? [{ id: 'exam', label: 'Exam', href: `${base}/exam` }] : []),
+  ]);
+  const here = $derived(current === 'integrity' ? 'Similar code' : (links.find((l) => l.id === current)?.label ?? (current === 'exam' ? 'Exam' : '')));
 
   $effect(() => {
     if (unanswered !== undefined) return;
