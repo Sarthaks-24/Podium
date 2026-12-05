@@ -179,8 +179,9 @@ func (s *Service) Ban(ctx context.Context, in BanInput, by Actor) (*Ban, error) 
 			return nil, err
 		}
 	}
+	var afterBanned func()
 	if s.OnBanned != nil {
-		if err := s.OnBanned(ctx, tx, a.ID, in.Scope); err != nil {
+		if afterBanned, err = s.OnBanned(ctx, tx, a.ID, in.Scope); err != nil {
 			return nil, err
 		}
 	}
@@ -199,6 +200,9 @@ func (s *Service) Ban(ctx context.Context, in BanInput, by Actor) (*Ban, error) 
 		return nil, err
 	}
 	s.sessionsEnded(ended)
+	if afterBanned != nil {
+		afterBanned()
+	}
 	return b, nil
 }
 

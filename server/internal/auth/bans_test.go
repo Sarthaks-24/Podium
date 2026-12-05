@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -368,5 +369,28 @@ func TestBannedErrorCarriesTheEnd(t *testing.T) {
 	var be *auth.BannedError
 	if !errors.As(err, &be) || be.Until == nil || *be.Until != 5 {
 		t.Errorf("end lost: %+v", be)
+	}
+}
+
+func TestBanHookErrorRollsBack(t *testing.T) {
+	f := newBanFixture(t)
+	afterCalled := false
+	hookErr := errors.New("hook failed")
+	f.s.OnBanned = func(_ context.Context, _ *sql.Tx, _ int64, _ string) (func(), error) {
+		return func() { afterCalled = true }, hookErr
+	}
+	_, err := f.s.Ban(context.Background(), auth.BanInput{
+		Email:  "stu@college.edu",
+		Scope:  auth.BanBattles,
+		Reason: "Testing rollback on hook error",
+	}, f.actor(ownerEmail))
+	if !errors.Is(err, hookErr) {
+		t.Fatalf("Ban error = %v, want %v", err, hookErr)
+	}
+	if afterCalled {
+		t.Error("after callback ran despite hook error")
+	}
+	if f.active(auth.BanBattles, 0) {
+		t.Error("ban row persisted after hook error")
 	}
 }

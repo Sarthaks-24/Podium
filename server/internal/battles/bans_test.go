@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Sarthaks-24/podium/internal/auth"
+	"github.com/Sarthaks-24/podium/internal/events"
 )
 
 // banUser inserts a live ban of scope on the user, as the bans service would.
@@ -168,5 +169,32 @@ func TestBanClosesHostedWaitingRoom(t *testing.T) {
 	}
 	if state != "closed" {
 		t.Errorf("hosted waiting room state after banning host = %q, want closed", state)
+	}
+}
+
+func TestBanPushesLobbyAfterCommit(t *testing.T) {
+	ctx := context.Background()
+	r := newRoomRig(t)
+	h := &events.Hub{}
+	r.svc.Hub = h
+	asvc := &auth.Service{DB: r.svc.DB, Now: r.svc.Now, OnBanned: r.svc.OnBanned}
+	if _, err := r.svc.DB.Exec(`INSERT INTO users (id, email, name, role, created_at) VALUES (99, 'owner@college.edu', 'Owner', 'owner', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	owner := auth.Actor{ID: 99, Email: "owner@college.edu", Role: auth.Owner}
+
+	room := r.create(t, 1)
+	p := listen(t, h, 1, false)
+	r.joinAll(t, room.Code, 2)
+	waitFor(t, "join snapshot", func() bool { return p.n() > 0 && len(p.last().Room.Players) == 2 })
+	before := p.n()
+
+	if _, err := asvc.Ban(ctx, auth.BanInput{Email: "u2@college.edu", Scope: auth.BanBattles, Reason: "Spamming waiting rooms"}, owner); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "ban snapshot", func() bool { return p.n() > before })
+	got := p.last()
+	if len(got.Room.Players) != 1 || !got.Room.Players[0].Me {
+		t.Fatalf("lobby snapshot still has banned player: %+v", got.Room.Players)
 	}
 }

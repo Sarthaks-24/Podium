@@ -128,8 +128,9 @@ type Service struct {
 
 	// OnBanned, when set, runs inside Ban's transaction after the ban row
 	// is written (battles: remove from waiting rooms on a battles or site
-	// ban, V225-48). An error rolls the ban back.
-	OnBanned func(ctx context.Context, tx *sql.Tx, userID int64, scope string) error
+	// ban, V225-48, V226-11). An error rolls the ban back. The optional
+	// after function runs only after the transaction commits.
+	OnBanned func(ctx context.Context, tx *sql.Tx, userID int64, scope string) (after func(), err error)
 
 	// org caches the site settings (site.go).
 	org orgCache
