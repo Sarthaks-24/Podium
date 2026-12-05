@@ -86,6 +86,7 @@ test('a let back refreshes the ended screen into the contest', async ({ page }) 
   await page.addInitScript(() => {
     let el: Element | null = null;
     Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => el });
+    Document.prototype.hasFocus = () => true;
     (window as unknown as { leaveFullscreen: () => void }).leaveFullscreen = () => {
       el = null;
       document.dispatchEvent(new Event('fullscreenchange'));

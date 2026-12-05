@@ -11,6 +11,7 @@ const KEY = 'podium-exam-window:week-6';
 async function inFullScreen(page: Page) {
   await page.addInitScript(() => {
     Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => document.documentElement });
+    Document.prototype.hasFocus = () => true;
   });
 }
 

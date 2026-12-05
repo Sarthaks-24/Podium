@@ -409,9 +409,10 @@ test('C4: exam_let_back SSE event plus refetch remounts Workspace only once', as
   myExam.exits = 0;
   myExam.allowed = 1;
   myExam.ended = false;
+  const refetch = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/contests/week-6' && r.request().method() === 'GET');
   api.stream.push({ type: 'contest', data: { slug: 'week-6', exam_let_back: true } });
   await expect(page.getByRole('heading', { name: 'Exam ended' })).toHaveCount(0);
-  // Wait long enough for the coalesced contest refetch (0..3000 ms jitter) to land.
-  await page.waitForTimeout(3_500);
+  await refetch;
+  await page.waitForTimeout(100);
   expect(workspaceLoads).toBe(before + 1);
 });
