@@ -385,12 +385,18 @@ func (s *Service) Players(ctx context.Context) ([]PlayerRow, error) {
 		return nil, err
 	}
 	rows.Close()
-	for i := range out {
-		b, err := s.blockedTx(ctx, s.DB, out[i].UserID)
+	if len(out) > 0 {
+		ids := make([]int64, len(out))
+		for i := range out {
+			ids[i] = out[i].UserID
+		}
+		blocked, err := auth.BlockedAmong(ctx, s.DB, ids, s.now(), auth.BanSite, auth.BanBattles)
 		if err != nil {
 			return nil, err
 		}
-		out[i].Blocked = b != nil
+		for i := range out {
+			out[i].Blocked = blocked[out[i].UserID]
+		}
 	}
 	return out, nil
 }

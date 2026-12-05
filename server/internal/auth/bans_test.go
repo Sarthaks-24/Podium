@@ -394,3 +394,47 @@ func TestBanHookErrorRollsBack(t *testing.T) {
 		t.Error("ban row persisted after hook error")
 	}
 }
+
+func TestBlockedAmongMatchesActiveBan(t *testing.T) {
+	f := newBanFixture(t)
+	ctx := context.Background()
+	owner := f.actor(ownerEmail)
+	u1 := f.actor("stu@college.edu").ID
+	u2 := f.actor("stu2@college.edu").ID
+	u3 := f.actor(roleEmails[auth.Organiser]).ID
+
+	// Site ban on u1, battles ban on u2, expired battles ban on u3.
+	if _, err := f.s.Ban(ctx, auth.BanInput{Email: "stu@college.edu", Scope: auth.BanSite, Reason: banReason}, owner); err != nil {
+		t.Fatal(err)
+	}
+	b2, err := f.s.Ban(ctx, auth.BanInput{Email: "stu2@college.edu", Scope: auth.BanBattles, Reason: banReason}, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := f.c.now().Add(-time.Minute).UnixMilli()
+	if _, err := f.s.DB.Exec(`INSERT INTO bans (user_id, scope, reason, at, until) VALUES (?, 'battles', 'expired', 0, ?)`, u3, past); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(label string) {
+		t.Helper()
+		got, err := auth.BlockedAmong(ctx, f.s.DB, []int64{u1, u2, u3}, f.c.now(), auth.BanSite, auth.BanBattles)
+		if err != nil {
+			t.Fatalf("%s: BlockedAmong: %v", label, err)
+		}
+		for _, id := range []int64{u1, u2, u3} {
+			ab, err := auth.ActiveBan(ctx, f.s.DB, id, auth.BanBattles, 0, f.c.now())
+			if err != nil {
+				t.Fatalf("%s: ActiveBan(%d): %v", label, id, err)
+			}
+			if got[id] != (ab != nil) {
+				t.Errorf("%s: user %d BlockedAmong=%v, ActiveBan!=nil=%v", label, id, got[id], ab != nil)
+			}
+		}
+	}
+	check("before lift")
+	if err := f.s.Lift(ctx, b2.ID, "Lifting ban for test check", owner); err != nil {
+		t.Fatal(err)
+	}
+	check("after lift")
+}

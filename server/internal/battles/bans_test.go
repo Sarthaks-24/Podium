@@ -198,3 +198,28 @@ func TestBanPushesLobbyAfterCommit(t *testing.T) {
 		t.Fatalf("lobby snapshot still has banned player: %+v", got.Room.Players)
 	}
 }
+
+func TestPlayersMarksBlockedInBulk(t *testing.T) {
+	ctx := context.Background()
+	r := newRoomRig(t)
+	r.banUser(t, 1, "site", nil)
+	r.banUser(t, 2, "battles", nil)
+	past := r.now.Add(-time.Hour).UnixMilli()
+	r.banUser(t, 3, "battles", &past)
+	r.banUser(t, 4, "contests", nil)
+
+	rows, err := r.svc.Players(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]bool{}
+	for _, p := range rows {
+		got[p.UserID] = p.Blocked
+	}
+	want := map[int64]bool{1: true, 2: true, 3: false, 4: false}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("Players user %d blocked=%v, want %v", id, got[id], w)
+		}
+	}
+}

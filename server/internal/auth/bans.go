@@ -32,6 +32,7 @@ const (
 // Queryer is a database or a transaction.
 type Queryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // Ban is one row of the bans table. At, Until and LiftedAt are Unix
@@ -292,6 +293,54 @@ func ActiveBan(ctx context.Context, q Queryer, userID int64, scope string, conte
 		return nil, err
 	}
 	return b, nil
+}
+
+// BlockedAmong reports which userIDs have a live ban at now in any of scopes.
+// A database error is returned and never treated as unblocked.
+func BlockedAmong(ctx context.Context, q Queryer, userIDs []int64, now time.Time, scopes ...string) (map[int64]bool, error) {
+	out := make(map[int64]bool)
+	if len(userIDs) == 0 || len(scopes) == 0 {
+		return out, nil
+	}
+	scopePlaceholders := strings.TrimSuffix(strings.Repeat("?,", len(scopes)), ",")
+	nowMs := now.UnixMilli()
+	const chunk = 500
+	for start := 0; start < len(userIDs); start += chunk {
+		end := start + chunk
+		if end > len(userIDs) {
+			end = len(userIDs)
+		}
+		part := userIDs[start:end]
+		userPlaceholders := strings.TrimSuffix(strings.Repeat("?,", len(part)), ",")
+		args := make([]any, 0, len(part)+1+len(scopes))
+		for _, id := range part {
+			args = append(args, id)
+		}
+		args = append(args, nowMs)
+		for _, sc := range scopes {
+			args = append(args, sc)
+		}
+		rows, err := q.QueryContext(ctx, `SELECT DISTINCT b.user_id FROM bans b
+			WHERE b.user_id IN (`+userPlaceholders+`) AND `+liveBan+` AND b.scope IN (`+scopePlaceholders+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var uid int64
+			if err := rows.Scan(&uid); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[uid] = true
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // ListBans returns bans, newest first, with the person's email. An
