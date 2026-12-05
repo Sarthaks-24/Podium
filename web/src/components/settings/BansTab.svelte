@@ -14,6 +14,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Dialog from '../Dialog.svelte';
+  import MonoDigits from '../MonoDigits.svelte';
   import { errorText, getJSON, sendJSON } from '../../lib/api';
   import { formatDateTime } from '../../lib/format';
   import { settingsRefused } from '../../lib/people';
@@ -272,8 +273,8 @@
               <th scope="row" class="person">{b.email}{#if b.name !== ''}<span class="muted note">{b.name}</span>{/if}</th>
               <td class="cell"><span class="cell-label">Scope</span>{scopeLabel(b.scope)}{#if b.contest_id !== null}<span class="muted note">{contestTitle(b)}</span>{/if}</td>
               <td class="cell"><span class="cell-label">Reason</span>{b.reason}{#if b.lift_reason !== ''}<span class="muted note">Lifted{#if b.lifted_by_email !== ''} by {b.lifted_by_email}{/if}: {b.lift_reason}</span>{/if}</td>
-              <td class="cell"><span class="cell-label">Made</span>{formatDateTime(b.at)}{#if b.by_email !== ''}<span class="muted note">{b.by_email}</span>{/if}</td>
-              <td class="cell"><span class="cell-label">Ends</span>{#if b.until !== null}{formatDateTime(b.until)}{:else}<span class="muted">No end date</span>{/if}</td>
+              <td class="cell"><span class="cell-label">Made</span><MonoDigits text={formatDateTime(b.at)} />{#if b.by_email !== ''}<span class="muted note">{b.by_email}</span>{/if}</td>
+              <td class="cell"><span class="cell-label">Ends</span>{#if b.until !== null}<MonoDigits text={formatDateTime(b.until)} />{:else}<span class="muted">No end date</span>{/if}</td>
               <td class="cell"><span class="cell-label">Status</span>{statusOf(b)}</td>
               <td class="cell actions">
                 {#if statusOf(b) === 'Active'}
@@ -328,7 +329,19 @@
   <Dialog open={lifting !== null} onclose={() => (lifting = null)} title={lifting ? `Lift ban of ${lifting.email}` : 'Lift ban'} kind="small" {busy}>
     {#if lifting}
       <form class="reason-form" novalidate onsubmit={submitLift}>
-        <p class="muted">The {scopeLabel(lifting.scope).toLowerCase()} ban ends now and the person can use the site again.</p>
+        <p class="muted">
+          {#if lifting.scope === 'site'}
+            The site ban ends now and the person can sign in and use the site again.
+          {:else if lifting.scope === 'contests'}
+            The contests ban ends now and the person can enter contests again.
+          {:else if lifting.scope === 'contest'}
+            The contest ban ends now and the person can enter this contest again.
+          {:else if lifting.scope === 'battles'}
+            The battles ban ends now and the person can join battles again.
+          {:else}
+            The {scopeLabel(lifting.scope).toLowerCase()} ban ends now.
+          {/if}
+        </p>
         <div class="field">
           <label for="lift-reason">Reason</label>
           <textarea id="lift-reason" class="input" rows="3" maxlength="500" bind:value={liftReason} aria-required="true"></textarea>

@@ -16,7 +16,8 @@
   import PageState from '../../components/PageState.svelte';
   import { formatDateTime } from '../../lib/format';
   import { setTitle } from '../../lib/head';
-  import { getJSON } from '../../lib/api';
+  import { ApiError, getJSON } from '../../lib/api';
+  import type { BanNote } from '../../lib/bans';
   import { loader } from '../../lib/loader.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { routeTitle } from '../../lib/routing';
@@ -27,8 +28,17 @@
 
   let name = $state('');
   let switchedOff = $state(true);
+  let ban = $state<BanNote | null>(null);
   const page = loader(
-    () => getBattleName(),
+    async () => {
+      ban = null;
+      try {
+        return await getBattleName();
+      } catch (e) {
+        if (e instanceof ApiError && e.ban) ban = e.ban;
+        throw e;
+      }
+    },
     (n) => (name = n.name),
   );
 
@@ -102,7 +112,7 @@
     {/if}
   {/await}
 {:else if page.state === 'forbidden'}
-  <Refusal kind="blocked" />
+  <Refusal kind="blocked" {ban} />
 {:else if page.state !== 'ready'}
   <PageState kind="error" message={page.error} onretry={() => void page.load()} />
 {:else}

@@ -190,4 +190,48 @@ test.describe('F3b: the console and the student', () => {
     await page.goto('/contests/week-6');
     await expect(page.getByRole('main')).toContainText("You can't take part in Week 6 contest until the organiser lifts the ban.");
   });
+
+  test('E3: a timed battles ban shows its end date on /battles', async ({ page }) => {
+    const until = Date.now() + 2 * 86_400_000;
+    await mockApi(page, { who: 'student', phase: 'during' });
+    await page.route('**/api/me', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: 7, email: 'student7@college.edu', name: 'Asha Rao', role: 'student', battles_on: true }),
+      }),
+    );
+    await page.route('**/api/battles/me/name', (route) =>
+      route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'battle_blocked', message: 'Blocked', ban: { scope: 'battles', until } } }),
+      }),
+    );
+    await page.route('**/api/battles/me', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
+    await page.route('**/api/battles/leaderboard', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }));
+    await page.goto('/battles');
+    await expect(page.getByRole('main')).toContainText(/You can.t play battles until \d{1,2} \w{3} \d{4} \d\d:\d\d\./);
+  });
+
+  test('E4 and E5: Lift ban shows scope-specific copy and disables Close while pending', async ({ page }) => {
+    await open(page);
+    await ready(page);
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route('**/api/admin/bans/*/lift', async (route) => {
+      await held;
+      await route.fulfill({ status: 204 });
+    });
+    await page.getByRole('button', { name: 'Lift ban of kabir@college.edu' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Lift ban of kabir@college.edu' });
+    await expect(dialog).toContainText('The battles ban ends now and the person can join battles again.');
+    await dialog.getByLabel('Reason').fill('Confirmed this was a mistake');
+    await dialog.getByRole('button', { name: 'Lift ban', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: /^Close/ })).toBeDisabled();
+    release();
+    await expect(dialog).toBeHidden();
+  });
 });

@@ -107,7 +107,7 @@
   {#if title}
     <div class="dialog-head">
       <h2 id={titleId} tabindex="-1" bind:this={heading}>{title}</h2>
-      <button type="button" class="btn btn-quiet btn-compact" aria-label={closeLabel ?? `Close ${title.toLowerCase()}`} title="Close" onclick={onclose}>
+      <button type="button" class="btn btn-quiet btn-compact" disabled={busy} aria-label={closeLabel ?? `Close ${title.toLowerCase()}`} title="Close" onclick={onclose}>
         <Icon name="x" />
       </button>
     </div>
