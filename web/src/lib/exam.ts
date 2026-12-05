@@ -91,7 +91,7 @@ async function openWindowInner(api: string, slug: string, gen: number): Promise<
   setExamWindow(id);
   while (gen === windowGen) {
     try {
-      return await claimWindow(api, false);
+      return await sendClaim(api, false);
     } catch (e) {
       if (e instanceof ApiError && e.status >= 400 && e.status < 500) throw e;
       await new Promise<void>((resolve) => {
@@ -107,8 +107,7 @@ async function openWindowInner(api: string, slug: string, gen: number): Promise<
   return true;
 }
 
-/** Asks the server whether this window is the current one; take over makes it so. */
-export async function claimWindow(api: string, takeOver: boolean): Promise<boolean> {
+async function sendClaim(api: string, takeOver: boolean): Promise<boolean> {
   try {
     await sendJSON('POST', `${api}/exam/window`, { window_id: windowId, take_over: takeOver });
     return true;
@@ -118,6 +117,13 @@ export async function claimWindow(api: string, takeOver: boolean): Promise<boole
   }
 }
 
+/** Asks the server whether this window is the current one; take over makes it so. */
+export async function claimWindow(api: string, takeOver: boolean): Promise<boolean> {
+  await windowReady;
+  if (!windowId) return true;
+  return sendClaim(api, takeOver);
+}
+
 /** Stops sending the window id, when the exam layer goes away. */
 export function closeWindow(): void {
   windowGen++;
@@ -125,6 +131,7 @@ export function closeWindow(): void {
   windowCancel = null;
   channel?.close();
   channel = null;
+  windowId = '';
   setExamWindow('');
 }
 
