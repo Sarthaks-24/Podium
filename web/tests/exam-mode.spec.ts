@@ -22,6 +22,12 @@ async function fakeFullscreen(page: Page) {
       hidden = h;
       document.dispatchEvent(new Event('visibilitychange'));
     };
+    let focused = true;
+    Document.prototype.hasFocus = () => focused;
+    (window as unknown as { setFocused: (f: boolean, dispatch?: boolean) => void }).setFocused = (f: boolean, dispatch = true) => {
+      focused = f;
+      if (dispatch) window.dispatchEvent(new Event(f ? 'focus' : 'blur'));
+    };
     Element.prototype.requestFullscreen = () => {
       w.fullscreenRequests++;
       el = document.documentElement;
@@ -279,4 +285,62 @@ test('a later contest reload clears Exam ended even when SSE misses let-back', a
   myExam.ended = false;
   api.stream.push({ type: 'contest', data: { slug: 'week-6' } });
   await expect(page.getByRole('heading', { name: 'Exam ended' })).toHaveCount(0, { timeout: 10_000 });
+});
+
+const setFocused = (page: Page, f: boolean, dispatch = true) =>
+  page.evaluate(({ v, d }) => (window as unknown as { setFocused: (f: boolean, dispatch?: boolean) => void }).setFocused(v, d), { v: f, d: dispatch });
+
+test('switching to a windowed app counts as one exit after grace and combined events count once', async ({ page }) => {
+  await page.clock.install();
+  const api = await startExam(page);
+  await setFocused(page, false);
+  await page.clock.runFor(350);
+  await expect.poll(() => api.exitPosts.length).toBe(1);
+  await setFocused(page, true);
+  const cover = page.getByRole('alertdialog', { name: 'You left the exam window' });
+  await expect(cover).toContainText('You left the exam window. The clock is still running. Exits left: 2.');
+  await expect(cover.getByRole('button', { name: 'Return to the exam' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cover).toHaveCount(0);
+
+  // Blur, hide, leave full screen, then come back in reverse: one exit in total.
+  await setFocused(page, false);
+  await setHidden(page, true);
+  await leave(page);
+  await page.getByRole('button', { name: 'Return to full screen' }).click();
+  await setHidden(page, false);
+  await setFocused(page, true);
+  await page.clock.runFor(500);
+  expect(api.exitPosts).toHaveLength(2);
+});
+
+test('a brief focus flicker within 100 ms does not count as an exit', async ({ page }) => {
+  await page.clock.install();
+  const api = await startExam(page);
+  await setFocused(page, false);
+  await page.clock.runFor(100);
+  await setFocused(page, true);
+  await page.clock.runFor(500);
+  expect(api.exitPosts).toHaveLength(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+});
+
+test('the 1 s backstop counts an exit when focus is lost without a blur event', async ({ page }) => {
+  await page.clock.install();
+  const api = await startExam(page);
+  await setFocused(page, false, false);
+  await page.clock.runFor(1_400);
+  await expect.poll(() => api.exitPosts.length).toBe(1);
+});
+
+test('using Run and the editor controls does not post an exit', async ({ page }) => {
+  await page.clock.install();
+  const api = await startExam(page);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect.poll(() => api.runs.length).toBe(1);
+  await page.clock.runFor(500);
+  await page.locator('.cm-content').click();
+  await page.keyboard.type('x');
+  await page.clock.runFor(500);
+  expect(api.exitPosts).toHaveLength(0);
 });

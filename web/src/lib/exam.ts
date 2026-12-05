@@ -1,11 +1,12 @@
 /**
- * Exam mode in the page (V225-10, V225-27), loaded only when a contest is
- * in exam mode so it stays out of the student's first load. It posts each
- * full-screen exit to the server at once with its own client id and resends
- * the same id until the server answers, so a flaky connection never counts
- * an exit twice or loses one. It blocks the dev tools keys and the context
- * menu, and posts one sign for each blocked press; a sign is a hint for the
- * organiser, never proof, and never ends an attempt.
+ * Exam mode in the page (V225-10, V225-27, V226-8), loaded only when a contest
+ * is in exam mode so it stays out of the student's first load. It posts each
+ * leave from the exam (leaving full screen, hiding the page, or losing window
+ * focus for more than BLUR_GRACE_MS) to the server at once with its own client
+ * id and resends the same id until the server answers, so a flaky connection
+ * never counts an exit twice or loses one. It blocks the dev tools keys and
+ * the context menu, and posts one sign for each blocked press; a sign is a
+ * hint for the organiser, never proof, and never ends an attempt.
  */
 import { ApiError, sendJSON, setExamWindow } from './api';
 
@@ -18,6 +19,9 @@ export interface ExitAnswer {
 
 /** How long to wait before resending an exit nobody answered, in ms. */
 export const RESEND_MS = 2_000;
+
+/** How long window focus must stay away before focus loss alone counts as an exit, in ms (V226-8). */
+export const BLUR_GRACE_MS = 300;
 
 let windowId = '';
 let channel: BroadcastChannel | null = null;
@@ -136,9 +140,9 @@ export function isDevToolsKey(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' 
 
 /**
  * Starts watching: calls `onexit` with each answer, calls `onhidden` when
- * the page is hidden while still in full screen (V225-53), and blocks the
- * dev tools keys. Returns the function that stops it and drops any
- * unanswered resend.
+ * the page is hidden or unfocused while still in full screen (V225-53, V226-8),
+ * and blocks the dev tools keys. Returns the function that stops it and drops
+ * any unanswered resend, grace timer or backstop interval.
  */
 export function watchExam(api: string, onexit: (a: ExitAnswer) => void, onhidden?: () => void): () => void {
   let stopped = false;
@@ -159,20 +163,42 @@ export function watchExam(api: string, onexit: (a: ExitAnswer) => void, onhidden
       }
     }
   };
-  // Leaving full screen or hiding the page (another desktop, another tab, a
-  // minimised window) is one exit; it ends only when the page is back in
-  // full screen and visible, so doing both at once counts once.
-  let away = !document.fullscreenElement || document.hidden;
+  // Leaving full screen, hiding the page (another desktop, another tab, a
+  // minimised window), or losing focus for more than BLUR_GRACE_MS (a
+  // windowed app over the browser) is one exit; it clears only when all three
+  // are clear, so any mix counts once (V226-8, V226-15).
+  const isAway = () => !document.fullscreenElement || document.hidden || !document.hasFocus();
+  let away = isAway();
+  let graceTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearGrace = () => {
+    if (graceTimer !== null) {
+      clearTimeout(graceTimer);
+      graceTimer = null;
+    }
+  };
+  const recordExit = () => {
+    away = true;
+    if (document.fullscreenElement) onhidden?.();
+    void post(newId(), Date.now());
+  };
   const onLeave = () => {
-    const out = !document.fullscreenElement || document.hidden;
-    if (!out) {
+    if (!isAway()) {
+      clearGrace();
       away = false;
       return;
     }
     if (away) return;
-    away = true;
-    if (document.hidden && document.fullscreenElement) onhidden?.();
-    void post(newId(), Date.now());
+    if (!document.fullscreenElement || document.hidden) {
+      clearGrace();
+      recordExit();
+      return;
+    }
+    if (graceTimer !== null) return;
+    graceTimer = setTimeout(() => {
+      graceTimer = null;
+      if (stopped || away || !isAway()) return;
+      recordExit();
+    }, BLUR_GRACE_MS);
   };
   const onKey = (e: KeyboardEvent) => {
     if (!isDevToolsKey(e)) return;
@@ -185,12 +211,21 @@ export function watchExam(api: string, onexit: (a: ExitAnswer) => void, onhidden
   };
   document.addEventListener('fullscreenchange', onLeave);
   document.addEventListener('visibilitychange', onLeave);
+  window.addEventListener('blur', onLeave);
+  window.addEventListener('focus', onLeave);
+  window.addEventListener('pointerdown', onLeave, true);
   window.addEventListener('keydown', onKey, true);
   document.addEventListener('contextmenu', onMenu);
+  const checkInterval = setInterval(onLeave, 1_000);
   return () => {
     stopped = true;
+    clearGrace();
+    clearInterval(checkInterval);
     document.removeEventListener('fullscreenchange', onLeave);
     document.removeEventListener('visibilitychange', onLeave);
+    window.removeEventListener('blur', onLeave);
+    window.removeEventListener('focus', onLeave);
+    window.removeEventListener('pointerdown', onLeave, true);
     window.removeEventListener('keydown', onKey, true);
     document.removeEventListener('contextmenu', onMenu);
   };

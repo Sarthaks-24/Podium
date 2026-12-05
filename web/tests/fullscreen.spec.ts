@@ -25,6 +25,12 @@ async function fakeFullscreen(page: Page) {
       document.dispatchEvent(new Event('fullscreenchange'));
       return Promise.resolve();
     };
+    let focused = true;
+    Document.prototype.hasFocus = () => focused;
+    (window as unknown as { setFocused: (f: boolean) => void }).setFocused = (f: boolean) => {
+      focused = f;
+      window.dispatchEvent(new Event(f ? 'focus' : 'blur'));
+    };
   });
 }
 

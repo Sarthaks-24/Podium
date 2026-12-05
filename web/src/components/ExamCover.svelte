@@ -1,11 +1,12 @@
 <!--
-  ExamCover: the exam-mode layer of a contest page (V225-10, V225-27),
+  ExamCover: the exam-mode layer of a contest page (V225-10, V225-27, V226-8),
   loaded only for an exam contest so it stays out of the student's first
-  load. It watches full-screen exits and the dev tools keys (lib/exam.ts)
+  load. It watches exam exits (leaving full screen, hiding the page, or losing
+  window focus past the grace period) and the dev tools keys (lib/exam.ts)
   and shows what the server says: "Exits left: k" while the student is in
   full screen; a cover after they leave it, saying the clock still runs,
-  with one button that returns to full screen (focus lands on it); and,
-  after the exit limit, an ended screen that says the code is saved. The
+  with one button that returns to full screen or the exam (focus lands on it);
+  and, after the exit limit, an ended screen that says the code is saved. The
   covers fill the screen, so nothing behind them can be used.
   It also keeps the page to one window (V225-18): it claims this tab's window
   id, and when another window is the current one it shows a cover with one
