@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/contests"
@@ -212,7 +213,7 @@ func (d Deps) liftBan(w http.ResponseWriter, r *http.Request) {
 		d.banError(w, r, err)
 		return
 	}
-	d.recordContestBan(r.Context(), u, b, contests.AuditBanLifted, req.Reason)
+	d.recordContestBan(r.Context(), u, b, contests.AuditBanLifted, strings.TrimSpace(req.Reason))
 	d.nudgeBanned(b)
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -183,6 +183,21 @@ func TestResetName(t *testing.T) {
 	}
 }
 
+func TestSetNamePassesDBErrorThrough(t *testing.T) {
+	ctx := context.Background()
+	r := newRig(t)
+	if err := r.svc.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.svc.SetName(ctx, 1, "Fast Fox")
+	if err == nil {
+		t.Fatal("expected error on closed DB")
+	}
+	if errors.Is(err, ErrNoStudent) {
+		t.Fatalf("closed DB error was masked as ErrNoStudent: %v", err)
+	}
+}
+
 // withBlocked swaps the shipped (empty) list for a test list.
 func withBlocked(t *testing.T, words ...string) {
 	t.Helper()

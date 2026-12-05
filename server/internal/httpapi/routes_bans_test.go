@@ -242,3 +242,31 @@ func TestContestBanBlocksStandingsAndContestFeeds(t *testing.T) {
 		t.Errorf("banned student received announcement: %v", out)
 	}
 }
+
+func TestLiftContestBanTrimsAuditReason(t *testing.T) {
+	s := newSite(t)
+	r := newBattleRoles(s)
+	problem := s.importProblem(r.owner, "ban-trim-problem")
+	start := time.Now().Add(-time.Hour).Truncate(time.Minute)
+	cid := s.createContest(r.owner, "ban-trim", start, map[string]int64{"A": problem}, nil)
+
+	code, out := r.admin.do("POST", "/api/admin/bans", map[string]any{
+		"email": "asha@college.edu", "scope": "contest", "contest_id": cid, "reason": "Caught copying solutions",
+	}, s.srv.URL)
+	if code != 201 {
+		t.Fatalf("ban: %d %v", code, out)
+	}
+	id := int64(out["id"].(float64))
+	if code, out := r.admin.do("POST", fmt.Sprintf("/api/admin/bans/%d/lift", id), map[string]any{
+		"reason": "   Confirmed false alarm   ",
+	}, s.srv.URL); code != 204 {
+		t.Fatalf("lift: %d %v", code, out)
+	}
+	var details string
+	if err := s.db.QueryRow(`SELECT details FROM contest_audit WHERE contest_id = ? AND action = 'ban_lifted'`, cid).Scan(&details); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(details, `"reason":"Confirmed false alarm"`) {
+		t.Errorf("contest audit details not trimmed: %s", details)
+	}
+}

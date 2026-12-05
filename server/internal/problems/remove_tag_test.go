@@ -118,3 +118,28 @@ func TestRemoveTagMatchesStoredSpelling(t *testing.T) {
 		t.Errorf("tags = %q, %v; want [\"trees\"]", tags, err)
 	}
 }
+
+func TestRemoveTagFieldErrorFallback(t *testing.T) {
+	s := newBank(t)
+	h := &Handlers{Problems: s}
+	// Empty ids triggers FieldErrors{"ids": ...}; confirm bad_request carries the message.
+	r := httptest.NewRequest(http.MethodPost, "/api/admin/problems/tags/remove", strings.NewReader(`{"ids":[0],"tag":"graphs"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r = r.WithContext(auth.WithActor(r.Context(), auth.Actor{ID: 1, Email: "organiser@example.com", Role: auth.Organiser}))
+	w := httptest.NewRecorder()
+	h.RemoveProblemTag(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d %s", w.Code, w.Body.String())
+	}
+	var body struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error.Message == "" {
+		t.Errorf("expected non-empty error message, got %s", w.Body.String())
+	}
+}

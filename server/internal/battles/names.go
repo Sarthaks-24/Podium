@@ -156,7 +156,10 @@ func (s *Service) SetName(ctx context.Context, userID int64, raw string) (string
 	defer tx.Rollback()
 	var exists int
 	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM users WHERE id = ?", userID).Scan(&exists); err != nil {
-		return "", ErrNoStudent
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNoStudent
+		}
+		return "", err
 	}
 	want := squeeze(name)
 	rows, err := tx.QueryContext(ctx, "SELECT name FROM users WHERE id <> ?", userID)

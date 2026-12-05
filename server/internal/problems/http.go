@@ -1246,8 +1246,17 @@ func (d *Handlers) RemoveProblemTag(w http.ResponseWriter, r *http.Request) {
 		}
 		var fields FieldErrors
 		if errors.As(err, &fields) {
+			msg := fields["ids"]
+			if msg == "" {
+				for _, v := range fields {
+					if v != "" {
+						msg = v
+						break
+					}
+				}
+			}
 			httpx.WriteJSON(w, http.StatusBadRequest, map[string]httpx.APIError{"error": {
-				Code: "bad_request", Message: fields["ids"], Fields: fields,
+				Code: "bad_request", Message: msg, Fields: fields,
 			}})
 			return
 		}
