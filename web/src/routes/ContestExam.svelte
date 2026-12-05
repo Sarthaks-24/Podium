@@ -1,15 +1,16 @@
 <!--
   ContestExam: the organiser's Exam page for one contest, at
-  /admin/contests/{id}/exam (lazy, staff only, linked from the console). One
+  /admin/contests/{id}/exam (lazy, staff only, linked from the Exam tab). One
   table row per student who started: state, exits used of allowed, the last
   exit, how many signs were recorded and when the attempt ended. "Needs
   attention" keeps the students who were ended early, left full screen in the
   last 5 minutes or have a sign. Signs are signs, not proof. Per student:
-  "Let back in" (an ended attempt; a reason and optional extra minutes),
-  "Reset exits", "Exempt from full screen" and "Remove exemption". For the
-  contest: "Switch to record only" and "Switch to end the attempt". Every
-  action asks for a reason of 10 to 500 characters that staff read. The list
-  refreshes on a timer, because exits are recorded as they happen.
+  "Let back in" (an ended attempt; a reason, 0 to 20 exits allowed and optional
+  extra minutes), "Change exits allowed" (open non-exempt attempt; from exits
+  already used to 20), "Reset exits", "Exempt from full screen" and "Remove
+  exemption". For the contest: "Switch to record only" and "Switch to end the
+  attempt". Every action asks for a reason of 10 to 500 characters that staff
+  read. The list refreshes on a timer, because exits are recorded as they happen.
 
   Props: `id`, the contest number from the route.
 -->

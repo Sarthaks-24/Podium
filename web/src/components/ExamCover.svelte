@@ -97,7 +97,7 @@
     };
   });
 
-  // Staff let this student back in: the server allows one more exit.
+  // Staff let this student back in: optimistic reset until the contest refetch lands with the chosen allowance.
   $effect(() => {
     if (letBack > 0) {
       answer = { exits: 0, allowed: 1, ended: false };
