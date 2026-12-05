@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AUDIT_ACTIONS,
   allowedLanguages,
   anyExamOption,
   auditSummary,
@@ -420,5 +421,22 @@ describe('examRules', () => {
     expect(nonExempt[4]).toBe('On Windows, press the Windows key and N together, then turn on Do not disturb. On a Mac, open Control Centre and turn on a Focus.');
     const exempt = examRules({ exam_exit_limit: 3 }, true);
     expect(exempt.some((line) => line.includes('Do not disturb'))).toBe(false);
+  });
+});
+
+describe('E1 contest audit labels', () => {
+  it('labels ban, ban_lifted, exam_allowance and unlimited_submissions', () => {
+    for (const id of ['ban', 'ban_lifted', 'exam_allowance']) {
+      expect(AUDIT_ACTIONS.some((a) => a.id === id)).toBe(true);
+    }
+    const names = new Map([[7, 'Asha Rao']]);
+    expect(auditSummary({ action: 'ban', details: { user_id: 7 } }, names)).toBe('Banned Asha Rao from this contest');
+    expect(auditSummary({ action: 'ban_lifted', details: { user_id: 7 } }, names)).toBe('Lifted the contest ban of Asha Rao');
+    expect(auditSummary({ action: 'exam_allowance', details: { user_id: 7, previous: 1, exits: 3 } }, names)).toBe(
+      'Changed exits allowed for Asha Rao from 1 to 3',
+    );
+    expect(auditSummary({ action: 'settings', details: { changes: { unlimited_submissions: { from: false, to: true } } } })).toBe(
+      'Changed unlimited submissions from no to yes',
+    );
   });
 });

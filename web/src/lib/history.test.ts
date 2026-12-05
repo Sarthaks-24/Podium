@@ -71,6 +71,14 @@ describe('site audit (People History)', () => {
     expect(siteAuditSummary(row('keep_signed_in_changed', { sessions_ended: 2 }, ''))).toBe('Changed who stays signed in; 2 sessions ended');
     expect(SITE_ACTIONS.some((a) => a.id === 'keep_signed_in_changed')).toBe(true);
     expect(SITE_ACTIONS.some((a) => a.id === 'problem_deleted')).toBe(true);
+    for (const id of ['ban_made', 'ban_lifted', 'problem_accepted', 'problem_acceptance_withdrawn', 'problem_tags_removed']) {
+      expect(SITE_ACTIONS.some((a) => a.id === id)).toBe(true);
+    }
+    expect(siteAuditSummary(row('ban_made', { scope: 'battles', sessions_ended: 0 }))).toBe('Banned ta@college.edu (battles)');
+    expect(siteAuditSummary(row('ban_lifted', { scope: 'battles' }))).toBe('Lifted the battles ban of ta@college.edu');
+    expect(siteAuditSummary(row('problem_accepted', { slug: 'two-sum' }, ''))).toBe('Accepted problem two-sum without review');
+    expect(siteAuditSummary(row('problem_acceptance_withdrawn', { slug: 'two-sum' }, ''))).toBe('Withdrew acceptance of problem two-sum');
+    expect(siteAuditSummary(row('problem_tags_removed', { tag: 'dp', count: 2 }, ''))).toBe('Removed tag "dp" from 2 problems');
     // A later release may add actions; they show by name.
     expect(siteAuditSummary(row('something_new', {}, ''))).toBe('something_new');
   });

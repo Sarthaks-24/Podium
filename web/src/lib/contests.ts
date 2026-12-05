@@ -715,6 +715,8 @@ export const AUDIT_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'exam_exits_reset', label: 'Exam exits reset' },
   { id: 'exam_exempt', label: 'Exam full screen exemption' },
   { id: 'exam_on_limit', label: 'Exam limit rule changed' },
+  { id: 'ban', label: 'Student banned from the contest' },
+  { id: 'ban_lifted', label: 'Contest ban lifted' },
 ];
 
 /** The contest form's fields as the audit log names them. */
@@ -734,6 +736,7 @@ const AUDIT_FIELDS: Record<string, string> = {
   graded: 'graded',
   min_gap_s: 'gap between submissions',
   max_per_problem: 'submissions per problem',
+  unlimited_submissions: 'unlimited submissions',
   languages: 'languages',
   hold_reveal: 'hold the reveal',
   full_screen: 'full screen on start',
@@ -845,6 +848,10 @@ export function auditSummary(e: Pick<AuditEntry, 'action' | 'details'>, names?: 
         : `Removed full screen exemption for ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
     case 'exam_on_limit':
       return `Changed exam limit rule from ${str('from')} to ${str('to')}`;
+    case 'ban':
+      return `Banned ${names?.get(num('user_id')) || `user ${num('user_id')}`} from this contest`;
+    case 'ban_lifted':
+      return `Lifted the contest ban of ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
   }
   return e.action;
 }

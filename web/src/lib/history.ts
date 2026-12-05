@@ -144,6 +144,11 @@ export const SITE_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'points_adjusted', label: 'Contest points adjusted' },
   { id: 'points_switched', label: 'Contest points switched' },
   { id: 'points_leaderboard', label: 'Points leaderboard shown or hidden' },
+  { id: 'ban_made', label: 'Ban made' },
+  { id: 'ban_lifted', label: 'Ban lifted' },
+  { id: 'problem_accepted', label: 'Problem accepted without review' },
+  { id: 'problem_acceptance_withdrawn', label: 'Acceptance withdrawn' },
+  { id: 'problem_tags_removed', label: 'Tags removed' },
 ];
 
 const PROMPT_KINDS: Record<string, string> = { wizard_rules: 'wizard rules', pack_rules: 'outside-AI rules', preferences: 'preferences' };
@@ -231,6 +236,16 @@ export function siteAuditSummary(e: Pick<SiteAuditEntry, 'action' | 'subject_ema
       const fmt = str('format') === 'zip' ? 'zip' : 'JSON';
       return `Exported personal data for ${who} (${fmt})`;
     }
+    case 'ban_made':
+      return `Banned ${who} (${str('scope') || 'site'})${ended(d.sessions_ended)}`;
+    case 'ban_lifted':
+      return `Lifted the ${str('scope') || 'site'} ban of ${who}`;
+    case 'problem_accepted':
+      return `Accepted problem ${str('slug') || (typeof d.problem_id === 'number' ? d.problem_id : '')} without review`.replace('  ', ' ');
+    case 'problem_acceptance_withdrawn':
+      return `Withdrew acceptance of problem ${str('slug') || (typeof d.problem_id === 'number' ? d.problem_id : '')}`.trim();
+    case 'problem_tags_removed':
+      return `Removed tag "${str('tag')}" from ${countOf(typeof d.count === 'number' ? d.count : 0, 'problem')}`;
   }
   return e.action;
 }
