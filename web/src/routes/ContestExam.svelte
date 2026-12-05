@@ -50,7 +50,7 @@
     on_limit: 'end' | 'record';
     students: Student[];
   }
-  type Action = 'let-back' | 'reset-exits' | 'exempt' | 'unexempt' | 'on-limit';
+  type Action = 'let-back' | 'allowance' | 'reset-exits' | 'exempt' | 'unexempt' | 'on-limit';
 
   const RECENT_MS = 5 * 60_000;
   const REFRESH_MS = 15_000;
@@ -103,11 +103,13 @@
   let acting = $state<{ action: Action; student: Student | null } | null>(null);
   let reason = $state('');
   let extra = $state('');
+  let exits = $state('1');
   let error = $state('');
   let busy = $state(false);
 
   const WORDS: Record<Action, string> = {
     'let-back': 'Let back in',
+    allowance: 'Change exits allowed',
     'reset-exits': 'Reset exits',
     exempt: 'Exempt from full screen',
     unexempt: 'Remove exemption',
@@ -120,11 +122,13 @@
     acting = { action, student };
     reason = '';
     extra = '';
+    exits = action === 'allowance' && student ? String(student.allowed) : '1';
     error = '';
   }
 
   const HELP: Record<Action, string> = {
-    'let-back': 'The student gets one more exit and the exit count starts again. Staff read the reason; the student is not shown it.',
+    'let-back': 'The attempt opens again and the exit count starts again. Staff read the reason; the student is not shown it.',
+    allowance: 'Changes how many exits this student may use without resetting exits already used. Staff read the reason; the student is not shown it.',
     'reset-exits': 'The exit count starts again at the contest limit.',
     exempt: 'For a device that cannot go full screen, or an accommodation. The one window and dev tools rules still apply.',
     unexempt: 'The student has to stay in full screen again.',
@@ -155,7 +159,23 @@
           error = 'Extra minutes is a whole number from 0 to 240.';
           return;
         }
-        body = { reason: why, extra_minutes: minutes };
+        const rawExits = String(exits ?? '').trim();
+        const allowed = Number(rawExits);
+        if (rawExits === '' || !Number.isInteger(allowed) || allowed < 0 || allowed > 20) {
+          error = 'Exits allowed must be a whole number from 0 to 20.';
+          return;
+        }
+        body = { reason: why, extra_minutes: minutes, exits: allowed };
+      } else if (action === 'allowance') {
+        method = 'PUT';
+        const minExits = student.exits;
+        const rawExits = String(exits ?? '').trim();
+        const allowed = Number(rawExits);
+        if (rawExits === '' || !Number.isInteger(allowed) || allowed < minExits || allowed > 20) {
+          error = `Exits allowed must be a whole number from ${minExits} to 20.`;
+          return;
+        }
+        body = { exits: allowed, reason: why };
       } else if (action === 'exempt' || action === 'unexempt') {
         method = 'PUT';
         body = { exempt: action === 'exempt', reason: why };
@@ -208,7 +228,7 @@
     <PageState kind="error" message={page.error} onretry={load} />
   {/if}
 {:else}
-  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} current="exam" />
+  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} exam={contest.exam_mode} current="exam" />
 
   {#if loadError}
     <PageState kind="error" message={loadError} onretry={loadExam} />
@@ -264,7 +284,10 @@
                     {#if s.ended}
                       <button type="button" class="btn btn-secondary btn-compact" onclick={() => open('let-back', s)}>Let back in<span class="visually-hidden"> {s.name}</span></button>
                     {/if}
-                    {#if s.exits > 0 && !s.ended}
+                    {#if !s.ended && !s.exempt}
+                      <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('allowance', s)}>Change exits allowed<span class="visually-hidden"> for {s.name}</span></button>
+                    {/if}
+                    {#if !s.ended && (s.exits > 0 || s.allowed !== data.limit)}
                       <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('reset-exits', s)}>Reset exits<span class="visually-hidden"> for {s.name}</span></button>
                     {/if}
                     {#if s.exempt}
@@ -301,9 +324,20 @@
         </div>
         {#if acting.action === 'let-back'}
           <div class="field">
+            <label for="exam-exits">Exits allowed</label>
+            <input id="exam-exits" class="input" type="number" min="0" max="20" step="1" bind:value={exits} />
+            <p class="field-help">From 0 to 20. Exits used start again at 0.</p>
+          </div>
+          <div class="field">
             <label for="exam-extra">Extra minutes (optional)</label>
             <input id="exam-extra" class="input" inputmode="numeric" bind:value={extra} />
             <p class="field-help">Added to this student's time only, up to 240.</p>
+          </div>
+        {:else if acting.action === 'allowance' && acting.student}
+          <div class="field">
+            <label for="exam-exits">Exits allowed</label>
+            <input id="exam-exits" class="input" type="number" min={acting.student.exits} max="20" step="1" bind:value={exits} />
+            <p class="field-help">At least {acting.student.exits}, the exits this student has already used, and at most 20. Exits already used still count.</p>
           </div>
         {/if}
         {#if error}<p class="field-error" role="alert">{error}</p>{/if}

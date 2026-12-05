@@ -144,6 +144,7 @@ var routeRoles = map[string]string{
 	"POST /api/admin/contests/{id}/extend":                          "organiser",
 	"GET /api/admin/contests/{id}/exam":                             "organiser",
 	"POST /api/admin/contests/{id}/exam/{user}/let-back":            "organiser",
+	"PUT /api/admin/contests/{id}/exam/{user}/allowance":            "organiser",
 	"POST /api/admin/contests/{id}/exam/{user}/reset-exits":         "organiser",
 	"PUT /api/admin/contests/{id}/exam/{user}/exempt":               "organiser",
 	"PUT /api/admin/contests/{id}/exam/on-limit":                    "organiser",

@@ -322,6 +322,7 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("POST /api/admin/contests/{id}/extend", organiser(console.ExtendContest))
 	mux.HandleFunc("GET /api/admin/contests/{id}/exam", organiser(console.ExamPage))
 	mux.HandleFunc("POST /api/admin/contests/{id}/exam/{user}/let-back", organiser(console.LetBackExam))
+	mux.HandleFunc("PUT /api/admin/contests/{id}/exam/{user}/allowance", organiser(console.SetExamAllowance))
 	mux.HandleFunc("POST /api/admin/contests/{id}/exam/{user}/reset-exits", organiser(console.ResetExamExits))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/exam/{user}/exempt", organiser(console.SetExamExempt))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/exam/on-limit", organiser(console.SetExamOnLimit))

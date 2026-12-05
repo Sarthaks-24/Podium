@@ -81,6 +81,9 @@ const (
 	// {"ban_id", "user_id", "reason"}.
 	AuditBan       = "ban"
 	AuditBanLifted = "ban_lifted"
+	// AuditExamAllowance records a per-student exit allowance change:
+	// {"user_id", "exits", "previous", "reason"}.
+	AuditExamAllowance = "exam_allowance"
 )
 
 // Actor is the person an audit row names.

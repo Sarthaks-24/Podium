@@ -752,7 +752,7 @@ export async function mockApi(page: Page, options: Options = {}) {
       if (path === '/api/admin/contests/4/exam' && method === 'GET') {
         return json(route, 200, { exam_mode: true, limit: options.exam?.exam_exit_limit ?? 3, on_limit: state.examPage.onLimit, students: state.examPage.students });
       }
-      const examAct = path.match(/^\/api\/admin\/contests\/4\/exam\/(\d+|on-limit)(?:\/(let-back|reset-exits|exempt))?$/);
+      const examAct = path.match(/^\/api\/admin\/contests\/4\/exam\/(\d+|on-limit)(?:\/(let-back|allowance|reset-exits|exempt))?$/);
       if (examAct && (method === 'POST' || method === 'PUT')) {
         const body = req.postDataJSON() as Json;
         const reason = String(body.reason ?? '').trim();
@@ -768,7 +768,21 @@ export async function mockApi(page: Page, options: Options = {}) {
         if (!s) return apiError(route, 404, 'not_found', 'That student has not started this contest.');
         if (examAct[2] === 'let-back') {
           if (!s.ended) return apiError(route, 409, 'not_ended', 'That attempt has not ended, so there is nothing to undo.');
-          Object.assign(s, { ended: false, ended_at: 0, exits: 0, allowed: 1 });
+          const exits = typeof body.exits === 'number' ? body.exits : 1;
+          if (!Number.isInteger(exits) || exits < 0 || exits > 20) {
+            return apiError(route, 400, 'bad_request', 'Exits allowed must be a whole number from 0 to 20.', { fields: { exits: 'Exits allowed must be a whole number from 0 to 20.' } });
+          }
+          Object.assign(s, { ended: false, ended_at: 0, exits: 0, allowed: exits });
+        } else if (examAct[2] === 'allowance') {
+          if (s.ended) return apiError(route, 409, 'exam_ended', 'This attempt has ended. Use Let back in to open it again.');
+          if (s.exempt) return apiError(route, 409, 'exam_exempt', 'This student is exempt from full screen, so exits are not counted.');
+          const used = Number(s.exits ?? 0);
+          const exits = typeof body.exits === 'number' ? body.exits : -1;
+          if (!Number.isInteger(exits) || exits < used || exits > 20) {
+            const msg = `Exits allowed must be a whole number from ${used} to 20.`;
+            return apiError(route, 400, 'bad_request', msg, { fields: { exits: msg } });
+          }
+          s.allowed = exits;
         } else if (examAct[2] === 'reset-exits') {
           Object.assign(s, { exits: 0, allowed: options.exam?.exam_exit_limit ?? 3 });
         } else if (examAct[2] === 'exempt') {

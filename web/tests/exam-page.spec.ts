@@ -46,7 +46,7 @@ test('Let back in asks for a reason, then the row is back in the exam', async ({
   await dialog.getByLabel('Extra minutes (optional)').fill('5');
   await dialog.getByRole('button', { name: 'Let back in' }).click();
   await expect(dialog).toHaveCount(0);
-  expect(api.examPage.posts).toEqual([{ path: '7/let-back', body: { reason: REASON, extra_minutes: 5 } }]);
+  expect(api.examPage.posts).toEqual([{ path: '7/let-back', body: { reason: REASON, extra_minutes: 5, exits: 1 } }]);
   await expect(row(page, 'Asha Rao')).not.toContainText('Ended early');
   await expect(row(page, 'Asha Rao').getByRole('button', { name: 'Let back in' })).toHaveCount(0);
 });
@@ -109,4 +109,47 @@ test('a let back refreshes the ended screen into the contest', async ({ page }) 
   api.stream.push({ type: 'contest', data: { contest: 'week-6', exam_let_back: true } });
   await expect(ended).toHaveCount(0);
   await expect(page.getByRole('alertdialog', { name: 'You left full screen' })).toContainText('Exits left: 1.');
+});
+
+test('D1: exam tab appears on exam contests and not on normal contests', async ({ page }) => {
+  await contests.mockApi(page, { who: 'organiser', phase: 'during', exam: EXAM });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/contests/4/console');
+  const nav = page.getByRole('navigation', { name: 'Contest' });
+  await expect(nav.getByRole('link', { name: 'Exam', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Exam page' })).toHaveCount(0);
+
+  await nav.getByRole('link', { name: 'Exam', exact: true }).click();
+  await expect(nav.getByRole('link', { name: 'Exam', exact: true })).toHaveAttribute('aria-current', 'page');
+
+  await contests.mockApi(page, { who: 'organiser', phase: 'during' });
+  await page.goto('/admin/contests/4/console');
+  await expect(page.getByRole('navigation', { name: 'Contest' }).getByRole('link', { name: 'Exam', exact: true })).toHaveCount(0);
+});
+
+test('D2 and D3: let back, change exits allowed, refuse below used, and offer Reset exits', async ({ page }) => {
+  const api = await openPage(page);
+  await row(page, 'Asha Rao').getByRole('button', { name: 'Let back in' }).click();
+  let dialog = page.getByRole('dialog', { name: 'Let back in Asha Rao' });
+  await dialog.getByLabel('Reason').fill(REASON);
+  await dialog.getByRole('button', { name: 'Let back in' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row(page, 'Asha Rao')).toContainText('0 of 1');
+  await expect(row(page, 'Asha Rao').getByRole('button', { name: 'Reset exits' })).toBeVisible();
+
+  await row(page, 'Asha Rao').getByRole('button', { name: 'Change exits allowed' }).click();
+  dialog = page.getByRole('dialog', { name: 'Change exits allowed Asha Rao' });
+  await dialog.getByLabel('Reason').fill(REASON);
+  await dialog.getByLabel('Exits allowed').fill('3');
+  await dialog.getByRole('button', { name: 'Change exits allowed' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row(page, 'Asha Rao')).toContainText('0 of 3');
+  expect(api.examPage.posts.at(-1)).toEqual({ path: '7/allowance', body: { exits: 3, reason: REASON } });
+
+  await row(page, 'Bilal Khan').getByRole('button', { name: 'Change exits allowed' }).click();
+  dialog = page.getByRole('dialog', { name: 'Change exits allowed Bilal Khan' });
+  await dialog.getByLabel('Reason').fill(REASON);
+  await dialog.getByLabel('Exits allowed').fill('0');
+  await dialog.getByRole('button', { name: 'Change exits allowed' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Exits allowed must be a whole number from 1 to 20.');
 });

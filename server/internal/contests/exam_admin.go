@@ -30,6 +30,12 @@ const (
 // ErrNotEnded refuses a let back for an attempt that has not ended early.
 var ErrNotEnded = errors.New("That attempt has not ended, so there is nothing to undo.")
 
+// ErrAttemptEnded refuses changing exits allowed on an attempt that has already ended.
+var ErrAttemptEnded = errors.New("This attempt has ended. Use Let back in to open it again.")
+
+// ErrExempt refuses changing exits allowed on a student exempt from full screen.
+var ErrExempt = errors.New("This student is exempt from full screen, so exits are not counted.")
+
 // ExamRow is one student's line on the Exam page.
 type ExamRow struct {
 	UserID     int64  `json:"user_id"`
@@ -150,18 +156,21 @@ func (s *Service) examAction(ctx context.Context, c *Contest, userID int64, reas
 }
 
 // LetBack reopens an attempt that ended early. The exit count restarts and
-// the student gets exactly one more exit; extraMinutes (0 to 240) are added
-// to any personal extension in the same transaction.
-func (s *Service) LetBack(ctx context.Context, c *Contest, userID int64, reason string, extraMinutes int, by Actor) error {
+// the student gets exits (0 to 20) exits allowed; extraMinutes (0 to 240) are
+// added to any personal extension in the same transaction.
+func (s *Service) LetBack(ctx context.Context, c *Contest, userID int64, reason string, extraMinutes, exits int, by Actor) error {
 	if extraMinutes < 0 || extraMinutes > examLetBackMaxExtra {
 		return FieldErrors{"extra_minutes": "Give from 0 to 240 extra minutes."}
+	}
+	if exits < 0 || exits > 20 {
+		return FieldErrors{"exits": "Exits allowed must be a whole number from 0 to 20."}
 	}
 	return s.examAction(ctx, c, userID, reason, AuditExamLetBack, by, func(tx *sql.Tx, ended bool) (map[string]any, error) {
 		if !ended {
 			return nil, ErrNotEnded
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE contest_starts SET ended_early_at = NULL, exits_reset_at = ?, exit_allowance = 1
-			WHERE contest_id = ? AND user_id = ?`, s.now().UnixMilli(), c.ID, userID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE contest_starts SET ended_early_at = NULL, exits_reset_at = ?, exit_allowance = ?
+			WHERE contest_id = ? AND user_id = ?`, s.now().UnixMilli(), exits, c.ID, userID); err != nil {
 			return nil, err
 		}
 		if extraMinutes > 0 {
@@ -183,7 +192,43 @@ func (s *Service) LetBack(ctx context.Context, c *Contest, userID int64, reason 
 				return nil, err
 			}
 		}
-		return map[string]any{"extra_minutes": extraMinutes}, nil
+		return map[string]any{"extra_minutes": extraMinutes, "exits": exits}, nil
+	})
+}
+
+// SetAllowance sets a student's exit allowance on an open, non-exempt attempt
+// without clearing exits already used (V226-5, V226-9).
+func (s *Service) SetAllowance(ctx context.Context, c *Contest, userID int64, exits int, reason string, by Actor) error {
+	return s.examAction(ctx, c, userID, reason, AuditExamAllowance, by, func(tx *sql.Tx, ended bool) (map[string]any, error) {
+		if ended {
+			return nil, ErrAttemptEnded
+		}
+		var exempt, prev int
+		var resetAt int64
+		if err := tx.QueryRowContext(ctx, `SELECT exempt, coalesce(exit_allowance, ?), exits_reset_at
+			FROM contest_starts WHERE contest_id = ? AND user_id = ?`,
+			c.Exam.ExamExitLimit, c.ID, userID).Scan(&exempt, &prev, &resetAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, ErrNotFound
+			}
+			return nil, err
+		}
+		if exempt != 0 {
+			return nil, ErrExempt
+		}
+		var used int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM exam_exits WHERE contest_id = ? AND user_id = ? AND at > ?`,
+			c.ID, userID, resetAt).Scan(&used); err != nil {
+			return nil, err
+		}
+		if exits < used || exits > 20 {
+			return nil, FieldErrors{"exits": fmt.Sprintf("Exits allowed must be a whole number from %d to 20.", used)}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE contest_starts SET exit_allowance = ? WHERE contest_id = ? AND user_id = ?`,
+			exits, c.ID, userID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"exits": exits, "previous": prev}, nil
 	})
 }
 
@@ -257,6 +302,10 @@ func (d *Handlers) examDone(w http.ResponseWriter, r *http.Request, c *Contest, 
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "There is no such person in this exam.")
 	case errors.Is(err, ErrNotEnded):
 		httpx.WriteError(w, http.StatusConflict, "not_ended", err.Error())
+	case errors.Is(err, ErrAttemptEnded):
+		httpx.WriteError(w, http.StatusConflict, "exam_ended", err.Error())
+	case errors.Is(err, ErrExempt):
+		httpx.WriteError(w, http.StatusConflict, "exam_exempt", err.Error())
 	case err != nil:
 		d.contestError(w, r, err)
 	default:
@@ -289,16 +338,45 @@ func (d *Handlers) LetBackExam(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Reason       string `json:"reason"`
 		ExtraMinutes int    `json:"extra_minutes"`
+		Exits        *int   `json:"exits"`
 	}
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	err := d.Contests.LetBack(r.Context(), c, userID, req.Reason, req.ExtraMinutes, actor(r))
+	exits := 1
+	if req.Exits != nil {
+		exits = *req.Exits
+	}
+	err := d.Contests.LetBack(r.Context(), c, userID, req.Reason, req.ExtraMinutes, exits, actor(r))
 	if err == nil {
 		// The student's ended screen refetches and shows the contest again.
 		d.Contests.publishTo(EventContest, map[string]any{"contest": c.Slug, "contest_id": c.ID, "exam_let_back": true}, userID)
 	}
 	d.examDone(w, r, c, userID, AuditExamLetBack, err)
+}
+
+// SetExamAllowance is PUT admin/contests/{id}/exam/{user}/allowance.
+func (d *Handlers) SetExamAllowance(w http.ResponseWriter, r *http.Request) {
+	c, userID, ok := d.examUser(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Exits  *int   `json:"exits"`
+		Reason string `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	exits := -1
+	if req.Exits != nil {
+		exits = *req.Exits
+	}
+	err := d.Contests.SetAllowance(r.Context(), c, userID, exits, req.Reason, actor(r))
+	if err == nil {
+		d.Contests.publishTo(EventContest, map[string]any{"contest": c.Slug, "contest_id": c.ID}, userID)
+	}
+	d.examDone(w, r, c, userID, AuditExamAllowance, err)
 }
 
 // ResetExamExits is POST admin/contests/{id}/exam/{user}/reset-exits.

@@ -3,6 +3,7 @@ package contests
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,7 +44,7 @@ func TestLetBackAllowsOneMoreExit(t *testing.T) {
 		t.Fatalf("second exit did not end: %+v", s)
 	}
 	*r.now = at(12)
-	if err := r.svc.LetBack(context.Background(), c, 2, goodReason, 0, staff); err != nil {
+	if err := r.svc.LetBack(context.Background(), c, 2, goodReason, 0, 1, staff); err != nil {
 		t.Fatal(err)
 	}
 	if r.endedAt(t, c) {
@@ -72,7 +73,7 @@ func TestLetBackWithCountFarOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	*r.now = at(17)
-	if err := r.svc.LetBack(context.Background(), c, 2, goodReason, 0, staff); err != nil {
+	if err := r.svc.LetBack(context.Background(), c, 2, goodReason, 0, 1, staff); err != nil {
 		t.Fatal(err)
 	}
 	c.Exam.ExamOnLimit = OnLimitEnd
@@ -89,7 +90,7 @@ func TestLetBackAddsMinutes(t *testing.T) {
 	if _, err := r.svc.DB.Exec(`INSERT INTO contest_extensions (contest_id, user_id, minutes, reason) VALUES (?, 2, 5, 'x')`, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.svc.LetBack(context.Background(), c, 2, goodReason, 10, staff); err != nil {
+	if err := r.svc.LetBack(context.Background(), c, 2, goodReason, 10, 1, staff); err != nil {
 		t.Fatal(err)
 	}
 	if m := r.extraMinutes(t, c); m != 15 {
@@ -103,16 +104,16 @@ func TestLetBackAddsMinutes(t *testing.T) {
 func TestLetBackRefusals(t *testing.T) {
 	r, c := examRig(t, 3, nil)
 	ctx := context.Background()
-	if err := r.svc.LetBack(ctx, c, 2, goodReason, 0, staff); !errors.Is(err, ErrNotEnded) {
+	if err := r.svc.LetBack(ctx, c, 2, goodReason, 0, 1, staff); !errors.Is(err, ErrNotEnded) {
 		t.Errorf("not ended: %v", err)
 	}
-	if err := r.svc.LetBack(ctx, c, 3, goodReason, 0, staff); !errors.Is(err, ErrNotFound) {
+	if err := r.svc.LetBack(ctx, c, 3, goodReason, 0, 1, staff); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no attempt: %v", err)
 	}
-	if err := r.svc.LetBack(ctx, c, 2, "short", 0, staff); err == nil {
+	if err := r.svc.LetBack(ctx, c, 2, "short", 0, 1, staff); err == nil {
 		t.Error("short reason accepted")
 	}
-	if err := r.svc.LetBack(ctx, c, 2, goodReason, 241, staff); err == nil {
+	if err := r.svc.LetBack(ctx, c, 2, goodReason, 241, 1, staff); err == nil {
 		t.Error("241 extra minutes accepted")
 	}
 	if r.auditN(t, c, "exam_let_back") != 0 {
@@ -290,7 +291,7 @@ func TestLetBackKeepsExistingExtensionReason(t *testing.T) {
 	}
 	r.exit(t, c, "a", "w1", 0)
 	*r.now = at(11)
-	if err := r.svc.LetBack(ctx, c, 2, goodReason, 10, staff); err != nil {
+	if err := r.svc.LetBack(ctx, c, 2, goodReason, 10, 1, staff); err != nil {
 		t.Fatal(err)
 	}
 	var mins int
@@ -301,4 +302,107 @@ func TestLetBackKeepsExistingExtensionReason(t *testing.T) {
 	if mins != 25 || reason != "Approved accommodation" {
 		t.Errorf("extension = (%d, %q), want (25, 'Approved accommodation')", mins, reason)
 	}
+}
+
+func TestLetBackExits(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name    string
+		exits   int
+		wantErr bool
+	}{
+		{"zero", 0, false},
+		{"five", 5, false},
+		{"negative", -1, true},
+		{"over_twenty", 21, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, c := examRig(t, 0, nil)
+			r.exit(t, c, "e1", "w1", 0)
+			*r.now = at(12)
+			err := r.svc.LetBack(ctx, c, 2, goodReason, 0, tc.exits, staff)
+			if tc.wantErr {
+				var fe FieldErrors
+				if !errors.As(err, &fe) || fe["exits"] == "" {
+					t.Fatalf("got err=%v, want FieldErrors on exits", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LetBack(%d): %v", tc.exits, err)
+			}
+			rows, err := r.svc.ExamRows(ctx, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 || rows[0].Allowed != tc.exits || rows[0].Exits != 0 {
+				t.Errorf("row = %+v, want allowed=%d exits=0", rows, tc.exits)
+			}
+		})
+	}
+}
+
+func TestSetAllowance(t *testing.T) {
+	ctx := context.Background()
+	t.Run("keeps_used_and_audits_previous", func(t *testing.T) {
+		r, c := examRig(t, 2, nil)
+		r.exit(t, c, "e1", "w1", 0)
+		if err := r.svc.SetAllowance(ctx, c, 2, 3, goodReason, staff); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := r.svc.ExamRows(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != 1 || rows[0].Allowed != 3 || rows[0].Exits != 1 {
+			t.Errorf("row = %+v, want allowed=3 exits=1", rows)
+		}
+		var details string
+		if err := r.svc.DB.QueryRow(`SELECT details FROM contest_audit WHERE contest_id = ? AND action = ?`, c.ID, AuditExamAllowance).Scan(&details); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(details, `"previous":2`) || !strings.Contains(details, `"exits":3`) {
+			t.Errorf("audit details = %s", details)
+		}
+	})
+	t.Run("below_used_refused", func(t *testing.T) {
+		r, c := examRig(t, 3, nil)
+		r.exit(t, c, "e1", "w1", 0)
+		r.exit(t, c, "e2", "w1", 0)
+		err := r.svc.SetAllowance(ctx, c, 2, 1, goodReason, staff)
+		var fe FieldErrors
+		if !errors.As(err, &fe) || fe["exits"] == "" {
+			t.Fatalf("below used: got %v, want FieldErrors on exits", err)
+		}
+	})
+	t.Run("above_20_refused", func(t *testing.T) {
+		r, c := examRig(t, 3, nil)
+		err := r.svc.SetAllowance(ctx, c, 2, 21, goodReason, staff)
+		var fe FieldErrors
+		if !errors.As(err, &fe) || fe["exits"] == "" {
+			t.Fatalf("above 20: got %v, want FieldErrors on exits", err)
+		}
+	})
+	t.Run("ended_refused", func(t *testing.T) {
+		r, c := examRig(t, 0, nil)
+		r.exit(t, c, "e1", "w1", 0)
+		if err := r.svc.SetAllowance(ctx, c, 2, 3, goodReason, staff); !errors.Is(err, ErrAttemptEnded) {
+			t.Fatalf("ended: got %v, want ErrAttemptEnded", err)
+		}
+	})
+	t.Run("exempt_refused", func(t *testing.T) {
+		r, c := examRig(t, 3, nil)
+		if err := r.svc.SetExempt(ctx, c, 2, true, goodReason, staff); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.svc.SetAllowance(ctx, c, 2, 5, goodReason, staff); !errors.Is(err, ErrExempt) {
+			t.Fatalf("exempt: got %v, want ErrExempt", err)
+		}
+	})
+	t.Run("no_attempt_not_found", func(t *testing.T) {
+		r, c := examRig(t, 3, nil)
+		if err := r.svc.SetAllowance(ctx, c, 999, 5, goodReason, staff); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("no attempt: got %v, want ErrNotFound", err)
+		}
+	})
 }
