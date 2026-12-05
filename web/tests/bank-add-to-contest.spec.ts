@@ -139,6 +139,48 @@ test('the whole flow works from the keyboard', async ({ page }) => {
   await expect.poll(() => seen.adds.length).toBe(1);
 });
 
+test('E2: accepting an AI draft makes it addable without a reload and trims the reason', async ({ page }) => {
+  await mockApi(page);
+  await page.route('**/api/me', (route) =>
+    json(route, 200, { id: 1, email: 'owner@college.edu', name: 'Owner', role: 'owner', battles_on: true }),
+  );
+  const base = problemFixtures();
+  const aiDraft = summaryOf({ ...base[2], validated: true, validated_at: T0, tags: ['ai draft'], accepted: false });
+  let acceptBody: { ids: number[]; reason: string } | null = null;
+  let poolLoads = 0;
+  await page.route('**/api/admin/problems', (route) => (route.request().method() === 'GET' ? json(route, 200, { problems: [aiDraft] }) : route.fallback()));
+  await page.route('**/api/admin/problems/battle-pool', (route) => {
+    poolLoads++;
+    return json(route, 200, { total: poolLoads, topics: [] });
+  });
+  await page.route('**/api/admin/problems/accept', (route) => {
+    acceptBody = route.request().postDataJSON() as { ids: number[]; reason: string };
+    return json(route, 200, { accepted: acceptBody.ids, refused: [] });
+  });
+  await page.route('**/api/admin/contests', (route) => (route.request().method() === 'GET' ? json(route, 200, { contests: [draft()] }) : route.fallback()));
+  let added = 0;
+  await page.route('**/api/admin/contests/*/problems/add', (route) => {
+    added++;
+    return json(route, 200, { added: [{ problem_id: aiDraft.id, label: 'A' }], refused: [] });
+  });
+  await page.goto('/admin/problems');
+  await expect(page.getByRole('heading', { level: 1, name: 'Problems' })).toBeVisible();
+  const poolsBefore = poolLoads;
+
+  await page.getByRole('checkbox', { name: 'Select Interval covering' }).check();
+  await page.getByRole('button', { name: 'Accept without review' }).click();
+  const dialog = page.getByRole('dialog', { name: /Accept/ });
+  await dialog.getByLabel('Reason').fill('  Reviewed for the lab contest  ');
+  await dialog.getByRole('button', { name: 'Accept without review' }).click();
+  await expect.poll(() => acceptBody).toEqual({ ids: [aiDraft.id], reason: 'Reviewed for the lab contest' });
+  await expect.poll(() => poolLoads).toBeGreaterThan(poolsBefore);
+  await dialog.getByRole('button', { name: /^Close/ }).click();
+
+  await page.getByRole('checkbox', { name: 'Select Interval covering' }).check();
+  await page.getByRole('button', { name: 'Add to contest' }).click();
+  await expect.poll(() => added).toBe(1);
+});
+
 for (const theme of THEMES) {
   test.describe(`${theme} theme`, () => {
     test.use({ colorScheme: theme });

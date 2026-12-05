@@ -177,6 +177,7 @@ import type { AdminContestSummary } from '../lib/contests';
       const out = await sendJSON<{ changed: number[] }>('POST', '/api/admin/problems/tags/remove', { ids: pickedProblemIds, tag });
       const changed = new Set(out.changed);
       problems = problems.map((p) => changed.has(p.id) ? { ...p, tags: p.tags.filter((existing) => existing !== tag) } : p);
+      picked = new Set([...picked].filter((id) => problems.some((p) => p.id === id && addable(p))));
       removeTagResult = out.changed.length === 0
         ? 'No selected problems had that tag.'
         : `Removed tag "${tag}" from ${out.changed.length} ${out.changed.length === 1 ? 'problem' : 'problems'}.`;
@@ -206,9 +207,10 @@ import type { AdminContestSummary } from '../lib/contests';
     acceptBusy = true;
     acceptError = '';
     try {
-      const out = await acceptProblems(acceptablePickedIds, acceptReason);
+      const out = await acceptProblems(acceptablePickedIds, acceptReason.trim());
       const acceptedIds = new Set(out.accepted);
       problems = problems.map((p) => acceptedIds.has(p.id) ? { ...p, accepted: true } : p);
+      if (isOrganiser) void loadPool();
       acceptResult = {
         accepted: out.accepted.map((id) => ({ id, title: titleOf(id) })),
         refused: out.refused.map((r) => ({ title: titleOf(r.id), reason: ACCEPT_REFUSAL_TEXT[r.code] ?? 'Could not accept this problem.' })),
