@@ -469,7 +469,7 @@ func (d *Handlers) ClaimExamWindow(w http.ResponseWriter, r *http.Request) {
 	}
 	current, err := d.Contests.ClaimWindow(r.Context(), c, auth.UserFrom(r.Context()).ID, req.WindowID, req.TakeOver)
 	if err != nil {
-		d.internalError(w, r, err)
+		d.contestError(w, r, err)
 		return
 	}
 	if !current {

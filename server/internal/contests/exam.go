@@ -224,8 +224,17 @@ func (s *Service) ClaimWindow(ctx context.Context, c *Contest, userID int64, win
 	}
 	now := s.now()
 	st, err := s.StateAt(ctx, c, userID, now)
-	if err != nil || !st.Open {
+	if err != nil {
 		return false, err
+	}
+	if !st.Open {
+		if st.Ban != nil {
+			return false, ErrBanned
+		}
+		if st.Over {
+			return false, ErrContestOver
+		}
+		return false, nil
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {

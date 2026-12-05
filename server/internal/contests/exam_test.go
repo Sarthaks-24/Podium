@@ -2,6 +2,7 @@ package contests
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -369,5 +370,30 @@ func TestClaimWindowCapsTakeOverLogs(t *testing.T) {
 	r.svc.DB.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = ?`, c.ID, AuditExamWindowTaken).Scan(&audits)
 	if sigs != maxTakeOverLogs || audits != maxTakeOverLogs {
 		t.Fatalf("sigs=%d audits=%d, want %d", sigs, audits, maxTakeOverLogs)
+	}
+}
+
+func TestClaimWindowBannedAndOver(t *testing.T) {
+	r, c := examRig(t, 1, nil)
+	ctx := context.Background()
+
+	// Real second window still returns (false, nil).
+	if ok, err := r.svc.ClaimWindow(ctx, c, 2, "w2", false); ok || err != nil {
+		t.Fatalf("second window = (%v, %v), want (false, nil)", ok, err)
+	}
+
+	// Ended attempt returns ErrContestOver.
+	r.exit(t, c, "e1", "w1", 0)
+	r.exit(t, c, "e2", "w1", 0)
+	if ok, err := r.svc.ClaimWindow(ctx, c, 2, "w1", false); ok || !errors.Is(err, ErrContestOver) {
+		t.Fatalf("ended attempt = (%v, %v), want (false, ErrContestOver)", ok, err)
+	}
+
+	// Banned student returns ErrBanned.
+	if _, err := r.svc.DB.Exec(`INSERT INTO bans (user_id, scope, contest_id, reason, at) VALUES (2, 'contest', ?, 'cheating during exam', 0)`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := r.svc.ClaimWindow(ctx, c, 2, "w1", false); ok || !errors.Is(err, ErrBanned) {
+		t.Fatalf("banned student = (%v, %v), want (false, ErrBanned)", ok, err)
 	}
 }
