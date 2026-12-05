@@ -90,8 +90,8 @@ fi
 # The schema rollback gives the restored folder group write (C1-004).
 rb=$(fn cmd_rollback)
 restore=$(grep -n 'scratch/podium.db" "\$db"' <<<"$rb" | head -n1 | cut -d: -f1 || true)
-group=$(grep -n '^ *db_group_rw$' <<<"$rb" | head -n1 | cut -d: -f1 || true)
-start=$(grep -n 'systemctl start podium-server' <<<"$rb" | tail -n1 | cut -d: -f1 || true)
+group=$(grep -n '^ *db_group_rw_warn$' <<<"$rb" | head -n1 | cut -d: -f1 || true)
+start=$(grep -n '^ *start_after_rollback$' <<<"$rb" | tail -n1 | cut -d: -f1 || true)
 if [[ -n $restore && -n $group && $restore -lt $group && $group -lt $start ]]; then
   pass "rollback runs db_group_rw on the restored database before the services start"
 else
@@ -684,18 +684,12 @@ else
 fi
 
 rb_c4=$(fn cmd_rollback)
-mapfile -t litestream_start_lines < <(grep -nF 'systemctl start podium-litestream.service || true' <<<"$rb_c4" | cut -d: -f1)
-mapfile -t backup_timer_lines < <(grep -nF 'systemctl start podium-backup.timer || true' <<<"$rb_c4" | cut -d: -f1)
-if (( ${#litestream_start_lines[@]} >= 2 && ${#litestream_start_lines[@]} == ${#backup_timer_lines[@]} )); then
-  rb_order_ok=1
-  for i in "${!litestream_start_lines[@]}"; do
-    (( backup_timer_lines[i] > litestream_start_lines[i] )) || rb_order_ok=0
-  done
-  if (( rb_order_ok )); then
-    pass "rollback starts the backup timer after Litestream in both branches"
-  else
-    fail "rollback must restart the backup timer after Litestream"
-  fi
+rb_start=$(fn start_after_rollback)
+ls_start_line=$(grep -nF 'systemctl start podium-litestream.service || true' <<<"$rb_start" | head -n1 | cut -d: -f1 || true)
+bt_start_line=$(grep -nF 'systemctl start podium-backup.timer || true' <<<"$rb_start" | head -n1 | cut -d: -f1 || true)
+start_calls=$(grep -c '^ *start_after_rollback$' <<<"$rb_c4" || true)
+if [[ -n $ls_start_line && -n $bt_start_line && $bt_start_line -gt $ls_start_line && $start_calls -eq 2 ]]; then
+  pass "rollback starts the backup timer after Litestream in both branches"
 else
   fail "rollback must restart the backup timer after Litestream"
 fi
@@ -895,6 +889,8 @@ run_rollback_same_schema() (
   litestream_configured() { return 0; }
   cmd_verify() { printf 'cmd_verify\n' >> "$CALLS"; return 0; }
   systemctl() { printf 'systemctl %s\n' "$*" >> "$CALLS"; return 0; }
+  eval "$(fn stop_for_rollback)"
+  eval "$(fn start_after_rollback)"
   eval "$(fn cmd_rollback)"
   cmd_rollback
 )
@@ -920,6 +916,98 @@ if grep -Eq '^UMask=0007$' deploy/systemd/podium-litestream.service; then
   pass "podium-litestream.service sets UMask=0007"
 else
   fail "podium-litestream.service is missing UMask=0007"
+fi
+
+# v2.2.6 Stage A (A1, A2, V226-10): shared rollback helpers, db_group_rw exit code,
+# db_group_rw_warn wrapper, and finish_upgrade resume failure on db_group_rw.
+run_stop_for_rollback() (
+  local calls="$tmp/a1-stop.calls"
+  : > "$calls"
+  systemctl() { printf '%s\n' "$*" >> "$calls"; return 0; }
+  eval "$(fn stop_for_rollback)"
+  stop_for_rollback
+  cat "$calls"
+)
+if out=$(run_stop_for_rollback 2>&1) && [[ $out == *"stop podium-litestream.service podium-server.service"* ]]; then
+  pass "stop_for_rollback stops Litestream and the server"
+else
+  fail "stop_for_rollback did not stop Litestream and the server: $out"
+fi
+
+run_start_after_rollback() ( # LITESTREAM_RC
+  local calls="$tmp/a1-start-$1.calls" ls_rc=$1
+  : > "$calls"
+  systemctl() { printf '%s\n' "$*" >> "$calls"; return 0; }
+  wait_healthz() { printf 'wait_healthz\n' >> "$calls"; return 0; }
+  litestream_configured() { return "$ls_rc"; }
+  die() { printf '%s\n' "$*"; exit 1; }
+  eval "$(fn start_after_rollback)"
+  start_after_rollback
+  cat "$calls"
+)
+if out=$(run_start_after_rollback 1 2>&1) && [[ $out != *"start podium-litestream.service"* && $out == *"start podium-backup.timer"* ]]; then
+  pass "start_after_rollback skips Litestream when unconfigured"
+else
+  fail "start_after_rollback with litestream_configured false: $out"
+fi
+if out=$(run_start_after_rollback 0 2>&1); then
+  judge_line=$(grep -nF 'start podium-judge.service' <<<"$out" | head -n1 | cut -d: -f1 || true)
+  ls_line=$(grep -nF 'start podium-litestream.service' <<<"$out" | head -n1 | cut -d: -f1 || true)
+  if [[ -n $judge_line && -n $ls_line && $ls_line -gt $judge_line ]]; then
+    pass "start_after_rollback starts Litestream after the judge when configured"
+  else
+    fail "start_after_rollback order when configured: $out"
+  fi
+else
+  fail "start_after_rollback with litestream_configured true failed: $out"
+fi
+
+run_db_group_rw_fail() ( # FN_NAME
+  local dbdir="$tmp/a2-db" fakebin="$tmp/a2-bin"
+  mkdir -p "$dbdir" "$fakebin"
+  : > "$dbdir/podium.db"
+  printf '#!/bin/sh\nexit 1\n' > "$fakebin/chmod"
+  chmod +x "$fakebin/chmod"
+  db_path() { echo "$dbdir/podium.db"; }
+  setpriv() {
+    while [[ $1 != -- ]]; do shift; done
+    shift
+    PATH="$fakebin:$PATH" "$@"
+  }
+  eval "$(fn db_group_rw)"
+  eval "$(fn db_group_rw_warn)"
+  "$1"
+)
+if out=$(run_db_group_rw_fail db_group_rw 2>&1); then
+  fail "db_group_rw returned 0 when chmod failed"
+else
+  pass "db_group_rw returns non-zero when chmod fails"
+fi
+if out=$(run_db_group_rw_fail db_group_rw_warn 2>&1) && [[ $out == *"warning: could not make "*" group-writable for Litestream"* ]]; then
+  pass "db_group_rw_warn prints a warning and returns 0 when chmod fails"
+else
+  fail "db_group_rw_warn on failed chmod: $out"
+fi
+
+run_finish_upgrade_db_perm_fail() (
+  log() { :; }
+  systemctl() { return 0; }
+  wait_healthz() { return 0; }
+  db_group_rw() { echo "chmod failed"; return 1; }
+  stop_failed_finish() { :; }
+  upgrade_recovery_message() { printf '%s\n' "$1"; }
+  eval "$(fn finish_upgrade)"
+  finish_upgrade "$tmp/bak" test-release resume
+)
+if out=$(run_finish_upgrade_db_perm_fail 2>&1); then
+  fail "finish_upgrade resume returned 0 when db_group_rw failed"
+else
+  code=$?
+  if [[ $code == 2 && $out == *"Could not set the database permissions for Litestream."* ]]; then
+    pass "finish_upgrade resume returns 2 and prints the permissions error when db_group_rw fails"
+  else
+    fail "finish_upgrade resume db_group_rw failure returned $code: $out"
+  fi
 fi
 
 if (( fails > 0 )); then echo "$fails install.sh check(s) failed"; exit 1; fi

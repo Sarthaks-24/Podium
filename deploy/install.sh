@@ -514,10 +514,15 @@ db_group_rw() {
   db=$(db_path); dir=$(dirname "$db")
   [[ -d $dir && ! -L $dir ]] || return 0
   setpriv --reuid=podium --regid=podium --init-groups -- sh -c '
+    set -e
     chmod 2770 "$1"
     for f in "$2" "$2-wal" "$2-shm"; do
       if [ -f "$f" ] && [ ! -L "$f" ]; then chmod 660 "$f"; fi
-    done' db_group_rw "$dir" "$db" || echo "warning: could not make $dir group-writable for Litestream"
+    done' db_group_rw "$dir" "$db"
+}
+
+db_group_rw_warn() {
+  db_group_rw || echo "warning: could not make $(dirname "$(db_path)") group-writable for Litestream"
 }
 
 step_app() {
@@ -535,7 +540,7 @@ step_app() {
   done
   systemctl restart podium-server.service podium-judge.service
   wait_healthz || die "podium-server did not answer /healthz; journalctl -u podium-server -n 50"
-  db_group_rw
+  db_group_rw_warn
   write_manifest
 }
 
@@ -720,7 +725,7 @@ step_litestream() {
   systemctl daemon-reload
   systemctl enable podium-litestream.service
   id podium-backup >/dev/null 2>&1 || die "user podium-backup missing; run the users step first"
-  db_group_rw
+  db_group_rw_warn
   # Litestream ran as podium before v1.1.0: hand its state to podium-backup.
   local lsdir
   lsdir="$(dirname "$(db_path)")/.$(basename "$(db_path)")-litestream"
@@ -963,7 +968,7 @@ finish_upgrade() {
       return 2
     fi
   else
-    db_group_rw
+    db_group_rw_warn
     write_manifest
   fi
 
@@ -1142,6 +1147,20 @@ cmd_upgrade_finish() {
   finish_upgrade "$backup" "$release" resume
 }
 
+stop_for_rollback() {
+  systemctl stop podium-backup.timer || true
+  systemctl stop podium-judge.service
+  systemctl stop podium-litestream.service podium-server.service
+}
+
+start_after_rollback() {
+  systemctl start podium-server.service
+  wait_healthz || die "the previous podium-server did not answer /healthz (journalctl -u podium-server -n 50)"
+  systemctl start podium-judge.service
+  if litestream_configured; then systemctl start podium-litestream.service || true; fi
+  systemctl start podium-backup.timer || true
+}
+
 cmd_rollback() {
   [[ -f $PREVIOUS/MANIFEST && -f $PREVIOUS/bin/podium-server && -f $PREVIOUS/bin/podium-judge ]] \
     || die "no previous release in $PREVIOUS (rollback works once, after an upgrade)"
@@ -1165,14 +1184,9 @@ cmd_rollback() {
 
   if [[ -z $newer ]]; then
     log "rollback to $prev_release: same schema, so only the binaries change"
-    systemctl stop podium-judge.service
-    systemctl stop podium-server.service
+    stop_for_rollback
     restore_previous_files
-    systemctl start podium-server.service
-    wait_healthz || die "the previous podium-server did not answer /healthz (journalctl -u podium-server -n 50)"
-    systemctl start podium-judge.service
-    if litestream_configured; then systemctl start podium-litestream.service || true; fi
-    systemctl start podium-backup.timer || true
+    start_after_rollback
   else
     log "rollback to $prev_release: the upgrade applied migrations$newer, which the previous server refuses"
     [[ -n $backup && -f $backup/podium.db ]] || die "the pre-upgrade backup $backup is gone; restore by hand (docs/RUNBOOK.md, Restoring from a backup)"
@@ -1213,26 +1227,20 @@ EOF
     # Checked by the previous binary: it must accept the restored schema.
     runuser -u podium -- env PODIUM_SERVER_BIN="$PREVIOUS/bin/podium-server" "$LIB/podium-restore" nightly "$backup" "$scratch" \
       || { rm -rf "$work"; die "the backup in $backup failed its check (above); nothing changed"; }
-    systemctl stop podium-backup.timer || true
-    systemctl stop podium-judge.service
-    systemctl stop podium-litestream.service podium-server.service
+    stop_for_rollback
     mv "$(dirname "$db")" "$(dirname "$db").before-rollback-$stamp"
     # The modes the dirs step gives a fresh install: group podium may
     # write, so Litestream (podium-backup, D116) can make its state folder
     # and checkpoint in the restored folder.
     as_podium_install -d -m 2770 "$(dirname "$db")"
     as_podium_install -m 660 "$scratch/podium.db" "$db"
-    db_group_rw
+    db_group_rw_warn
     # Adds files the backup has and the live folder lost; keeps the rest.
     local tests
     tests=$(envval /etc/podium/server.env PODIUM_TESTS_DIR); tests=${tests:-/var/lib/podium/tests}
     runuser -u podium -- cp -an "$scratch/tests/." "$tests/"
     restore_previous_files
-    systemctl start podium-server.service
-    wait_healthz || die "the previous podium-server did not answer /healthz (journalctl -u podium-server -n 50)"
-    systemctl start podium-judge.service
-    systemctl start podium-litestream.service || true
-    systemctl start podium-backup.timer || true
+    start_after_rollback
     rm -rf "$work"
     echo "restored $backup; Litestream starts a new history from it"
     if [[ -n $forgotten ]]; then
