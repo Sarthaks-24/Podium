@@ -254,6 +254,15 @@ var (
 			WHERE bs.user_id = ?
 			ORDER BY bs.created_at ASC, bs.id ASC`,
 	}
+	qBattleDrafts = querySpec{
+		name:    "battle_drafts",
+		columns: []string{"room_id", "position", "problem_id", "language", "source", "updated_at"},
+		sql: `SELECT bd.room_id, bd.position, coalesce(bp.problem_id, 0) AS problem_id, bd.language, bd.source, bd.updated_at
+			FROM battle_drafts bd
+			LEFT JOIN battle_problems bp ON bp.room_id = bd.room_id AND bp.position = bd.position
+			WHERE bd.user_id = ?
+			ORDER BY bd.updated_at ASC, bd.room_id ASC, bd.position ASC`,
+	}
 	qIntegrityEvents = querySpec{
 		name:    "integrity_events",
 		columns: []string{"id", "contest_id", "contest_slug", "problem_id", "problem_slug", "kind", "size", "created_at"},
@@ -313,6 +322,7 @@ var sectionQueries = []querySpec{
 	qBattleRatingAdjustments,
 	qBattleRooms,
 	qBattleSubmissions,
+	qBattleDrafts,
 	qIntegrityEvents,
 	qIntegrityCases,
 	qExamExits,
@@ -631,6 +641,10 @@ func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, se
 		if err != nil {
 			return nil, err
 		}
+		drafts, err := queryRows(ctx, tx, qBattleDrafts, budget, userID)
+		if err != nil {
+			return nil, err
+		}
 		var nameObj any
 		if len(names) > 0 {
 			nameObj = names[0]
@@ -646,6 +660,7 @@ func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, se
 			"rating_adjustments": adjs,
 			"rooms":              rooms,
 			"submissions":        subs,
+			"drafts":             drafts,
 		}, nil
 	case SectionIntegrity:
 		events, err := queryRows(ctx, tx, qIntegrityEvents, budget, userID)

@@ -311,6 +311,9 @@ func seedRichFixture(t *testing.T, d *sql.DB) int64 {
 	must(`INSERT INTO battle_submissions (id, room_id, user_id, position, problem_id, revision_id, kind, language, source, created_at, judged_at, verdict, failing_test, solved)
 		VALUES (310, 300, 2, 1, 10, 100, 'submit', 'cpp17', '// alice battle code', 4300, 4350, 'AC', NULL, 1),
 		       (311, 300, 3, 1, 10, 100, 'submit', 'cpp17', '// BOB_SECRET_BATTLE_CODE', 4312, 4399, 'WA', 2, 0)`)
+	must(`INSERT INTO battle_drafts (room_id, user_id, position, language, source, updated_at)
+		VALUES (300, 2, 1, 'cpp17', '// alice battle draft', 4290),
+		       (300, 3, 1, 'cpp17', '// BOB_SECRET_BATTLE_DRAFT', 4295)`)
 	must(`INSERT INTO battle_ratings (user_id, rating, battles, streak, best_streak, updated_at)
 		VALUES (2, 1240, 1, 1, 1, 5100),
 		       (3, 1160, 1, 0, 0, 5100)`)
@@ -373,6 +376,7 @@ func TestExportExcludesOthersAndHidden(t *testing.T) {
 		"bob@college.edu",
 		"BobSecretHandle",
 		"BOB_SECRET_BATTLE_CODE",
+		"BOB_SECRET_BATTLE_DRAFT",
 		"4105", // Bob joined_at
 		"4999", // Bob left_at
 		"4312", // Bob submission created_at
@@ -425,6 +429,7 @@ func TestExportExcludesOthersAndHidden(t *testing.T) {
 				RatingAdjustments []map[string]any `json:"rating_adjustments"`
 				Rooms             []map[string]any `json:"rooms"`
 				Submissions       []map[string]any `json:"submissions"`
+				Drafts            []map[string]any `json:"drafts"`
 			} `json:"battles"`
 			Integrity struct {
 				Events []map[string]any `json:"events"`
@@ -449,6 +454,9 @@ func TestExportExcludesOthersAndHidden(t *testing.T) {
 	}
 	if len(doc.Sections.Battles.Submissions) != 1 || doc.Sections.Battles.Submissions[0]["source"] != "// alice battle code" {
 		t.Errorf("battle submissions = %v", doc.Sections.Battles.Submissions)
+	}
+	if len(doc.Sections.Battles.Drafts) != 1 || doc.Sections.Battles.Drafts[0]["source"] != "// alice battle draft" {
+		t.Errorf("battle drafts = %v", doc.Sections.Battles.Drafts)
 	}
 	if len(doc.Sections.Integrity.Events) != 1 || doc.Sections.Integrity.Events[0]["kind"] != "paste" {
 		t.Errorf("integrity events = %v", doc.Sections.Integrity.Events)
