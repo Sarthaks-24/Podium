@@ -344,3 +344,74 @@ test('using Run and the editor controls does not post an exit', async ({ page })
   await page.clock.runFor(500);
   expect(api.exitPosts).toHaveLength(0);
 });
+
+test('C3: workspace waits for the exam layer before rendering Run and Submit', async ({ page }) => {
+  await fakeFullscreen(page);
+  await contests.mockApi(page, { who: 'student', phase: 'during', exam: { exam_mode: true, exam_exit_limit: 3 } });
+  let release!: () => void;
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  await page.route('**/*ExamCover*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/contests/week-6');
+  await expect(page.getByRole('status')).toHaveText('Loading the exam');
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Submit', exact: true })).toHaveCount(0);
+  release();
+  await expect(page.getByRole('button', { name: 'Return to full screen' })).toBeVisible();
+});
+
+test('C3: reloading an ended exam never shows the editor while the exam layer loads', async ({ page }) => {
+  await fakeFullscreen(page);
+  await contests.mockApi(page, {
+    who: 'student',
+    phase: 'during',
+    exam: { exam_mode: true, exam_exit_limit: 3 },
+    myExam: { exits: 4, allowed: 3, ended: true, exempt: false },
+  });
+  let release!: () => void;
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  await page.route('**/*ExamCover*', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/contests/week-6');
+  await expect(page.getByRole('status')).toHaveText('Loading the exam');
+  await expect(page.locator('.cm-content')).toHaveCount(0);
+  release();
+  await expect(page.getByRole('heading', { name: 'Exam ended' })).toBeVisible();
+});
+
+test('C4: exam_let_back SSE event plus refetch remounts Workspace only once', async ({ page }) => {
+  const myExam = { exits: 4, allowed: 3, ended: true, exempt: false };
+  await fakeFullscreen(page);
+  const api = await contests.mockApi(page, {
+    who: 'student',
+    phase: 'during',
+    exam: { exam_mode: true, exam_exit_limit: 3 },
+    myExam,
+  });
+  let workspaceLoads = 0;
+  await page.route('**/api/contests/week-6/problems/A', async (route) => {
+    if (route.request().method() === 'GET') workspaceLoads++;
+    await route.fallback();
+  });
+  await page.goto('/contests/week-6');
+  await expect(page.getByRole('heading', { name: 'Exam ended' })).toBeVisible();
+  await expect.poll(() => workspaceLoads).toBe(1);
+
+  const before = workspaceLoads;
+  myExam.exits = 0;
+  myExam.allowed = 1;
+  myExam.ended = false;
+  api.stream.push({ type: 'contest', data: { slug: 'week-6', exam_let_back: true } });
+  await expect(page.getByRole('heading', { name: 'Exam ended' })).toHaveCount(0);
+  // Wait long enough for the coalesced contest refetch (0..3000 ms jitter) to land.
+  await page.waitForTimeout(3_500);
+  expect(workspaceLoads).toBe(before + 1);
+});

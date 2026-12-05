@@ -285,7 +285,10 @@
       refetchSoon(0, true);
       return;
     }
-    if (type === 'contest' && (data as { exam_let_back?: boolean }).exam_let_back) letBackKey++;
+    if (type === 'contest' && (data as { exam_let_back?: boolean }).exam_let_back) {
+      prevExamEnded = false;
+      letBackKey++;
+    }
     if (type === 'announcement' || type === 'clarification' || type === 'contest') refetchSoon(type === 'contest' ? 0 : 400, true);
   }
 
@@ -540,10 +543,13 @@
   <PageHeader title={contest.title} back={{ href: '/', label: 'Your contests' }} />
   <PageState kind="forbidden" message={banMessage(contest.ban, contest.title)} />
 {:else if showWorkspace && currentProblem}
-  {#if exam?.exam_mode && phase === 'during' && ExamLayer}
-    <ExamLayer {api} {slug} {exam} initial={contest.my_exam ?? null} initialAt={contestLoadedAt} {fullscreen} onreturn={enterFullscreen} onleft={(n) => (examLeft = n)} letBack={letBackKey} />
-  {/if}
-  {#key `${current}:${phase}:${letBackKey}`}
+  {#if exam?.exam_mode && phase === 'during' && !ExamLayer}
+    <p role="status">Loading the exam</p>
+  {:else}
+    {#if exam?.exam_mode && phase === 'during' && ExamLayer}
+      <ExamLayer {api} {slug} {exam} initial={contest.my_exam ?? null} initialAt={contestLoadedAt} {fullscreen} onreturn={enterFullscreen} onleft={(n) => (examLeft = n)} letBack={letBackKey} />
+    {/if}
+    {#key `${current}:${phase}:${letBackKey}`}
     <Workspace
       base="{api}/problems/{encodeURIComponent(current)}"
       mirrorId="contest:{contest.id}:{current}"
@@ -578,7 +584,8 @@
       banner={bannerSnippet}
       rail={railSnippet}
     />
-  {/key}
+    {/key}
+  {/if}
   <MessagesDialog
     open={messagesOpen}
     {contest}
