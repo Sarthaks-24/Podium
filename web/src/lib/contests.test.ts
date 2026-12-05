@@ -413,4 +413,12 @@ describe('examRules', () => {
     expect(examRules({ exam_exit_limit: 0 })[1]).toBe('Leaving full screen ends your attempt.');
     expect(examRules({ exam_exit_limit: 3, exam_on_limit: 'record' })[1]).toBe('Exits are recorded. Nothing ends your attempt.');
   });
+
+  it('includes Do not disturb items for non-exempt students and omits them when exempt', () => {
+    const nonExempt = examRules({ exam_exit_limit: 3 }, false);
+    expect(nonExempt[3]).toBe('Switching to another app or window, leaving full screen, or clicking a notification counts as an exit. Turn on Do not disturb before you start.');
+    expect(nonExempt[4]).toBe('On Windows, press the Windows key and N together, then turn on Do not disturb. On a Mac, open Control Centre and turn on a Focus.');
+    const exempt = examRules({ exam_exit_limit: 3 }, true);
+    expect(exempt.some((line) => line.includes('Do not disturb'))).toBe(false);
+  });
 });

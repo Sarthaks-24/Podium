@@ -89,6 +89,8 @@ export function examRules(o: ExamOptions, exempt = false): string[] {
           'Full screen is required. Leaving it, or switching to another desktop, tab or window, is recorded.',
           limit,
           'The clock keeps running while you are out of full screen.',
+          'Switching to another app or window, leaving full screen, or clicking a notification counts as an exit. Turn on Do not disturb before you start.',
+          'On Windows, press the Windows key and N together, then turn on Do not disturb. On a Mac, open Control Centre and turn on a Focus.',
         ]),
     'Pasting is blocked.',
     'Using AI or help from other people is not allowed.',
@@ -709,6 +711,7 @@ export const AUDIT_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'exam_ended', label: 'Exam ended on exit limit' },
   { id: 'exam_window_taken', label: 'Exam moved to another window' },
   { id: 'exam_let_back', label: 'Student let back into exam' },
+  { id: 'exam_allowance', label: 'Exam exits allowed changed' },
   { id: 'exam_exits_reset', label: 'Exam exits reset' },
   { id: 'exam_exempt', label: 'Exam full screen exemption' },
   { id: 'exam_on_limit', label: 'Exam limit rule changed' },
@@ -827,8 +830,13 @@ export function auditSummary(e: Pick<AuditEntry, 'action' | 'details'>, names?: 
       return `Ended the exam for ${names?.get(num('user_id')) || `user ${num('user_id')}`} (${num('exits')} exits, limit ${num('allowed')})`;
     case 'exam_window_taken':
       return `${names?.get(num('user_id')) || `User ${num('user_id')}`} moved the exam to another window`;
-    case 'exam_let_back':
-      return `Let ${names?.get(num('user_id')) || `user ${num('user_id')}`} back into the exam${num('extra_minutes') > 0 ? ` (+${num('extra_minutes')} min)` : ''}`;
+    case 'exam_let_back': {
+      const who = names?.get(num('user_id')) || `user ${num('user_id')}`;
+      const withExits = typeof d.exits === 'number' ? ` with ${d.exits} exits allowed` : '';
+      return `Let ${who} back into the exam${withExits}${num('extra_minutes') > 0 ? ` (+${num('extra_minutes')} min)` : ''}`;
+    }
+    case 'exam_allowance':
+      return `Changed exits allowed for ${names?.get(num('user_id')) || `user ${num('user_id')}`} from ${num('previous')} to ${num('exits')}`;
     case 'exam_exits_reset':
       return `Reset exam exits for ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
     case 'exam_exempt':
