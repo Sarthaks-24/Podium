@@ -1026,7 +1026,16 @@ All four migrations are additive and keep judge protocol 4. Rolling back to v2.2
 
 An organiser enables exam mode in the contest editor before the contest starts, sets the exit limit (default 3, range 0 to 20) and chooses what happens when the limit is passed (`end` or `record`). Exam mode forces full screen, paste blocking and tab/window rules on and locks the setting and limit once the contest starts; `exam_on_limit` can be switched between `end` and `record` before or during the contest.
 
-During the contest, organisers of that contest, admins and owners use the contest's **Exam** page (`/admin/contests/{id}/exam`) to view every student's state (`not_started`, `in`, `ended_early`, `banned`, `finished`), exit count, allowed limit, signs and last exit time, and to undo false exits with a reason (all audited): **Let back in** (clears the early end, resets the exit count, allows 1 more exit, optionally adds 0 to 240 extra personal minutes, and pushes an event to unlock the student's screen), **Reset exits** (resets count and restores the contest limit), **Exempt from full screen**, or **Switch to record only**.
+During the contest, organisers of that contest, admins and owners open the **Exam** tab in the contest header (`/admin/contests/{id}/exam`, shown on Setup, Live, Results, Similar code and Exam whenever exam mode is on) to view every student's state (`not_started`, `in`, `ended_early`, `banned`, `finished`), exit count, allowed limit, signs and last exit time, and to undo false exits with a reason (all audited): **Let back in** (clears the early end, resets the exit count, sets 0 to 20 exits allowed with default 1, optionally adds 0 to 240 extra personal minutes, and pushes an event to unlock the student's screen), **Change exits allowed** (changes exits allowed on an open, non-exempt attempt to a whole number from exits already used to 20 without resetting the count), **Reset exits** (shown whenever exits used is above 0 or exits allowed differs from the contest limit; resets count and restores the contest limit), **Exempt from full screen**, or **Switch to record only**. Leaving full screen, hiding the page, or losing window focus for more than 300 ms counts as an exit (any mix at once counts once; a 1 s re-check catches a missed focus event).
+
+### False exits during an exam
+
+If honest students are losing exits during a live exam (for example from lab notifications, browser prompts or assistive tools):
+
+1. First switch the contest to **record only** on the Exam page. It applies at once with no deploy, so no more attempts end on the exit limit.
+2. Then use **Let back in** for any student whose attempt already ended, or **Change exits allowed** to raise the allowance for open attempts.
+3. Mark students who use assistive technology that moves window focus as **Exempt from full screen** before the exam starts.
+4. Deploy only outside an exam window. A student page loaded before an upgrade to v2.2.6 does not count focus loss until it reloads, which fails safe.
 
 Student states in an exam contest:
 
@@ -1050,9 +1059,10 @@ Run this once on the real lab machines before exam mode is used in a graded exam
 |---|---|---|
 | Browsers | Repeat everything below on Windows with Chrome and with Edge | Same result in both |
 | Start | Open the contest, read the rules, press "Start the exam" | Full screen starts, the state is In, "Exits left: 3" |
-| Alt-tab | Switch to another program and back | Cover screen "You left full screen", one exit counted, "Return to full screen" restores the contest |
+| Alt-tab | Switch to another program (including a windowed app over full screen) and back; also test a quick Alt-tab and back within 100 ms | Switching to a windowed app and staying away past 300 ms shows the cover and counts one exit; a brief flicker under 300 ms posts nothing |
+| Windows + D | Press Windows + D and return | Cover screen shows, one exit counted |
 | Desktop switch | Switch to another desktop with Win+Ctrl+Arrow and back | Cover screen "You left the exam window", one exit counted, "Return to the exam" restores the contest |
-| Notification | Let a system notification appear, then click it | Same as alt-tab, or nothing if full screen held; the Exam page shows the count either way |
+| Notification | Let a system notification appear and click it; then turn Do not disturb on (Windows + N on Windows, Focus in Control Centre on Mac) and repeat | Clicking a notification counts as an exit; with Do not disturb on, toasts stay quiet |
 | Sleep | Close the lid or sleep the PC for a minute, wake it | The clock kept running; the student is Out until they return to full screen |
 | Projector switch | Plug in or switch a projector, change display mode | Exit counted at most once per event; the student can return to full screen |
 | Wifi drop | Turn wifi off for 30 seconds, then on | Code in the editor is kept; the exit is sent when the connection returns and counted once |
@@ -1101,7 +1111,7 @@ sudo ./install.sh upgrade-finish \
 | The battle pool check fails | Migrated; accepted problems are kept | Use the listed ids to correct the problem or id file, then rerun `upgrade-finish`; otherwise roll back. |
 | The server health check or final verification fails | Migrated; accepted problems are kept | Read `sudo journalctl -u podium-server -n 50`, fix the cause and finish the upgrade, or run `sudo ./install.sh rollback`. |
 
-Rollback restores the step 3 pre-upgrade backup. It removes the acceptances and every other write made since that backup. Rolling back only the binaries does not work.
+Rollback restores the step 3 pre-upgrade backup. It removes the acceptances and every other write made since that backup. Rolling back only the binaries does not work. Both rollback branches in `deploy/install.sh` share `stop_for_rollback` (stops `podium-backup.timer`, `podium-judge`, `podium-litestream` and `podium-server`) and `start_after_rollback` (starts `podium-server`, waits for `/healthz`, starts `podium-judge`, starts `podium-litestream` only when configured, and starts `podium-backup.timer`).
 
 ### Reviewing AI drafts for the battle pool
 

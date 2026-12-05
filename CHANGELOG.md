@@ -4,6 +4,24 @@ Dated entries per release. Unreleased work is listed at the top.
 
 Releases are numbered from `v2.0.0`. The builds before it were never released; these entries call them v1.0 (first called v1), v1.1 (v2), v1.2 (v3), v1.3 (v4) and v1.4 (v4.01). Decision ids (`V3-n`, `V4-n`) and migration file names keep the old names.
 
+## v2.2.6 (unreleased)
+
+v2.2.6 finishes exam mode for real lab use and closes the 18 minor items deferred from the v2.2.5 review. No database migration, no new dependency, and no change to the judge binary or judge protocol.
+
+- Fixed: exam mode now counts switching to a windowed app over full screen (PF-28). Losing window focus for more than 300 ms counts as an exit under the same single away state as leaving full screen or hiding the page (any mix together counts once), with re-checks on `blur`, `focus`, `pointerdown` and a 1 s interval backstop.
+- Exam rules and Do not disturb warning: non-exempt students in exam mode now see what counts as an exit and instructions to turn on Do not disturb on Windows (Windows key and N) or Focus on Mac before starting.
+- Exam tab in the contest header: exam contests now show an Exam tab after Results on Setup, Live, Results, Similar code and Exam; the duplicate "Exam page" button on Live is removed.
+- Per-student exits allowed: Let back in now accepts 0 to 20 exits allowed (default 1), and open non-exempt attempts have a "Change exits allowed" action (`PUT /api/admin/contests/{id}/exam/{user}/allowance`) from exits already used to 20 without resetting the count. Reset exits now appears whenever exits used is above 0 or exits allowed differs from the contest limit.
+- Exam client hardening: `closeWindow()` clears the window id and `claimWindow()` waits for `windowReady` so rechecks never send a stale or empty id; `ContestPage` holds the workspace behind a "Loading the exam" status until the lazy exam layer loads; `exam_let_back` over SSE clears `prevExamEnded` so the coalesced contest refetch does not remount the workspace twice.
+- Deploy and rollback fixes: both rollback branches in `deploy/install.sh` now share `stop_for_rollback` and `start_after_rollback` (stopping Litestream before restoring units and only starting Litestream when configured); `db_group_rw` now runs with `set -e` so `finish_upgrade` catches permission failures while bare callers use `db_group_rw_warn`; `docs/OPERATIONS.md` matches the upgrade success order.
+- Backend fixes: `auth.OnBanned` returns a post-commit callback so `battles.OnBanned` pushes live lobby updates once the ban commits; personal data exports now include the student's own battle drafts; `battles.Players` bulk-queries live bans through `auth.BlockedAmong`; `ClaimWindow` returns `ErrBanned` (403 `banned`) and `ErrContestOver` (403 `contest_over`) when the attempt is not open; contest ban lift audit trims the reason; `battles.SetName` passes non-`ErrNoRows` database errors through; tag removal falls back to the first non-empty field error.
+- Frontend polish: added missing site and contest audit action labels and summaries (`ban_made`, `ban_lifted`, `problem_accepted`, `problem_acceptance_withdrawn`, `problem_tags_removed`, `ban`, `ban_lifted`, `exam_allowance`, `unlimited_submissions`); accepting an AI draft refreshes the battle pool and trims the reason, and removing a tag prunes non-addable ids from selection; `/battles` passes the timed ban note to the refusal screen; Dialog header Close is disabled while busy; Bans tab uses `MonoDigits` for timestamps and scope-specific Lift ban copy.
+- Student first-load bundle: 119.27 kB gzip of the 120 kB budget.
+- Known limits:
+  - Notifications cannot be blocked from a web page, only warned about.
+  - A clicked notification, a browser prompt, the address bar or dev tools taking focus for more than 300 ms counts as an exit.
+  - Exits are reported by the page, so a modified client can hide them.
+
 ## v2.2.5 (unreleased)
 
 v2.2.5 adds AI draft acceptance without review, bulk tag removal, unlimited contest submissions, staff participation in battles, unified bans, exam mode with a staff Exam page, and read-only personal data export. It adds migrations `0020_v225_acceptance`, `0021_v225_unlimited`, `0022_v225_bans` and `0023_v225_exam`, and keeps judge protocol 4: see "Upgrading to v2.2.5" in `docs/OPERATIONS.md`. The previous release refuses a database that records 0020 to 0023, so a rollback restores the pre-upgrade backup and loses everything written since.
