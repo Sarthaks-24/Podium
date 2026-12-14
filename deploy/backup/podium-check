@@ -185,7 +185,13 @@ check_litestream() {
   fi
   local f=/etc/podium/litestream.env newest local_t rc=0
   newest=$(
-    export RCLONE_CONFIG_LS_TYPE=s3 RCLONE_CONFIG_LS_PROVIDER=Other
+    # List version 2, not the v1 rclone picks for provider Other: the bucket
+    # keeps deleted L0 files as hidden versions for 7 days (thousands of
+    # them), and B2 can answer a v1 page that holds only hidden files with
+    # "truncated, no marker, no contents", which rclone cannot page past
+    # ("s3 protocol error: received listing v1 with IsTruncated set"). v2
+    # pages by continuation token. Same number of list calls.
+    export RCLONE_CONFIG_LS_TYPE=s3 RCLONE_CONFIG_LS_PROVIDER=Other RCLONE_CONFIG_LS_LIST_VERSION=2
     RCLONE_CONFIG_LS_ACCESS_KEY_ID=$(envget "$f" LITESTREAM_ACCESS_KEY_ID "")
     RCLONE_CONFIG_LS_SECRET_ACCESS_KEY=$(envget "$f" LITESTREAM_SECRET_ACCESS_KEY "")
     RCLONE_CONFIG_LS_ENDPOINT=$(envget "$f" PODIUM_BACKUP_ENDPOINT "")

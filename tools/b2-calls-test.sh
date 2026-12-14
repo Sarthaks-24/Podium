@@ -143,5 +143,18 @@ if (( check_run >= 1 && check_run <= 2 )); then pass "podium-check lists once pe
 if (( backup_run <= 1 )); then pass "podium-backup lists at most once a night (measured $backup_run)"; else fail "podium-backup made $backup_run list calls, expected at most 1"; fi
 if (( total <= limit )); then pass "one day of the backup schedule makes $total list calls, at most $limit"; else fail "one day of the backup schedule makes $total list calls, over $limit (B2 free cap is 2,500)"; fi
 
+# B2 can answer a v1 listing with an empty truncated page when the folder
+# holds many hidden (deleted) files; podium-check alerted "bucket
+# unreachable" every other night on production until it listed with v2.
+touch "$tmp/s3/.b2-empty-v1-page"
+PATH="$tmp/bin:$PATH" STATE_DIRECTORY="$tmp/state" PODIUM_DB_PATH="$tmp/live/db/podium.db" \
+  bash "$tmp/podium-check" status > "$tmp/check-b2.out" 2>&1 || true
+rm -f "$tmp/s3/.b2-empty-v1-page"
+if grep -q '^ok      Litestream' "$tmp/check-b2.out"; then
+  pass "podium-check reads the Litestream folder past B2's empty v1 page"
+else
+  fail "podium-check fails on B2's empty v1 page: $(grep -m1 -i litestream "$tmp/check-b2.out")"
+fi
+
 if (( fails > 0 )); then echo "$fails check(s) failed"; exit 1; fi
 echo "all checks passed"

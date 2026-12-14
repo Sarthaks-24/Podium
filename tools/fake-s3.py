@@ -179,6 +179,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
         common = "".join("<CommonPrefixes><Prefix>%s</Prefix></CommonPrefixes>" % escape(p) for p in sorted(prefixes))
         v2 = q.get("list-type", [""])[0] == "2"
+        if not v2 and os.path.exists(os.path.join(ROOT, ".b2-empty-v1-page")):
+            # Backblaze B2 answers a v1 page that holds only hidden files
+            # (deleted, kept by the lifecycle rule) as truncated with no
+            # contents and no NextMarker. Seen on production 2026-12-10.
+            body = (
+                '<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="%s"><Name>%s</Name>'
+                "<Prefix>%s</Prefix><Marker></Marker><MaxKeys>1000</MaxKeys><IsTruncated>true</IsTruncated></ListBucketResult>"
+                % (NS, escape(bucket), escape(prefix))
+            ).encode()
+            return self.reply(200, body, {"Content-Type": "application/xml"})
         body = (
             '<?xml version="1.0" encoding="UTF-8"?><ListBucketResult xmlns="%s"><Name>%s</Name>'
             "<Prefix>%s</Prefix>%s<MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated>%s%s</ListBucketResult>"

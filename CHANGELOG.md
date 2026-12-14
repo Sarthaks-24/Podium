@@ -4,6 +4,10 @@ Dated entries per release. Unreleased work is listed at the top.
 
 Releases are numbered from `v2.0.0`. The builds before it were never released; these entries call them v1.0 (first called v1), v1.1 (v2), v1.2 (v3), v1.3 (v4) and v1.4 (v4.01). Decision ids (`V3-n`, `V4-n`) and migration file names keep the old names.
 
+## v2.2.7 (unreleased)
+
+- Fixed: `podium-check` raised a false "bucket unreachable" alert about every other night, resolved 15 minutes later. B2 answered its S3 list v1 call with an empty truncated page, because the Litestream folder holds thousands of hidden (deleted, kept 7 days) files, and rclone stops on such a page. The check now lists the Litestream bucket with list v2. `tools/b2-calls-test.sh` covers it with the fake S3 answering v1 the way B2 does. Known limit: the offsite bucket listing still uses v1; it has few deleted files.
+
 ## v2.2.6 (unreleased)
 
 v2.2.6 finishes exam mode for real lab use and closes the 18 minor items deferred from the v2.2.5 review. No database migration, no new dependency, and no change to the judge binary or judge protocol.
