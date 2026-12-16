@@ -52,9 +52,9 @@ func (r *Runner) RunChecker(ctx context.Context, box int, checker Program, input
 	defer release()
 	dir, err := r.Iso.Init(ctx, box)
 	if err != nil {
-		return CheckerResult{}, err
+		return CheckerResult{}, boxInitFailure(ctx, err)
 	}
-	defer r.Iso.Cleanup(ctx, box)
+	defer r.cleanup(ctx, box)
 
 	if err := copyRegularFiles(checker.Dir, dir, nil); err != nil {
 		return CheckerResult{}, err
