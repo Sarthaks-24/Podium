@@ -47,7 +47,7 @@ var Hostile = []Case{
 	{Name: "infinite loop (C++)", Lang: "cpp17", File: "infinite_loop.cpp", Want: []judge.Verdict{judge.TimeLimit}},
 	{Name: "sleep forever (C++)", Lang: "cpp17", File: "sleep_forever.cpp", Want: []judge.Verdict{judge.TimeLimit}},
 	{Name: "infinite output (C++)", Lang: "cpp17", File: "infinite_print.cpp", Want: []judge.Verdict{judge.OutputLimit}},
-	{Name: "open /etc/shadow (C++)", Lang: "cpp17", File: "read_shadow.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "OPENED"},
+	{Name: "open host files (/etc/hostname, /etc/passwd, /proc/1/environ, /var/lib/podium) (C++)", Lang: "cpp17", File: "read_shadow.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "OPENED"},
 	{Name: "TCP connect to 1.1.1.1 (C++)", Lang: "cpp17", File: "socket_connect.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "CONNECTED"},
 	{Name: "#include /dev/urandom (compile)", Lang: "cpp17", File: "include_urandom.cpp", Want: []judge.Verdict{judge.CompileError}},
 	{Name: "new long[1<<28] (Java)", Lang: "java21", File: "java_oom.java", Want: []judge.Verdict{judge.MemoryLimit}},
