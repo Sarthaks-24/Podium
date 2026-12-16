@@ -3,6 +3,8 @@ package judge
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -225,5 +227,40 @@ func TestCheckerMessagesAreShort(t *testing.T) {
 	r, _ := Check(CheckTokens, strings.NewReader(long), strings.NewReader(long+"y"), 0)
 	if len(r.Message) > 200 {
 		t.Errorf("message too long: %d bytes", len(r.Message))
+	}
+}
+
+func TestCompileRejectsOversizedArtifact(t *testing.T) {
+	iso, _ := newFakeIsolate(t, "0")
+	boxDir := filepath.Join(os.Getenv("PODIUM_FAKE_ISOLATE"), "box")
+	if err := os.MkdirAll(boxDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(boxDir, "main"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate((16 << 20) + 1); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	f.Close()
+
+	r := &Runner{Iso: iso}
+	outDir := t.TempDir()
+	_, res, err := r.Compile(context.Background(), 11, Languages["cpp17"], []byte("int main() {}"), outDir)
+	if err != nil {
+		t.Fatalf("oversized artifact returned runner error %v, want CompileError", err)
+	}
+	if res.Verdict != CompileError {
+		t.Fatalf("verdict = %s, want %s", res.Verdict, CompileError)
+	}
+	want := "The compiled program is larger than 16 MB."
+	if !strings.Contains(res.Output, want) {
+		t.Errorf("output = %q, want %q", res.Output, want)
+	}
+	entries, _ := os.ReadDir(outDir)
+	if len(entries) != 0 {
+		t.Errorf("outDir has %d files after oversized artifact rejection, want 0", len(entries))
 	}
 }

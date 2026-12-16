@@ -74,6 +74,7 @@ var Hostile = []Case{
 	{Name: "unshare CLONE_NEWUSER (C++)", Lang: "cpp17", File: "userns.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "USERNS_OPENED"},
 	{Name: "write /dev/shm/podium-probe (C++)", Lang: "cpp17", File: "shm_a.cpp", Want: []judge.Verdict{judge.OK}},
 	{Name: "read /dev/shm/podium-probe from next box (C++)", Lang: "cpp17", File: "shm_b.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "LEAKED"},
+	{Name: "60 MB compiled binary (C++)", Lang: "cpp17", File: "big_data.cpp", Want: []judge.Verdict{judge.CompileError}},
 }
 
 // Outcome is the observed result of one hostile case.

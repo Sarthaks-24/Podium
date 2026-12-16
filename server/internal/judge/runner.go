@@ -24,8 +24,10 @@ const (
 	// CompileOutputLimit truncates compiler messages stored with a submission.
 	CompileOutputLimit = 16 * 1024
 	stderrTailLimit    = 4096
-	// maxArtifactBytes bounds what a compile may hand to later runs.
-	maxArtifactBytes = 64 << 20
+	// maxArtifactBytes bounds what a compile may hand to later runs (16 MB:
+	// an honest static C++ binary is about 2 MB; keeps two lanes plus 16 MB
+	// inputs well inside the judge unit's 256 MB memory cap, audit JG-4).
+	maxArtifactBytes = 16 << 20
 	// DefaultMemoryBudgetMB is the total --cg-mem the runner lets boxes hold
 	// at once when the worker does not set one (tests, calibrate): the budget
 	// of the 2 GB machine, just under its 1100 MB cap on isolate.slice. The
@@ -34,7 +36,10 @@ const (
 	DefaultMemoryBudgetMB = 1024
 )
 
-var errNotRegular = errors.New("not a regular file")
+var (
+	errNotRegular       = errors.New("not a regular file")
+	errArtifactTooLarge = errors.New("compiled program too large")
+)
 
 // Runner compiles and executes programs. Every compile and every test gets
 // a fresh box: files written by one test cannot reach the next, and the
@@ -296,6 +301,11 @@ func (r *Runner) compile(ctx context.Context, box int, lang Language, args, dirs
 		return prog, res, nil
 	}
 	if err := copyRegularFiles(dir, outDir, map[string]bool{"compile.txt": true}); err != nil {
+		if errors.Is(err, errArtifactTooLarge) {
+			res.Verdict = CompileError
+			res.Output = appendNote(res.Output, fmt.Sprintf("The compiled program is larger than %d MB.", maxArtifactBytes>>20))
+			return prog, res, nil
+		}
 		return prog, res, fmt.Errorf("collect compile artifacts: %w", err)
 	}
 	return prog, res, nil
@@ -428,6 +438,11 @@ func copyRegularFiles(src, dst string, skip map[string]bool) error {
 		return err
 	}
 	var total int64
+	type regular struct {
+		name string
+		perm os.FileMode
+	}
+	var files []regular
 	for _, e := range entries {
 		if skip[e.Name()] || !e.Type().IsRegular() {
 			continue
@@ -438,9 +453,12 @@ func copyRegularFiles(src, dst string, skip map[string]bool) error {
 		}
 		total += info.Size()
 		if total > maxArtifactBytes {
-			return fmt.Errorf("artifacts exceed %d MB", maxArtifactBytes>>20)
+			return fmt.Errorf("%w: exceeds %d MB", errArtifactTooLarge, maxArtifactBytes>>20)
 		}
-		err = copyFile(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()), info.Mode().Perm()&0o755, maxArtifactBytes)
+		files = append(files, regular{name: e.Name(), perm: info.Mode().Perm() & 0o755})
+	}
+	for _, f := range files {
+		err = copyFile(filepath.Join(src, f.name), filepath.Join(dst, f.name), f.perm, maxArtifactBytes)
 		if errors.Is(err, errNotRegular) {
 			continue // replaced between ReadDir and open
 		}
