@@ -180,7 +180,7 @@ async function renderMath(root: ParentNode): Promise<void> {
     if (!root.contains(el)) continue;
     const tex = el.getAttribute('data-tex') ?? '';
     const displayMode = el.classList.contains('math-block') || el.classList.contains('math-display');
-    katex.render(tex, el, { throwOnError: false, trust: false, displayMode, output: 'htmlAndMathml' });
+    katex.render(tex, el, { throwOnError: false, trust: false, maxSize: 40, maxExpand: 500, displayMode, output: 'htmlAndMathml' });
   }
 }
 

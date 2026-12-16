@@ -132,6 +132,20 @@ describe('renderStatement', () => {
     await expect(renderStatement(target, 'Broken $\\frac{1}{$ here')).resolves.toBeUndefined();
   });
 
+  it('clamps oversized KaTeX rules and caps macro expansion (J13)', async () => {
+    const target = document.createElement('div');
+    await renderStatement(target, 'Huge $\\rule{99999em}{1em}$ and normal $x^2$.');
+    const rule = target.querySelector('.katex-rule') as HTMLElement | null;
+    expect(rule).not.toBeNull();
+    const widthEm = parseFloat(rule?.style.borderRightWidth ?? '99999');
+    expect(widthEm).toBeLessThanOrEqual(40);
+    expect(target.querySelectorAll('.katex').length).toBe(2);
+
+    const macroTarget = document.createElement('div');
+    await renderStatement(macroTarget, '$\\def\\a{\\a\\a}\\a$');
+    expect(macroTarget.querySelector('.katex-error')).not.toBeNull();
+  });
+
   it('marks statement images lazy and async', () => {
     const el = dom(statementHtml('![graph](/img/graph.png)'));
     const img = el.querySelector('img');
