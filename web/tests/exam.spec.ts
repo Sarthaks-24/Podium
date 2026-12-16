@@ -52,7 +52,7 @@ test('the four switches sit under Advanced, off, and each saves alone', async ({
   const options = page.getByRole('group', { name: 'Exam options' });
   await expect(options).toBeHidden();
   await page.getByRole('heading', { name: 'Advanced' }).click();
-  for (const name of ['Full screen on start', 'Count tab switches and focus loss', 'Block paste into the editor', 'Block copy out of the statement']) {
+  for (const name of ['Full screen on start', 'Count tab switches and focus loss', 'Block paste into the editor', 'Block selecting and copying the statement']) {
     await expect(options.getByRole('checkbox', { name })).not.toBeChecked();
   }
   await options.getByRole('checkbox', { name: 'Block paste into the editor' }).check();
@@ -64,7 +64,7 @@ test('with paste and copy blocked, the student is told before Start, and a paste
   const api = await contests.mockApi(page, { phase: 'ready', exam: { block_paste: true, block_copy: true } });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/contests/week-6');
-  await expect(examLine(page, 'This contest blocks pasting into the editor and blocks copying from the statement.')).toBeVisible();
+  await expect(examLine(page, 'This contest blocks pasting into the editor and blocks selecting and copying the statement.')).toBeVisible();
   await page.getByRole('button', { name: /start the contest/i }).click();
   await expect.poll(() => api.starts).toBe(1);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/A plus B/);

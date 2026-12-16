@@ -114,7 +114,7 @@ export function examLine(o: ExamOptions | null | undefined): string {
   if (!o) return '';
   const parts: string[] = [];
   if (o.block_paste) parts.push('blocks pasting into the editor');
-  if (o.block_copy) parts.push('blocks copying from the statement');
+  if (o.block_copy) parts.push('blocks selecting and copying the statement');
   if (o.full_screen) parts.push('opens in full screen, counting each time you leave it');
   if (o.count_focus) parts.push('counts each time you switch tabs or leave the page');
   if (parts.length === 0) return '';
@@ -742,7 +742,7 @@ const AUDIT_FIELDS: Record<string, string> = {
   full_screen: 'full screen on start',
   count_focus: 'count tab switches and focus loss',
   block_paste: 'block paste into the editor',
-  block_copy: 'block copy out of the statement',
+  block_copy: 'block selecting and copying the statement',
   exam_mode: 'exam mode',
   exam_exit_limit: 'exits allowed',
   exam_on_limit: 'when the limit is passed',

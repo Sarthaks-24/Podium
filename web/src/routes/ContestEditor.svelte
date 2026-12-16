@@ -111,7 +111,7 @@
     { key: 'full_screen', label: 'Full screen on start', help: 'Asks for full screen when a student presses Start, and counts each time they leave it.' },
     { key: 'count_focus', label: 'Count tab switches and focus loss', help: 'Shows you how often each student left the page. Podium records it either way.' },
     { key: 'block_paste', label: 'Block paste into the editor', help: 'A paste inserts nothing, and the student is told why.' },
-    { key: 'block_copy', label: 'Block copy out of the statement', help: 'Copying the statement or the examples does nothing, and the student is told why.' },
+    { key: 'block_copy', label: 'Block selecting and copying the statement', help: 'Students cannot select, copy, drag or right-click the statement or the examples while the contest runs. Exam mode always turns this on.' },
   ];
 
   /** The "Locked code" choices; the help is shown under the group (V211-67, V211-70). */

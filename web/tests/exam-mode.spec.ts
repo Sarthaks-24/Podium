@@ -50,7 +50,7 @@ test('exam mode ticks the four options and disables them, with the limit and on-
 
   await mode.check();
   await expect.poll(() => api.settingsPuts.at(-1)).toEqual({ exam_mode: true });
-  for (const name of ['Full screen on start', 'Count tab switches and focus loss', 'Block paste into the editor', 'Block copy out of the statement']) {
+  for (const name of ['Full screen on start', 'Count tab switches and focus loss', 'Block paste into the editor', 'Block selecting and copying the statement']) {
     const box = options.getByRole('checkbox', { name });
     await expect(box).toBeChecked();
     await expect(box).toBeDisabled();

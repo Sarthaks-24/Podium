@@ -393,10 +393,10 @@ describe('exam options', () => {
       'This contest blocks pasting into the editor and opens in full screen, counting each time you leave it.',
     );
     expect(examLine({ full_screen: true, count_focus: true, block_paste: true, block_copy: true })).toBe(
-      'This contest blocks pasting into the editor, blocks copying from the statement, opens in full screen, counting each time you leave it, and counts each time you switch tabs or leave the page.',
+      'This contest blocks pasting into the editor, blocks selecting and copying the statement, opens in full screen, counting each time you leave it, and counts each time you switch tabs or leave the page.',
     );
     const rules = { ...contest().rules, block_copy: true };
-    expect(rulesSentences(contest({ rules }))).toContain('This contest blocks copying from the statement.');
+    expect(rulesSentences(contest({ rules }))).toContain('This contest blocks selecting and copying the statement.');
   });
 
   it('gives the feed the counts of the measures that are on', () => {
