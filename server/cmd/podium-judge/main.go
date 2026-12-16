@@ -105,6 +105,7 @@ func calibrate(args []string) error {
 	}
 	defer os.RemoveAll(work)
 
+	defer calib.RaiseNoFile(65536)()
 	r := &judge.Runner{Iso: judge.Isolate{Path: cfg.IsolatePath}}
 	// A box left behind by a killed run would make --init fail.
 	if err := r.Iso.Cleanup(ctx, *box); err != nil {
@@ -146,6 +147,7 @@ func selftest(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	defer calib.RaiseNoFile(65536)()
 	r := &judge.Runner{Iso: judge.Isolate{Path: cfg.IsolatePath}}
 	fmt.Printf("podium-judge %s selftest: %s, %s, box %d\n", version, hostDescription(), isolateVersion(ctx, cfg.IsolatePath), *box)
 	failed, err := calib.SelfTest(ctx, r, *box, os.Stdout)

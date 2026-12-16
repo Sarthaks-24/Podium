@@ -41,6 +41,10 @@ KillMode=mixed
 # (reset-boxes, which asks "podium-judge size") sets this unit to 128M per
 # lane for this boot, and isolate.slice to the budget plus 76M, with
 # systemctl set-property --runtime.
+# isolate walks a box recursively with one open directory per level during
+# cleanup; raise the soft limit from 1,024 so nested directories do not
+# break cleanup and stop the lane (audit JG-1, v2.2.7 J2).
+LimitNOFILE=65536
 MemoryMax=256M
 Environment=GOMEMLIMIT=96MiB
 # isolate is setuid root, so NoNewPrivileges and ProtectSystem stay off.

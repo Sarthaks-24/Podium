@@ -69,7 +69,20 @@ func TestDeepDirectories(t *testing.T) {
 	deep := compile("deep_dirs.cpp")
 	hello := compile("hello.cpp")
 
-	soft(1024) // podium-judge.service runs with the default soft limit
+	// Under LimitNOFILE=65536 (podium-judge.service, J2), 1,500 nested
+	// directories are cleaned without breaking the box or stopping the lane.
+	soft(65536)
+	if res, err := execute(deep); err != nil {
+		t.Fatalf("deep directories under 65536 open files failed: %v (verdict %s)", err, res.Verdict)
+	}
+	if r.BoxBroken(box) {
+		t.Fatal("box marked broken after 1,500 nested directories under 65536 open files")
+	}
+	if res, err := execute(hello); err != nil || res.Verdict != judge.OK {
+		t.Fatalf("next job after deep directories under 65536 open files: %v %s %s", err, res.Verdict, res.Stderr)
+	}
+
+	soft(1024) // low-limit regression: isolate 2.2.1 fails its walk under 1,024 open files
 	res, err := execute(deep)
 	if err == nil {
 		t.Fatalf("deep directories ran with verdict %s; isolate 2.2.1 should fail its walk (J0)", res.Verdict)

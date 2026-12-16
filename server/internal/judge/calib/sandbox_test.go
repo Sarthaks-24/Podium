@@ -40,6 +40,7 @@ func runner(t *testing.T) *judge.Runner {
 }
 
 func TestHostilePrograms(t *testing.T) {
+	t.Cleanup(RaiseNoFile(65536))
 	r := runner(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
