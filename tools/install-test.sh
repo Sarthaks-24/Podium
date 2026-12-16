@@ -497,6 +497,7 @@ carry() { # runs install_app_files, keep_previous_units or restore_previous_file
 ' "$*"; exit 1; }
     systemctl() { :; }
     build_pch() { echo built >> "$tmp/pch.log"; }
+    build_java_cds() { echo built >> "$tmp/cds.log"; }
     id() { return 1; }
     db_path() { echo "$tmp/none/podium.db"; }
     HERE=$rel LIB=$root/usr/local/lib/podium PREVIOUS=$tmp/prev
@@ -561,6 +562,17 @@ if [[ $(cat "$tmp/pch.args") == "pch build" ]]; then pass "build_pch runs 'podiu
 printf '#!/bin/sh\nexit 1\n' > "$tmp/fakebin/podium-judge"
 if out=$(build_pch 2>&1) && [[ $out == *"warning: the precompiled header was not built"* ]]; then pass "a failed header build is a warning, not a stop"; else fail "a failed header build stopped the install: $out"; fi
 if fn restore_previous_files | grep -qi 'podium-pch'; then fail "restore_previous_files touches the header directory"; else pass "a rollback leaves the header directory alone"; fi
+
+# A4: install_app_files also builds the Java class archive; a failed build is
+# a warning, never a stop, and a rollback leaves the archive directory alone.
+if [[ -f $tmp/cds.log ]]; then pass "install_app_files builds the Java class archive (install and upgrade)"; else fail "install_app_files did not call build_java_cds"; fi
+eval "$(fn build_java_cds | sed "s|/usr/local/bin|$tmp/fakebin|g")"
+printf '#!/bin/sh\necho "$@" > "%s/cds.args"\nexit 0\n' "$tmp" > "$tmp/fakebin/podium-judge"; chmod +x "$tmp/fakebin/podium-judge"
+build_java_cds
+if [[ $(cat "$tmp/cds.args") == "cds build" ]]; then pass "build_java_cds runs 'podium-judge cds build'"; else fail "build_java_cds ran: $(cat "$tmp/cds.args" 2>/dev/null)"; fi
+printf '#!/bin/sh\nexit 1\n' > "$tmp/fakebin/podium-judge"
+if out=$(build_java_cds 2>&1) && [[ $out == *"warning: the Java class archive was not built"* ]]; then pass "a failed Java class archive build is a warning, not a stop"; else fail "a failed Java class archive build stopped the install: $out"; fi
+if fn restore_previous_files | grep -qi 'podium-java-cds'; then fail "restore_previous_files touches the Java class archive directory"; else pass "a rollback leaves the Java class archive directory alone"; fi
 
 carry restore_previous_files
 if [[ $(cat "$root/etc/systemd/system/isolate.slice.d/podium.conf") == "slice old"&& $(cat "$root/etc/systemd/system/podium-judge.service") == "podium-judge.service old" ]]; then

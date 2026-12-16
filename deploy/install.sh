@@ -375,6 +375,7 @@ install_app_files() {
   install -m 755 "$HERE/install.sh" "$LIB/install.sh"
   systemctl daemon-reload
   build_pch
+  build_java_cds
 }
 
 # build_pch precompiles <bits/stdc++.h> into /usr/local/lib/podium-pch for
@@ -388,6 +389,18 @@ install_app_files() {
 build_pch() {
   if ! /usr/local/bin/podium-judge pch build; then
     echo "warning: the precompiled header was not built (is g++ installed?); PODIUM_JUDGE_PCH=on will compile normally until 'sudo podium-judge pch build' works" >&2
+  fi
+}
+
+# build_java_cds builds a javac AppCDS archive in
+# /usr/local/lib/podium-java-cds for PODIUM_JUDGE_JAVA_CDS=on (v2.2.7, A4).
+# Rebuilt on every install and upgrade against the installed OpenJDK. A
+# failure warns and never stops the install: the judge compiles without the
+# archive until 'sudo podium-judge cds build' succeeds. A rollback leaves the
+# directory alone.
+build_java_cds() {
+  if ! /usr/local/bin/podium-judge cds build; then
+    echo "warning: the Java class archive was not built (is OpenJDK 21 installed?); PODIUM_JUDGE_JAVA_CDS=on will compile normally until 'sudo podium-judge cds build' works" >&2
   fi
 }
 
