@@ -169,7 +169,7 @@ On failure it redirects to `/signin?error=<code>`:
 | `expired` | the attempt took too long, was started in another tab, or was already finished once |
 | `google` | Google refused, or the person cancelled, or the answer could not be verified |
 | `server` | the server failed while recording the sign-in |
-| `rate_limited` | too many sign-ins from this network at once; wait a few seconds |
+| `rate_limited` | too many Google sign-in exchanges in flight at once; wait a few seconds |
 
 ### Before sign-in: the per-address limit
 
@@ -178,10 +178,10 @@ The routes a visitor reaches without a session have budgets per client address, 
 | Routes | Burst | Refill |
 |---|---|---|
 | `GET /healthz`, `GET /api/auth/config`, `POST /api/auth/logout` | 2,500 | 50 a second |
-| `GET /api/auth/google/start`, `GET /api/auth/google/callback`, `POST /api/auth/test-signin` | 2,000 | 20 a second |
+| `POST /api/auth/test-signin` | 2,000 | 20 a second |
 | session cookies the database does not know | 1,000 | 10 a second |
 
-Past a budget the JSON routes answer `429 rate_limited` with `Retry-After`; the two Google routes, being navigations, redirect to `/signin?error=rate_limited`. The budgets are large because a whole college signs in from few addresses behind its NAT; they exist so a script cannot turn the server into a flood of queries or of outbound calls to Google. The address is the peer's, or behind Caddy the last `X-Forwarded-For` entry; IPv6 addresses share a budget per /64. Requests from the VM itself are not counted. A session the server issued or accepted in the last minute skips the unknown-cookie budget, so a flood of forged cookies from a campus NAT cannot lock out the real students behind it.
+`GET /api/auth/google/start` has no per-address bucket (it only seals a cookie and redirects to Google), so one client behind campus NAT cannot block sign-in for everyone. On `GET /api/auth/google/callback`, the server verifies the sealed flow cookie, state and single-use flow first and then caps concurrent outbound token exchanges to Google at 20 globally (`Retry-After: 2`, redirecting to `/signin?error=rate_limited`). Past a per-address budget, JSON routes answer `429 rate_limited` with `Retry-After`. The address is the peer's, or behind Caddy the last `X-Forwarded-For` entry; IPv6 addresses share a budget per /64. Requests from the VM itself are not counted. A session the server issued or accepted in the last minute skips the unknown-cookie budget, so a flood of forged cookies from a campus NAT cannot lock out the real students behind it.
 
 Each sign-in attempt can be finished once: the callback remembers the state of every attempt until it expires (10 minutes), and a second callback with the same state gets `/signin?error=expired` without calling Google.
 

@@ -246,9 +246,9 @@ type usedFlows struct {
 	seen map[string]int64 // state -> expiry, Unix seconds
 }
 
-// usedFlowsMax bounds the table. Every entry needs a fresh call to
-// google/start, which the pre-auth budget limits; if it still fills, new
-// states are let through unrecorded rather than refusing every sign-in.
+// usedFlowsMax bounds the table. If it fills, new states are let through
+// unrecorded rather than refusing every sign-in; Google's single-use
+// authorization codes still prevent replaying an exchange.
 const usedFlowsMax = 50000
 
 func newUsedFlows() *usedFlows { return &usedFlows{seen: map[string]int64{}} }
