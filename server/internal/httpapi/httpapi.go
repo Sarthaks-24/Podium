@@ -67,11 +67,12 @@ type Deps struct {
 	// preAuthLimit is the per-address budget before sign-in and flows the
 	// sign-in attempts already finished (preauth.go). New sets both;
 	// tests may set preAuthLimit first.
-	preAuthLimit  *ipLimiter
-	signInLimiter *ipLimiter
-	authFailLimit *ipLimiter
-	known         *knownSessions
-	flows         *usedFlows
+	preAuthLimit   *ipLimiter
+	signInLimiter  *ipLimiter
+	authFailLimit  *ipLimiter
+	googleInFlight chan struct{}
+	known          *knownSessions
+	flows          *usedFlows
 	// Mode is the run mode (testing, dev or production). Testing mode has
 	// no Google sign-in; instead anyone at this machine signs in with a
 	// form.
@@ -96,6 +97,9 @@ func New(d Deps) http.Handler {
 	if d.authFailLimit == nil {
 		d.authFailLimit = newIPLimiter(AuthFailBurst, AuthFailRate, nil)
 	}
+	if d.googleInFlight == nil {
+		d.googleInFlight = make(chan struct{}, GoogleMaxInFlight)
+	}
 	if d.known == nil {
 		d.known = newKnownSessions(nil)
 	}
@@ -114,8 +118,11 @@ func New(d Deps) http.Handler {
 	if d.Mode == "testing" {
 		mux.HandleFunc("POST /api/auth/test-signin", d.signInLimit(false, d.testSignIn))
 	} else {
-		mux.HandleFunc("GET /api/auth/google/start", d.signInLimit(true, d.googleStart))
-		mux.HandleFunc("GET /api/auth/google/callback", d.signInLimit(true, d.googleCallback))
+		// googleStart only seals a cookie (no outbound call); googleCallback
+		// validates the sealed flow and state before acquiring googleInFlight
+		// so one NAT insider cannot lock out a campus (V227-105, AU-1).
+		mux.HandleFunc("GET /api/auth/google/start", d.googleStart)
+		mux.HandleFunc("GET /api/auth/google/callback", d.googleCallback)
 	}
 	mux.HandleFunc("POST /api/auth/logout", d.preAuth(d.logout))
 	people := &auth.Handlers{Auth: d.Auth, Log: d.Log, Now: d.now}

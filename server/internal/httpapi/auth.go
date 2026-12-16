@@ -273,6 +273,14 @@ func (d Deps) googleCallback(w http.ResponseWriter, r *http.Request) {
 	} else if !recorded {
 		d.Log.Warn("sign-in: too many attempts in flight to remember this one")
 	}
+	select {
+	case d.googleInFlight <- struct{}{}:
+		defer func() { <-d.googleInFlight }()
+	default:
+		w.Header().Set("Retry-After", "2")
+		fail("rate_limited")
+		return
+	}
 	id, err := d.IdP.Exchange(r.Context(), q.Get("code"), f.Verifier, f.Nonce, time.Now())
 	if err != nil {
 		d.Log.Warn("sign-in: provider exchange failed", "err", err)

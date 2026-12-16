@@ -183,12 +183,10 @@ func TestPreAuthLimitPerAddress(t *testing.T) {
 	if w := call("/api/auth/config", "[2001:db8:1:3::10]:4000", ""); w.Code != 200 {
 		t.Errorf("another /64: %d", w.Code)
 	}
-	// A refused sign-in is a browser navigation: it lands on /signin.
-	for _, p := range []string{"/api/auth/google/start?next=/", "/api/auth/google/callback?state=x&code=y"} {
-		w := call(p, "203.0.113.9:4000", "")
-		if w.Code != 302 || w.Header().Get("Location") != "/signin?error=rate_limited" || w.Header().Get("Retry-After") == "" {
-			t.Errorf("%s refused: %d %v", p, w.Code, w.Header())
-		}
+	// A Google callback without a valid flow cookie lands on expired, never
+	// touching any rate limit (V227-105, AU-1).
+	if w := call("/api/auth/google/callback?state=x&code=y", "203.0.113.9:4000", ""); w.Code != 302 || w.Header().Get("Location") != "/signin?error=expired" {
+		t.Errorf("invalid callback: %d %v", w.Code, w.Header())
 	}
 	// Signed-in routes are not part of this budget.
 	if w := call("/api/me", "203.0.113.5:4002", ""); w.Code != 401 {
@@ -350,5 +348,128 @@ func TestPreAuthIgnoresForwardedForFromOtherPeers(t *testing.T) {
 		if got := addressKey(r); got != c.want {
 			t.Errorf("peer %s, X-Forwarded-For %q: key %q, want %q", c.remote, c.fwd, got, c.want)
 		}
+	}
+}
+
+// TestGoogleSignInSurvivesCampusNATFlood (J9, AU-1): 3,000 requests to
+// /api/auth/google/start and 3,000 callbacks with no valid flow cookie from
+// one address behind a campus NAT never block a valid sign-in from that address.
+func TestGoogleSignInSurvivesCampusNATFlood(t *testing.T) {
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "nat.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if _, err := db.Migrate(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	svc := &auth.Service{DB: d, OwnerEmail: "owner@college.edu"}
+	if err := svc.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`INSERT OR IGNORE INTO users (email, created_at) VALUES ('asha@college.edu', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	idp := authtest.New(t)
+	idp.SignInAs(authtest.Person{Email: "asha@college.edu", Verified: true, Name: "Asha"})
+	h := New(Deps{
+		DB:            d,
+		Log:           slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)),
+		WebApp:        http.NotFoundHandler(),
+		Auth:          svc,
+		IdP:           auth.NewProvider(idp.Endpoints(), idp.ClientID, idp.ClientSecret, RedirectURL("https://podium.example")),
+		BaseURL:       "https://podium.example",
+		SessionSecret: []byte("01234567890123456789012345678901"),
+	})
+	const campus = "203.0.113.5:4000"
+
+	for i := 0; i < 3000; i++ {
+		r := httptest.NewRequest("GET", "/api/auth/google/start?next=/", nil)
+		r.RemoteAddr = campus
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusFound {
+			t.Fatalf("start flood %d: status %d", i, w.Code)
+		}
+	}
+	// A further start from the same address still redirects to the IdP.
+	r := httptest.NewRequest("GET", "/api/auth/google/start?next=/", nil)
+	r.RemoteAddr = campus
+	startRec := httptest.NewRecorder()
+	h.ServeHTTP(startRec, r)
+	loc := startRec.Header().Get("Location")
+	if startRec.Code != http.StatusFound || loc == "/signin?error=rate_limited" {
+		t.Fatalf("start after flood: %d location=%q", startRec.Code, loc)
+	}
+	var flowCookie *http.Cookie
+	for _, c := range startRec.Result().Cookies() {
+		if c.Name == "__Host-podium_signin" {
+			flowCookie = c
+		}
+	}
+	if flowCookie == nil {
+		t.Fatal("missing sealed flow cookie")
+	}
+
+	// 3,000 callbacks with no valid flow cookie from the same campus address.
+	for i := 0; i < 3000; i++ {
+		cb := httptest.NewRequest("GET", "/api/auth/google/callback?state=bad&code=x", nil)
+		cb.RemoteAddr = campus
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, cb)
+		if w.Code != http.StatusFound || w.Header().Get("Location") != "/signin?error=expired" {
+			t.Fatalf("bad callback %d: %d loc=%q", i, w.Code, w.Header().Get("Location"))
+		}
+	}
+
+	// Follow the fake IdP auth URL to get a real code, then complete the valid callback.
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	idpResp, err := noFollow.Get(loc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idpResp.Body.Close()
+	cbURL, err := url.Parse(idpResp.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	validCB := httptest.NewRequest("GET", cbURL.RequestURI(), nil)
+	validCB.RemoteAddr = campus
+	validCB.AddCookie(flowCookie)
+	cbRec := httptest.NewRecorder()
+	h.ServeHTTP(cbRec, validCB)
+	if cbRec.Code != http.StatusFound || cbRec.Header().Get("Location") != "/" {
+		t.Fatalf("valid callback after flood: %d loc=%q", cbRec.Code, cbRec.Header().Get("Location"))
+	}
+
+	// When the global outbound semaphore is full, a valid callback redirects to rate_limited.
+	fullSem := make(chan struct{}, 1)
+	fullSem <- struct{}{}
+	hFull := New(Deps{
+		DB:             d,
+		Log:            slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)),
+		WebApp:         http.NotFoundHandler(),
+		Auth:           svc,
+		IdP:            auth.NewProvider(idp.Endpoints(), idp.ClientID, idp.ClientSecret, RedirectURL("https://podium.example")),
+		BaseURL:        "https://podium.example",
+		SessionSecret:  []byte("01234567890123456789012345678901"),
+		googleInFlight: fullSem,
+	})
+	s2 := httptest.NewRecorder()
+	hFull.ServeHTTP(s2, httptest.NewRequest("GET", "/api/auth/google/start?next=/", nil))
+	var fc2 *http.Cookie
+	for _, c := range s2.Result().Cookies() {
+		if c.Name == "__Host-podium_signin" {
+			fc2 = c
+		}
+	}
+	u2, _ := url.Parse(s2.Header().Get("Location"))
+	cb2 := httptest.NewRequest("GET", "/api/auth/google/callback?state="+url.QueryEscape(u2.Query().Get("state"))+"&code=abc", nil)
+	cb2.AddCookie(fc2)
+	rec2 := httptest.NewRecorder()
+	hFull.ServeHTTP(rec2, cb2)
+	if rec2.Code != http.StatusFound || rec2.Header().Get("Location") != "/signin?error=rate_limited" || rec2.Header().Get("Retry-After") == "" {
+		t.Fatalf("full semaphore callback: %d loc=%q retry=%q", rec2.Code, rec2.Header().Get("Location"), rec2.Header().Get("Retry-After"))
 	}
 }

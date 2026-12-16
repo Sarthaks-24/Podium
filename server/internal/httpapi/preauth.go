@@ -31,10 +31,13 @@ const (
 	// random cookies hits it on every request.
 	AuthFailBurst = 1000
 	AuthFailRate  = 10
-	// The sign-in routes: Google start and callback, test sign-in. Each
-	// callback is an outbound call to Google.
+	// Testing-mode sign-in route budget per address.
 	SignInBurst = 2000
 	SignInRate  = 20
+	// GoogleMaxInFlight bounds concurrent outbound token exchanges to Google
+	// globally instead of per address, so one person behind a campus NAT
+	// cannot block sign-in for everyone else (V227-105, AU-1).
+	GoogleMaxInFlight = 20
 	// preAuthMaxKeys bounds each table of addresses.
 	preAuthMaxKeys = 20000
 )
