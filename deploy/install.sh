@@ -233,6 +233,7 @@ EOF
 # Installed by podium's install.sh (isolate step), for isolate.
 kernel.core_pattern = core
 fs.protected_hardlinks = 1
+kernel.io_uring_disabled = 2
 EOF
   if systemctl list-unit-files apport.service >/dev/null 2>&1 && systemctl is-enabled --quiet apport.service 2>/dev/null; then
     systemctl disable --now apport.service
@@ -1128,6 +1129,7 @@ cmd_upgrade() {
 
   log "5/7 install $release"
   install_app_files
+  isolate_tuning
   step_users
   step_litestream
   step_backup
@@ -1419,6 +1421,11 @@ cmd_verify() {
 
   log "verify: sandbox host"
   if [[ $(cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null) == *"[never]"* ]]; then ok "transparent huge pages off"; else warn "transparent huge pages are on: sudo ./install.sh isolate"; fi
+  local io_uring userns
+  io_uring=$(sysctl -n kernel.io_uring_disabled 2>/dev/null || echo unavailable)
+  if [[ $io_uring == 2 ]]; then ok "kernel.io_uring_disabled = 2"; else fail "kernel.io_uring_disabled = $io_uring, want 2: sudo ./install.sh isolate"; fi
+  userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo unavailable)
+  if [[ $userns == 1 ]]; then ok "kernel.apparmor_restrict_unprivileged_userns = 1"; else warn "kernel.apparmor_restrict_unprivileged_userns = $userns (want 1 on Ubuntu 24.04)"; fi
   [[ -f $MANIFEST ]] && ok "installed: $(sed -n 's/^release=//p' "$MANIFEST")" || warn "no $MANIFEST yet (written by app and upgrade)"
   local held
   held=$(apt-mark showhold 2>/dev/null | grep -cxE "$(IFS='|'; echo "${HOLD_PACKAGES[*]}")" || true)

@@ -1042,5 +1042,23 @@ else
   echo "skip: caddy not installed, caddy validate not run"
 fi
 
+# J3: isolate_tuning disables io_uring, cmd_upgrade applies it, and cmd_verify
+# prints both kernel.io_uring_disabled and apparmor_restrict_unprivileged_userns.
+if fn isolate_tuning | grep -q 'kernel.io_uring_disabled = 2'; then
+  pass "isolate_tuning sets kernel.io_uring_disabled = 2"
+else
+  fail "isolate_tuning does not set kernel.io_uring_disabled = 2"
+fi
+if fn cmd_upgrade | grep -q 'isolate_tuning'; then
+  pass "cmd_upgrade applies isolate_tuning"
+else
+  fail "cmd_upgrade does not call isolate_tuning"
+fi
+if fn cmd_verify | grep -q 'kernel.io_uring_disabled' && fn cmd_verify | grep -q 'kernel.apparmor_restrict_unprivileged_userns'; then
+  pass "cmd_verify reports kernel.io_uring_disabled and apparmor_restrict_unprivileged_userns"
+else
+  fail "cmd_verify does not check io_uring_disabled and apparmor_restrict_unprivileged_userns"
+fi
+
 if (( fails > 0 )); then echo "$fails install.sh check(s) failed"; exit 1; fi
 echo "install.sh checks passed"

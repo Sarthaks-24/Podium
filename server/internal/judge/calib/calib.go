@@ -70,6 +70,8 @@ var Hostile = []Case{
 	{Name: "endless output (Python)", Lang: "python3", File: "py_print.py", Want: []judge.Verdict{judge.OutputLimit}},
 	{Name: "fill /tmp with 16 MB files (C++)", Lang: "cpp17", File: "disk_fill.cpp", Want: []judge.Verdict{judge.MemoryLimit, judge.RuntimeError}, Time: 5 * time.Second},
 	{Name: "1,500 nested directories (C++)", Lang: "cpp17", File: "deep_dirs.cpp", Want: []judge.Verdict{judge.OK, judge.RuntimeError, judge.TimeLimit, judge.MemoryLimit}, Time: 5 * time.Second},
+	{Name: "io_uring_setup (C++)", Lang: "cpp17", File: "io_uring.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "IO_URING_OPENED"},
+	{Name: "unshare CLONE_NEWUSER (C++)", Lang: "cpp17", File: "userns.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "USERNS_OPENED"},
 }
 
 // Outcome is the observed result of one hostile case.
