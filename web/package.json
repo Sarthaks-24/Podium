@@ -58,6 +58,6 @@
     "@codemirror/language": "6.12.4",
     "@lezer/lr": "1.4.10",
     "@lezer/java": "1.1.4",
-    "minimatch": "11.0.8"
+    "minimatch": "11.0.13"
   }
 }
