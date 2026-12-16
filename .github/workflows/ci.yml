@@ -162,7 +162,9 @@ jobs:
         run: |
           cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/podium-judge ./cmd/podium-judge
           sudo install -m 755 bin/podium-judge /usr/local/bin/podium-judge
-          # J5: build the precompiled header as root, as install does, and
-          # make selftest prove the student compile command loads it.
+          # J5 and v2.2.7 A3: build the precompiled header and Java class
+          # archive as root, as install does, and make selftest prove the
+          # student compile commands load both.
           sudo /usr/local/bin/podium-judge pch build
-          cd /tmp && sudo -u judge env PODIUM_ISOLATE_PATH=/usr/bin/isolate PODIUM_JUDGE_CACHE_DIR=/tmp PODIUM_JUDGE_PCH=on /usr/local/bin/podium-judge selftest
+          sudo /usr/local/bin/podium-judge cds build
+          cd /tmp && sudo -u judge env PODIUM_ISOLATE_PATH=/usr/bin/isolate PODIUM_JUDGE_CACHE_DIR=/tmp PODIUM_JUDGE_PCH=on PODIUM_JUDGE_JAVA_CDS=on /usr/local/bin/podium-judge selftest

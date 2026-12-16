@@ -90,7 +90,7 @@ func TestJudgeAsyncReportsSetting(t *testing.T) {
 	}
 }
 
-// J5: the precompiled header is off unless asked for.
+// J5: the precompiled header is on unless turned off.
 func TestJudgePCHSetting(t *testing.T) {
 	tok := strings.Repeat("j", 40)
 	for _, tc := range []struct {
@@ -110,6 +110,30 @@ func TestJudgePCHSetting(t *testing.T) {
 	for _, load := range []func(Getenv) (Judge, error){LoadWorker, LoadJudge} {
 		_, err := load(env(map[string]string{"PODIUM_JUDGE_TOKEN": tok, "PODIUM_JUDGE_PCH": "maybe"}))
 		if err == nil || !strings.Contains(err.Error(), "PODIUM_JUDGE_PCH must be on or off") || strings.Contains(err.Error(), "maybe") {
+			t.Errorf("a bad value: %v", err)
+		}
+	}
+}
+
+// A3: the Java class data sharing archive is on unless turned off.
+func TestJudgeJavaCDSSetting(t *testing.T) {
+	tok := strings.Repeat("j", 40)
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{{"", true}, {"off", false}, {"on", true}} {
+		c, err := LoadWorker(env(map[string]string{"PODIUM_JUDGE_TOKEN": tok, "PODIUM_JUDGE_JAVA_CDS": tc.value}))
+		if err != nil || c.JavaCDS != tc.want {
+			t.Errorf("PODIUM_JUDGE_JAVA_CDS=%q: %v, %v; want %v", tc.value, c.JavaCDS, err, tc.want)
+		}
+		j, err := LoadJudge(env(map[string]string{"PODIUM_JUDGE_JAVA_CDS": tc.value}))
+		if err != nil || j.JavaCDS != tc.want {
+			t.Errorf("LoadJudge, PODIUM_JUDGE_JAVA_CDS=%q: %v, %v; want %v", tc.value, j.JavaCDS, err, tc.want)
+		}
+	}
+	for _, load := range []func(Getenv) (Judge, error){LoadWorker, LoadJudge} {
+		_, err := load(env(map[string]string{"PODIUM_JUDGE_TOKEN": tok, "PODIUM_JUDGE_JAVA_CDS": "maybe"}))
+		if err == nil || !strings.Contains(err.Error(), "PODIUM_JUDGE_JAVA_CDS must be on or off") || strings.Contains(err.Error(), "maybe") {
 			t.Errorf("a bad value: %v", err)
 		}
 	}

@@ -25,6 +25,7 @@ var JudgeVars = []Var{
 	{Name: "PODIUM_JUDGE_BLOB_CACHE_MB", Default: "2048"},
 	{Name: "PODIUM_JUDGE_ASYNC_REPORTS", Default: "off"},
 	{Name: "PODIUM_JUDGE_PCH", Default: "on"},
+	{Name: "PODIUM_JUDGE_JAVA_CDS", Default: "on"},
 	{Name: "PODIUM_LOG_LEVEL", Default: "info"},
 }
 
@@ -58,8 +59,12 @@ type Judge struct {
 	AsyncReports bool
 	// PCH is PODIUM_JUDGE_PCH: true compiles student C++ with the
 	// precompiled <bits/stdc++.h> in judge.PCHDir when it is usable (J5).
-	// Default false.
+	// Default true.
 	PCH bool
+	// JavaCDS is PODIUM_JUDGE_JAVA_CDS: true compiles Java 21 with the
+	// javac class data sharing archive in judge.JavaCDSDir when it is
+	// usable (v2.2.7, A1 to A3). Default true.
+	JavaCDS bool
 	// LogLevel is the minimum level written to the JSON log.
 	LogLevel slog.Level
 }
@@ -108,6 +113,7 @@ func LoadWorker(get Getenv) (Judge, error) {
 	c.BlobCacheMB = r.int("PODIUM_JUDGE_BLOB_CACHE_MB", 64, 1<<20)
 	c.AsyncReports = r.onOff("PODIUM_JUDGE_ASYNC_REPORTS")
 	c.PCH = r.onOff("PODIUM_JUDGE_PCH")
+	c.JavaCDS = r.onOff("PODIUM_JUDGE_JAVA_CDS")
 	c.LogLevel = r.level("PODIUM_LOG_LEVEL")
 	return c, r.p.err()
 }
@@ -123,6 +129,7 @@ func LoadJudge(get Getenv) (Judge, error) {
 		BoxBase:     r.int("PODIUM_JUDGE_BOX_BASE", 0, MaxBoxBase),
 		CacheDir:    r.str("PODIUM_JUDGE_CACHE_DIR"),
 		PCH:         r.onOff("PODIUM_JUDGE_PCH"),
+		JavaCDS:     r.onOff("PODIUM_JUDGE_JAVA_CDS"),
 		LogLevel:    r.level("PODIUM_LOG_LEVEL"),
 	}
 	return c, r.p.err()
