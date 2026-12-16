@@ -584,6 +584,33 @@ dns_points_here() {
   return 1
 }
 
+write_caddyfile() {
+  local host=$1 target=$2
+  sed "s/PODIUM_HOST/$host/g" "$HERE/Caddyfile" > "$target"
+  # Caddy retries certificates for every site it serves; add the www
+  # redirect only when that name actually resolves.
+  if getent hosts "www.$host" >/dev/null; then
+    printf '\nwww.%s {\n\tredir https://%s{uri} permanent\n}\n' "$host" "$host" >> "$target"
+  fi
+  if ! caddy validate --config "$target" --adapter caddyfile; then
+    rm -f "$target"
+    return 1
+  fi
+}
+
+upgrade_caddyfile() {
+  [[ -f $HERE/Caddyfile && -f /etc/caddy/Caddyfile ]] || return 0
+  command -v caddy >/dev/null || return 0
+  local base host
+  base=$(envval /etc/podium/server.env PODIUM_BASE_URL)
+  host=${base#https://}; host=${host#http://}; host=${host%%/*}
+  if [[ -z "$host" || "$host" == *change-me* ]]; then return 0; fi
+  write_caddyfile "$host" /etc/caddy/Caddyfile.new
+  mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
+  # The admin API is off (see the Caddyfile), so a reload cannot work.
+  systemctl restart caddy
+}
+
 step_caddy() {
   log "caddy: TLS reverse proxy"
   local base host
@@ -601,13 +628,8 @@ step_caddy() {
     "deb [signed-by=/etc/apt/keyrings/caddy.asc] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
   apt-get update -q
   apt-get install -y -q caddy
-  sed "s/PODIUM_HOST/$host/g" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
-  # Caddy retries certificates for every site it serves; add the www
-  # redirect only when that name actually resolves.
-  if getent hosts "www.$host" >/dev/null; then
-    printf '\nwww.%s {\n\tredir https://%s{uri} permanent\n}\n' "$host" "$host" >> /etc/caddy/Caddyfile
-  fi
-  caddy validate --config /etc/caddy/Caddyfile
+  write_caddyfile "$host" /etc/caddy/Caddyfile.new
+  mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
   # The admin API is off (see the Caddyfile), so a reload cannot work.
   systemctl restart caddy
 }
@@ -1087,6 +1109,7 @@ cmd_upgrade() {
   cp -a /usr/local/bin/podium-server /usr/local/bin/podium-judge "$PREVIOUS.new/bin/"
   keep_previous_units "$PREVIOUS.new/systemd"
   keep_previous_reset "$PREVIOUS.new"
+  if [[ -f /etc/caddy/Caddyfile ]]; then cp -a /etc/caddy/Caddyfile "$PREVIOUS.new/Caddyfile"; fi
   if [[ -f $MANIFEST ]]; then cp "$MANIFEST" "$PREVIOUS.new/MANIFEST"; else
     echo "release=unknown (installed before MANIFEST existed)" > "$PREVIOUS.new/MANIFEST"
   fi
@@ -1109,6 +1132,7 @@ cmd_upgrade() {
   step_litestream
   step_backup
   step_alerts
+  upgrade_caddyfile
 
   if [[ -n $UPGRADE_ACCEPT_IDS ]]; then
     log "6/7 accept AI drafts: stop writers, migrate and check the battle pool"
@@ -1290,6 +1314,10 @@ restore_previous_files() {
   # The pre-start step calls "podium-judge size", which only the newer judge
   # binary has: the old step goes back with the old binary.
   if [[ -f $PREVIOUS/reset-boxes ]]; then install -m 755 "$PREVIOUS/reset-boxes" "$LIB/reset-boxes"; fi
+  if [[ -f $PREVIOUS/Caddyfile ]]; then
+    install -m 644 "$PREVIOUS/Caddyfile" /etc/caddy/Caddyfile
+    systemctl restart caddy || true
+  fi
   systemctl daemon-reload
   # Litestream's state belongs to the user its restored unit runs as
   # (podium before v1.1.0, podium-backup since).

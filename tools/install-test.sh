@@ -1010,5 +1010,37 @@ else
   fi
 fi
 
+# J14: Caddyfile sets server timeouts (with no write timeout for SSE) and
+# scopes the 33 MB body limit to pack uploads instead of every route.
+caddyfile="$here/../deploy/Caddyfile"
+if grep -q 'read_header 10s' "$caddyfile" && grep -q 'read_body 2m' "$caddyfile" && grep -q 'idle 2m' "$caddyfile" && ! grep -Eq '^[[:space:]]*write[[:space:]]' "$caddyfile"; then
+  pass "Caddyfile sets read_header, read_body and idle timeouts with no write timeout"
+else
+  fail "Caddyfile timeouts block is missing or sets a write timeout"
+fi
+if grep -q '@pack path /api/admin/problems/import /api/admin/problems/\*/tests' "$caddyfile" \
+   && grep -q 'max_size 33MB' "$caddyfile" \
+   && grep -q 'max_size 5MB' "$caddyfile" \
+   && grep -q 'max_size 1MB' "$caddyfile"; then
+  pass "Caddyfile scopes 33MB to packs, 5MB to AI review and 1MB to other routes"
+else
+  fail "Caddyfile request_body limits are missing"
+fi
+if fn cmd_upgrade | grep -q 'upgrade_caddyfile'; then
+  pass "cmd_upgrade applies the release Caddyfile"
+else
+  fail "cmd_upgrade does not call upgrade_caddyfile"
+fi
+if command -v caddy >/dev/null; then
+  sed 's/PODIUM_HOST/example.com/g' "$caddyfile" > "$tmp/Caddyfile"
+  if out=$(caddy validate --config "$tmp/Caddyfile" --adapter caddyfile 2>&1); then
+    pass "caddy validate accepts deploy/Caddyfile"
+  else
+    fail "caddy validate rejected deploy/Caddyfile: $out"
+  fi
+else
+  echo "skip: caddy not installed, caddy validate not run"
+fi
+
 if (( fails > 0 )); then echo "$fails install.sh check(s) failed"; exit 1; fi
 echo "install.sh checks passed"

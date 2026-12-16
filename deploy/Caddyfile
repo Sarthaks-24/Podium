@@ -8,16 +8,19 @@
 	# localhost:2019. A configuration change needs a restart
 	# (install.sh caddy does it), not a reload.
 	admin off
+
+	# Bound slow clients without setting a write timeout so /api/events*
+	# server-sent event streams stay open.
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 2m
+			idle 2m
+		}
+	}
 }
 
 PODIUM_HOST {
-	# Refuse bodies larger than the server would read anyway: the largest
-	# is a 32 MB problem pack. Caddy stops them at the edge instead of
-	# streaming them to the server.
-	request_body {
-		max_size 33MB
-	}
-
 	# Browsers go straight to https after the first visit, so a rogue
 	# campus access point cannot answer the plain http request.
 	header Strict-Transport-Security "max-age=31536000"
@@ -26,7 +29,37 @@ PODIUM_HOST {
 	@compressible not path /api/events*
 	encode @compressible zstd gzip
 
-	reverse_proxy 127.0.0.1:8080 {
-		flush_interval -1
+	# Refuse bodies larger than the server would read anyway. Only pack
+	# uploads take 32 MB and AI answer reviews take 4 MB; every other route
+	# stays under 512 KB (1 MB with margin). Caddy stops oversized bodies
+	# at the edge instead of streaming them to the server.
+	@pack path /api/admin/problems/import /api/admin/problems/*/tests
+	@ai_review path /api/admin/ai/drafts /api/admin/ai/answers/open
+
+	handle @pack {
+		request_body {
+			max_size 33MB
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
+	}
+
+	handle @ai_review {
+		request_body {
+			max_size 5MB
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
 	}
 }
