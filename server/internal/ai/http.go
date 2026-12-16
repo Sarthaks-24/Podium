@@ -21,6 +21,7 @@ import (
 	"github.com/Sarthaks-24/podium/internal/events"
 	"github.com/Sarthaks-24/podium/internal/httpx"
 	"github.com/Sarthaks-24/podium/internal/problems"
+	"github.com/Sarthaks-24/podium/internal/safego"
 )
 
 // Wizard states.
@@ -673,11 +674,29 @@ func (d *Handlers) StartWizard(w http.ResponseWriter, r *http.Request) {
 	run := d.Wizard.start("generate", u.ID, 0, entry, rewrite)
 	d.Wizard.mark(run, function, req.JavaLists, body.Review)
 	d.Log.Info("ai wizard started", "user_id", u.ID, "wizard_id", run.id, "mode", body.Mode, "function", function, "review", body.Review, "rewrite", rewrite != nil, "provider", entry.Provider, "model", entry.Model)
-	go func() {
-		defer release()
-		d.publishWizard(u.ID, d.runGenerate(run, prov, req, function, u.ID, entry.Key))
-	}()
+	d.launchWizard(run, prov, req, function, u.ID, entry.Key, release)
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"wizard_id": run.id, "server_now": time.Now().UnixMilli()})
+}
+
+// launchWizard runs runGenerate inside safego.Go so a panic on model output
+// never kills the server, releases the AI slot, and finishes the run in state error.
+func (d *Handlers) launchWizard(run *wizardRun, prov Provider, req Request, function bool, userID int64, key Secret, release func()) <-chan struct{} {
+	return safego.Go(d.Log, "ai wizard run", func() {
+		finished := false
+		defer release()
+		defer func() {
+			if !finished {
+				v := d.Wizard.finish(run, func(r *wizardRun) {
+					r.state = wizardFailed
+					r.err = wizardError(errors.New("internal error"))
+				})
+				d.publishWizard(userID, v)
+			}
+		}()
+		v := d.runGenerate(run, prov, req, function, userID, key)
+		finished = true
+		d.publishWizard(userID, v)
+	})
 }
 
 // runGenerate is the background half of startWizard.
