@@ -1,7 +1,9 @@
 // Exam mode (V225-10, stage G1b): one switch in the editor with an exit limit
 // and an on-limit choice, and the rules screen a student reads before "Start
 // the exam", then leaving full screen (G3): the cover, exits left, the ended screen and dev tools signs.
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { AXE_TAGS } from './axe';
 import * as contests from './mocks/contests';
 
 /** Playwright cannot enter full screen: the request is simulated, with the event the browser fires. */
@@ -417,4 +419,41 @@ test('C4: exam_let_back SSE event plus refetch remounts Workspace only once', as
   await refetch;
   await page.waitForTimeout(100);
   expect(workspaceLoads).toBe(before + 1);
+});
+
+test('G4: statement text cannot be selected, dragged or right-clicked during an exam, and passes axe', async ({ page }) => {
+  await startExam(page);
+  const para = page.locator('.statement-wrap .statement p').filter({ hasText: 'One line with' }).first();
+  await expect(para).toBeVisible();
+
+  await para.click({ clickCount: 3 });
+  const afterTriple = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+  expect(afterTriple).not.toContain('One line with');
+
+  await page.keyboard.press('Control+a');
+  const afterAll = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+  expect(afterAll).not.toContain('One line with');
+  expect(afterAll).not.toContain('The sum');
+
+  const menuRefused = await para.evaluate((el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  expect(menuRefused).toBe(true);
+  const dragRefused = await para.evaluate((el) => !el.dispatchEvent(new Event('dragstart', { bubbles: true, cancelable: true })));
+  expect(dragRefused).toBe(true);
+
+  const axe = await new AxeBuilder({ page }).include('.statement-wrap').withTags(AXE_TAGS).analyze();
+  expect(axe.violations).toEqual([]);
+});
+
+test('G4: statement text selects and opens context menu normally in practice after an exam', async ({ page }) => {
+  await contests.mockApi(page, { who: 'student', phase: 'practice', exam: { exam_mode: true, block_copy: true } });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/contests/week-6');
+  await page.getByRole('link', { name: 'Open problem B' }).click();
+  const practicePara = page.locator('.statement-wrap .statement p').filter({ hasText: 'One line with' }).first();
+  await expect(practicePara).toBeVisible();
+  await practicePara.click({ clickCount: 3 });
+  const inPractice = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+  expect(inPractice).toContain('One line with');
+  const practiceMenuRefused = await practicePara.evaluate((el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  expect(practiceMenuRefused).toBe(false);
 });
