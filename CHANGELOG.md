@@ -6,6 +6,7 @@ Releases are numbered from `v2.0.0`. The builds before it were never released; t
 
 ## v2.2.7 (unreleased)
 
+- Exam options: "Block selecting and copying the statement" (formerly "Block copy out of the statement") now makes the statement and examples unselectable during the contest (blocks normal browser selection, copy, cut, drag and right-click menus) while keeping real text for screen readers, page zoom and browser find. Every existing contest with `block_copy` on gains unselectable text; exam mode always turns it on. After the contest ends (practice), the statement selects normally. Known limits: students who use select-to-speak lose it on the statement while the option is on (screen readers are unaffected); Exempt lifts full screen only, not unselectable text, so in exam mode there is no per-student way to give selection back; unselectable text does not stop a photo, a screenshot, typing the text out, DevTools, or Gemini reading a shared tab (no Chrome policy reaches students' own laptops).
 - Fixed: `podium-check` raised a false "bucket unreachable" alert about every other night, resolved 15 minutes later. B2 answered its S3 list v1 call with an empty truncated page, because the Litestream folder holds thousands of hidden (deleted, kept 7 days) files, and rclone stops on such a page. The check now lists the Litestream bucket with list v2. `tools/b2-calls-test.sh` covers it with the fake S3 answering v1 the way B2 does. Known limit: the offsite bucket listing still uses v1; it has few deleted files.
 
 ## v2.2.6 (unreleased)
