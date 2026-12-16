@@ -5,8 +5,10 @@
   the sanitised HTML and draws the maths. Each sample shows its input and
   output in mono with a Copy button for each; the button says "Copied" for
   a moment and a polite status line announces it. With `blockCopy` (a
-  contest's exam option) the Copy buttons are gone and a copy from
-  the statement or the examples copies nothing and shows a line saying so.
+  contest's exam option) the Copy buttons are gone, the statement and
+  examples cannot be selected, dragged or right-clicked (while staying
+  real text for screen readers, zoom and find), and a copy or cut copies
+  nothing and shows a line saying so.
   Props: `markdown` (the statement source), `samples`, `blockCopy`, and
   `headingBase` (the level a "#" heading in the statement becomes, default
   2, under the page's h1).
@@ -72,9 +74,24 @@
     event.preventDefault();
     showToast(COPY_BLOCKED);
   }
+
+  function refuseSelect(event: Event) {
+    if (!blockCopy) return;
+    event.preventDefault();
+  }
 </script>
 
-<div class="statement-wrap" oncopy={refuseCopy} oncut={refuseCopy}>
+<!-- Refuses selection, dragging and context menu under blockCopy; not an interactive control. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="statement-wrap"
+  class:no-select={blockCopy}
+  oncopy={refuseCopy}
+  oncut={refuseCopy}
+  onselectstart={refuseSelect}
+  ondragstart={refuseSelect}
+  oncontextmenu={refuseSelect}
+>
   {#if failed}
     <p class="muted">The statement could not load. Reload the page to try again.</p>
   {:else if renderer === null}
@@ -123,6 +140,12 @@
   .statement-wrap {
     min-width: 0;
     container: statement / inline-size;
+  }
+
+  .statement-wrap.no-select {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
 
   .statement {
