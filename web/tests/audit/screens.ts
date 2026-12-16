@@ -451,6 +451,55 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     },
   },
   {
+    name: 'contest-editor-organisers-editable',
+    path: '/admin/contests/4',
+    mock: async (p) => {
+      await organiser(p);
+      await p.route('**/api/admin/contests/4/organisers**', (route) => {
+        if (route.request().url().endsWith('/candidates')) {
+          return json(route, 200, { candidates: [{ user_id: 9, email: 'asha@college.edu', name: 'Asha', role: 'organiser' }] });
+        }
+        return json(route, 200, {
+          organisers: [
+            { user_id: 1, email: 'creator@college.edu', name: 'Creator', role: 'organiser', added_at: 1 },
+            { user_id: 2, email: 'co@college.edu', name: 'Co', role: 'organiser', added_at: 2 },
+          ],
+          can_edit: true,
+          server_now: Date.now(),
+        });
+      });
+    },
+    ready: editorLoaded,
+    steps: async (p) => {
+      const select = p.getByLabel('Add an organiser');
+      await expect(select).toBeVisible();
+      await select.focus();
+      await expect(select).toBeFocused();
+    },
+  },
+  {
+    name: 'contest-editor-organisers-readonly',
+    path: '/admin/contests/4',
+    mock: async (p) => {
+      await organiser(p);
+      await p.route('**/api/admin/contests/4/organisers**', (route) =>
+        json(route, 200, {
+          organisers: [
+            { user_id: 1, email: 'creator@college.edu', name: 'Creator', role: 'organiser', added_at: 1 },
+            { user_id: 2, email: 'co@college.edu', name: 'Co', role: 'organiser', added_at: 2 },
+          ],
+          can_edit: false,
+          server_now: Date.now(),
+        }),
+      );
+    },
+    ready: editorLoaded,
+    steps: async (p) => {
+      await expect(p.getByText("Only the contest's creator or an admin can change organisers.")).toBeVisible();
+      await expect(p.getByLabel('Add an organiser')).toHaveCount(0);
+    },
+  },
+  {
     name: 'contest-page-contact',
     path: '/contests/week-6',
     mock: contestsAs({ phase: 'ready', contestContact: 'week6@college.edu' }),
