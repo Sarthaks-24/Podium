@@ -1542,7 +1542,7 @@ test('setup can add and remove a listed co-organiser (C2)', async ({ page }) => 
   await page.route('**/api/admin/contests/4/organisers**', async (route) => {
     const req = route.request();
     if (req.url().endsWith('/organisers/candidates')) return route.fulfill({ json: { candidates } });
-    if (req.method() === 'GET') return route.fulfill({ json: { organisers: people, server_now: Date.now() } });
+    if (req.method() === 'GET') return route.fulfill({ json: { organisers: people, can_edit: true, server_now: Date.now() } });
     if (req.method() === 'POST') {
       people.push({ user_id: 9, email: 'asha@college.edu', name: 'Asha', role: 'organiser', added_at: Date.now() });
       candidates = candidates.filter((c) => c.user_id !== 9);
@@ -1570,10 +1570,40 @@ test('setup can add and remove a listed co-organiser (C2)', async ({ page }) => 
 test('setup says so when nobody else can be added as an organiser (K)', async ({ page }) => {
   await mockApi(page, { who: 'organiser', phase: 'upcoming', published: false });
   await page.route('**/api/admin/contests/4/organisers**', (route) =>
-    route.fulfill({ json: route.request().url().endsWith('/candidates') ? { candidates: [] } : { organisers: [], server_now: Date.now() } }));
+    route.fulfill({ json: route.request().url().endsWith('/candidates') ? { candidates: [] } : { organisers: [], can_edit: true, server_now: Date.now() } }));
   await page.goto('/admin/contests/4');
   await expect(page.getByText('Nobody else can be added. An admin can give someone the organiser role on the Dashboard.')).toBeVisible();
   await expect(page.getByLabel('Add an organiser')).toHaveCount(0);
+});
+
+test('setup shows a read-only organiser list when the viewer cannot edit organisers (J18)', async ({ page }) => {
+  await mockApi(page, { who: 'organiser', phase: 'upcoming', published: false });
+  let askedCandidates = false;
+  await page.route('**/api/admin/contests/4/organisers**', (route) => {
+    if (route.request().url().endsWith('/candidates')) {
+      askedCandidates = true;
+      return route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: "Only the contest's creator or an admin can change its organisers." } } });
+    }
+    return route.fulfill({
+      json: {
+        organisers: [
+          { user_id: 1, email: 'creator@college.edu', name: 'Creator', role: 'organiser', added_at: 1 },
+          { user_id: 2, email: 'co@college.edu', name: 'Co', role: 'organiser', added_at: 2 },
+        ],
+        can_edit: false,
+        server_now: Date.now(),
+      },
+    });
+  });
+  await page.goto('/admin/contests/4');
+  const section = page.getByRole('region', { name: 'Organisers' });
+  await expect(section.getByRole('heading', { name: 'Organisers' })).toBeVisible();
+  await expect(section.getByText('creator@college.edu', { exact: true })).toBeVisible();
+  await expect(section.getByText("Only the contest's creator or an admin can change organisers.")).toBeVisible();
+  await expect(section.getByLabel('Add an organiser')).toHaveCount(0);
+  await expect(section.getByRole('button', { name: 'Add organiser' })).toHaveCount(0);
+  await expect(section.getByRole('button', { name: /Remove / })).toHaveCount(0);
+  expect(askedCandidates).toBe(false);
 });
 
 test('a contest manager opens a student submission in the console code view (C4)', async ({ page }) => {

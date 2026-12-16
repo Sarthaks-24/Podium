@@ -254,18 +254,24 @@ func TestOrganiserRoutes(t *testing.T) {
 	if code, _ := outsider.do("POST", route, map[string]any{"email": "outsider@college.edu"}, s.srv.URL); code != 404 {
 		t.Errorf("non-manager adds: %d, want 404", code)
 	}
-	if code, _ := lead.do("POST", route, map[string]any{"email": "asha@college.edu"}, s.srv.URL); code != 404 {
+	if code, _ := lead.do("POST", route, map[string]any{"email": "CO@College.edu"}, s.srv.URL); code != 403 {
+		t.Errorf("second listed organiser adds: %d, want 403", code)
+	}
+	if code, _ := owner.do("POST", route, map[string]any{"email": "asha@college.edu"}, s.srv.URL); code != 404 {
 		t.Errorf("adding a student: %d, want 404", code)
 	}
-	code, added := lead.do("POST", route, map[string]any{"email": "CO@College.edu"}, s.srv.URL)
+	code, added := owner.do("POST", route, map[string]any{"email": "CO@College.edu"}, s.srv.URL)
 	if code != 200 {
-		t.Fatalf("lead adds co: %d %v", code, added)
+		t.Fatalf("owner adds co: %d %v", code, added)
 	}
 	console := fmt.Sprintf("/api/admin/contests/%d", id)
 	if code, _ := co.do("GET", console, nil, ""); code != 200 {
 		t.Errorf("added organiser console: %d, want 200", code)
 	}
-	if code, _ := lead.do("DELETE", fmt.Sprintf("%s/%d", route, int64(added["user_id"].(float64))), nil, s.srv.URL); code != 204 {
+	if code, _ := lead.do("DELETE", fmt.Sprintf("%s/%d", route, int64(added["user_id"].(float64))), nil, s.srv.URL); code != 403 {
+		t.Errorf("second listed organiser removes co: %d, want 403", code)
+	}
+	if code, _ := owner.do("DELETE", fmt.Sprintf("%s/%d", route, int64(added["user_id"].(float64))), nil, s.srv.URL); code != 204 {
 		t.Errorf("remove co: %d", code)
 	}
 	if code, _ := co.do("GET", console, nil, ""); code != 404 {

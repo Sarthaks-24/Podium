@@ -646,6 +646,13 @@ export type OrganiserCandidate = Omit<ContestOrganiser, 'added_at'>;
 
 export interface ContestOrganiser { user_id: number; email: string; name: string; role: string; added_at: number }
 
+/** Answer of GET /api/admin/contests/{id}/organisers. */
+export interface ContestOrganisersAnswer {
+  organisers: ContestOrganiser[];
+  can_edit: boolean;
+  server_now: number;
+}
+
 /** One row of the console's submission feed. */
 export interface FeedRow {
   id: number;

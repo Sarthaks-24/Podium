@@ -6,10 +6,10 @@ import (
 	"time"
 )
 
-// TestOrganiserCandidatesRoute: managers get the people who can still be
-// added, in email order and without the ones already listed; a student is
-// refused by role and an organiser who cannot manage the contest gets the
-// same 404 as the other organiser routes.
+// TestOrganiserCandidatesRoute: the contest's creator, admins and the owner
+// get the people who can still be added, in email order and without the ones
+// already listed; a second listed organiser gets 403, a student is refused
+// by role, and an organiser who cannot manage the contest gets 404.
 func TestOrganiserCandidatesRoute(t *testing.T) {
 	s := newSite(t)
 	owner := s.signedIn("owner@college.edu", "Owner")
@@ -28,9 +28,12 @@ func TestOrganiserCandidatesRoute(t *testing.T) {
 	if code, out := owner.do("POST", route, map[string]any{"email": "lead@college.edu"}, s.srv.URL); code != 200 {
 		t.Fatalf("owner adds lead: %d %v", code, out)
 	}
-	code, out := lead.do("GET", route+"/candidates", nil, "")
+	if code, _ := lead.do("GET", route+"/candidates", nil, ""); code != 403 {
+		t.Errorf("second listed organiser candidates: %d, want 403", code)
+	}
+	code, out := owner.do("GET", route+"/candidates", nil, "")
 	if code != 200 {
-		t.Fatalf("manager candidates: %d %v", code, out)
+		t.Fatalf("creator/owner candidates: %d %v", code, out)
 	}
 	list, _ := out["candidates"].([]any)
 	var emails []string

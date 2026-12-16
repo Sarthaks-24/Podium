@@ -138,6 +138,14 @@ func (s *Service) RemoveOrganiser(ctx context.Context, contestID, userID int64, 
 	})
 }
 
+const organiserEditDenied = "Only the contest's creator or an admin can change its organisers."
+
+// canEditOrganisers reports whether u may add or remove managers on c:
+// admins, the owner, or the contest's creator when one is recorded.
+func canEditOrganisers(c *Contest, u auth.User) bool {
+	return u.Role.AtLeast(auth.Admin) || (c.CreatedBy != 0 && u.ID == c.CreatedBy)
+}
+
 // ListOrganisers answers the contest's managers.
 func (d *Handlers) ListOrganisers(w http.ResponseWriter, r *http.Request) {
 	c, ok := d.OrganisedContest(w, r)
@@ -149,7 +157,11 @@ func (d *Handlers) ListOrganisers(w http.ResponseWriter, r *http.Request) {
 		d.internalError(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"organisers": list, "server_now": d.Contests.Clock().UnixMilli()})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"organisers": list,
+		"can_edit":   canEditOrganisers(c, auth.UserFrom(r.Context())),
+		"server_now": d.Contests.Clock().UnixMilli(),
+	})
 }
 
 // OrganiserCandidates answers the people who can still be listed as
@@ -157,6 +169,10 @@ func (d *Handlers) ListOrganisers(w http.ResponseWriter, r *http.Request) {
 func (d *Handlers) OrganiserCandidates(w http.ResponseWriter, r *http.Request) {
 	c, ok := d.OrganisedContest(w, r)
 	if !ok {
+		return
+	}
+	if !canEditOrganisers(c, auth.UserFrom(r.Context())) {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", organiserEditDenied)
 		return
 	}
 	list, err := d.Contests.OrganiserCandidates(r.Context(), c.ID)
@@ -172,6 +188,10 @@ func (d *Handlers) OrganiserCandidates(w http.ResponseWriter, r *http.Request) {
 func (d *Handlers) AddOrganiser(w http.ResponseWriter, r *http.Request) {
 	c, ok := d.OrganisedContest(w, r)
 	if !ok {
+		return
+	}
+	if !canEditOrganisers(c, auth.UserFrom(r.Context())) {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", organiserEditDenied)
 		return
 	}
 	var body struct {
@@ -206,6 +226,10 @@ func (d *Handlers) AddOrganiser(w http.ResponseWriter, r *http.Request) {
 func (d *Handlers) RemoveOrganiser(w http.ResponseWriter, r *http.Request) {
 	c, ok := d.OrganisedContest(w, r)
 	if !ok {
+		return
+	}
+	if !canEditOrganisers(c, auth.UserFrom(r.Context())) {
+		httpx.WriteError(w, http.StatusForbidden, "forbidden", organiserEditDenied)
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("user"), 10, 64)

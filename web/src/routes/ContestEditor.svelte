@@ -40,6 +40,7 @@
     type LockedCodeMode,
     type AdminContestProblem,
     type ContestOrganiser,
+    type ContestOrganisersAnswer,
     type OrganiserCandidate,
     type ContestSettings,
   } from '../lib/contests';
@@ -187,6 +188,7 @@
   let duplicating = $state(false);
   let restoreOpen = $state(false);
   let organisers = $state<ContestOrganiser[]>([]);
+  let canEditOrganisers = $state(false);
   let organiserCandidates = $state<OrganiserCandidate[]>([]);
   let organiserEmail = $state('');
   let organiserError = $state('');
@@ -194,8 +196,14 @@
 
   async function loadOrganisers() {
     try {
-      organisers = (await getJSON<{ organisers: ContestOrganiser[] }>(`${base}/organisers`)).organisers;
-      organiserCandidates = (await getJSON<{ candidates: OrganiserCandidate[] }>(`${base}/organisers/candidates`)).candidates;
+      const res = await getJSON<ContestOrganisersAnswer>(`${base}/organisers`);
+      organisers = res.organisers;
+      canEditOrganisers = Boolean(res.can_edit);
+      if (canEditOrganisers) {
+        organiserCandidates = (await getJSON<{ candidates: OrganiserCandidate[] }>(`${base}/organisers/candidates`)).candidates;
+      } else {
+        organiserCandidates = [];
+      }
       if (!organiserCandidates.some((c) => c.email === organiserEmail)) organiserEmail = '';
       organiserError = '';
     } catch (e) {
@@ -1014,25 +1022,29 @@
             <ul>
               {#each organisers as person (person.user_id)}
                 <li>{person.name || person.email} <span class="muted">{person.email}</span>
-                  {#if person.user_id !== session.user?.id}<button type="button" class="btn btn-danger-quiet btn-compact" disabled={organisersBusy} onclick={() => removeOrganiser(person)}>Remove {person.email}</button>{/if}
+                  {#if canEditOrganisers && person.user_id !== session.user?.id}<button type="button" class="btn btn-danger-quiet btn-compact" disabled={organisersBusy} onclick={() => removeOrganiser(person)}>Remove {person.email}</button>{/if}
                 </li>
               {/each}
             </ul>
           {/if}
-          <div class="row">
-            {#if organiserCandidates.length === 0}
-              <p class="muted">Nobody else can be added. An admin can give someone the organiser role on the Dashboard.</p>
-            {:else}
-              <div class="field grow">
-                <label for="organiser-email">Add an organiser</label>
-                <select id="organiser-email" class="select" bind:value={organiserEmail}>
-                  <option value="">Choose a person</option>
-                  {#each organiserCandidates as c (c.user_id)}<option value={c.email}>{c.name ? `${c.name}, ${c.email}` : c.email}</option>{/each}
-                </select>
-              </div>
-              <button type="button" class="btn btn-secondary" title={!organiserEmail ? 'Choose a person to add as an organiser.' : ''} disabled={organisersBusy || !organiserEmail} onclick={addOrganiser}>Add organiser</button>
-            {/if}
-          </div>
+          {#if canEditOrganisers}
+            <div class="row">
+              {#if organiserCandidates.length === 0}
+                <p class="muted">Nobody else can be added. An admin can give someone the organiser role on the Dashboard.</p>
+              {:else}
+                <div class="field grow">
+                  <label for="organiser-email">Add an organiser</label>
+                  <select id="organiser-email" class="select" bind:value={organiserEmail}>
+                    <option value="">Choose a person</option>
+                    {#each organiserCandidates as c (c.user_id)}<option value={c.email}>{c.name ? `${c.name}, ${c.email}` : c.email}</option>{/each}
+                  </select>
+                </div>
+                <button type="button" class="btn btn-secondary" title={!organiserEmail ? 'Choose a person to add as an organiser.' : ''} disabled={organisersBusy || !organiserEmail} onclick={addOrganiser}>Add organiser</button>
+              {/if}
+            </div>
+          {:else}
+            <p class="muted">Only the contest's creator or an admin can change organisers.</p>
+          {/if}
           {#if organiserError}<p class="field-error" role="alert">{organiserError}</p>{/if}
         </section>
         <div class="field">
