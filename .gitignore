@@ -13,9 +13,17 @@ AGENTS.md
 # Secrets and local configuration
 .env
 .env.*
+*.env
 !.env.example
+!*.env.example
 *.pem
 *.key
+*.age
+id_*
+known_hosts
+*-key.json
+credentials*.json
+*service-account*.json
 server.env
 judge.env
 
