@@ -58,14 +58,21 @@ func (r *Runner) PCH() string {
 }
 
 // compileCommand is the compile command and isolate directory rules for
-// lang: its own, plus the header directory for a language that uses it
-// while one is set.
+// lang: its own, plus the precompiled header directory (C++17) or Java class
+// archive directory (Java 21) while set.
 func (r *Runner) compileCommand(lang Language) (args, dirs []string) {
-	dir, out := r.PCH(), slices.Index(lang.Compile, "-o")
-	if dir == "" || !lang.PCH || out < 0 {
-		return lang.Compile, lang.Dirs
+	if lang.PCH {
+		if dir, out := r.PCH(), slices.Index(lang.Compile, "-o"); dir != "" && out >= 0 {
+			return slices.Insert(slices.Clone(lang.Compile), out, "-I", dir), append(slices.Clone(lang.Dirs), dir+":maybe:noexec")
+		}
 	}
-	return slices.Insert(slices.Clone(lang.Compile), out, "-I", dir), append(slices.Clone(lang.Dirs), dir+":maybe:noexec")
+	if lang.JavaCDS {
+		if dir, src := r.JavaCDS(), slices.Index(lang.Compile, lang.Source); dir != "" && src >= 0 {
+			extra := append([]string{"-J-XX:SharedArchiveFile=" + javaCDSArchivePath(dir)}, javaCDSLogOffFlags...)
+			return slices.Insert(slices.Clone(lang.Compile), src, extra...), append(slices.Clone(lang.Dirs), dir+":maybe:noexec")
+		}
+	}
+	return lang.Compile, lang.Dirs
 }
 
 // PCHBuildArgs is the g++ command that precompiles header into out: the

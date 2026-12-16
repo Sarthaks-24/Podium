@@ -42,6 +42,9 @@ type Language struct {
 	// PCH marks a language whose compile may use the precompiled header
 	// of <bits/stdc++.h> (see pch.go); only student C++ does.
 	PCH bool
+	// JavaCDS marks a language whose compile may use the javac class data
+	// sharing archive (see cds.go); only Java 21 does.
+	JavaCDS bool
 	// Dirs are extra isolate --dir rules the toolchain needs.
 	Dirs []string
 	// OOMMarkers are stderr fragments that mean the runtime itself ran out
@@ -54,6 +57,14 @@ type Language struct {
 // so the JDK is invoked by its real path.
 const javaHome = "/usr/lib/jvm/java-21-openjdk-amd64"
 
+// javaCompileJVMFlags are the JVM flags passed to javac at archive build,
+// probe and student compile time so heap and GC ergonomics stay identical.
+var javaCompileJVMFlags = []string{"-J-Xmx256m", "-J-XX:+UseSerialGC", "-J-XX:TieredStopAtLevel=1"}
+
+// javaCDSLogOffFlags silence CDS log lines so a stale or damaged archive
+// never leaks warnings into a student's compile message.
+var javaCDSLogOffFlags = []string{"-J-Xlog:cds=off", "-J-Xlog:cds+dynamic=off"}
+
 // Languages is the default language table, keyed by ID.
 var Languages = map[string]Language{
 	"cpp17": {
@@ -65,9 +76,9 @@ var Languages = map[string]Language{
 	},
 	"java21": {
 		ID: "java21", Name: "Java 21", Source: "Main.java",
-		Compile: []string{javaHome + "/bin/javac", "-J-Xmx256m", "-J-XX:+UseSerialGC", "-J-XX:TieredStopAtLevel=1",
-			"-encoding", "UTF-8", "Main.java"},
-		CompileProcesses: 64, CompileMemoryMB: 512, CompileExclusive: true,
+		Compile: append(append([]string{javaHome + "/bin/javac"}, javaCompileJVMFlags...),
+			"-encoding", "UTF-8", "Main.java"),
+		CompileProcesses: 64, CompileMemoryMB: 512, CompileExclusive: true, JavaCDS: true,
 		Run: []string{javaHome + "/bin/java", "-Xmx{mem}m", "-Xss64m", "-XX:+UseSerialGC",
 			"-XX:TieredStopAtLevel=1", "-XX:-UsePerfData", "-Xshare:auto", "Main"},
 		TimeFactor: 2.0, MemoryOverheadMB: 256, Processes: 64, RunExclusive: true,

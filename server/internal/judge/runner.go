@@ -56,6 +56,8 @@ type Runner struct {
 
 	// pch is the directory of the precompiled header, or empty (SetPCH).
 	pch atomic.Pointer[string]
+	// javaCDS is the directory of the javac class archive, or empty (SetJavaCDS).
+	javaCDS atomic.Pointer[string]
 	// OnPCHFault, set before the lanes start, is called (once) when a
 	// compile fails because GCC could not read the header, which is then
 	// compiled again without it. The first such confirmed fault also turns
@@ -202,7 +204,7 @@ func (r *Runner) Compile(ctx context.Context, box int, lang Language, source []b
 	prog, res, err := r.compile(ctx, box, lang, args, dirs, source, outDir)
 	// A header GCC cannot read stops the compile with an error that is not
 	// the student's: compile again without it, as if it were missing.
-	if err == nil && res.Verdict == CompileError && !slices.Equal(args, lang.Compile) && strings.Contains(res.Output, pchFaultMarker) {
+	if err == nil && lang.PCH && res.Verdict == CompileError && !slices.Equal(args, lang.Compile) && strings.Contains(res.Output, pchFaultMarker) {
 		// The student can print the marker text too (#error), so the header
 		// is reported only when the compile without it does not fail.
 		faultOutput := res.Output
