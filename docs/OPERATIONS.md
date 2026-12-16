@@ -40,7 +40,7 @@ Commands besides the steps:
 
 The `app` step and every upgrade also install a copy of `install.sh` as `/usr/local/lib/podium/install.sh`, so `verify` and `rollback` work from any folder: `sudo /usr/local/lib/podium/install.sh verify`.
 
-`isolate-check-environment` may warn about simultaneous multithreading, address-space randomisation, transparent huge pages and the core file pattern. These affect timing reproducibility, not safety. The `isolate` step settles two of them for good: `/etc/tmpfiles.d/podium-isolate.conf` turns transparent huge pages off at every boot, and `/etc/sysctl.d/91-podium-isolate.conf` sets `kernel.core_pattern=core` and `fs.protected_hardlinks=1`. Ubuntu's `apport` rewrites the core pattern at boot (and its crash reports would copy a program's memory to disk), so the step disables it. Address-space randomisation stays on: safety beats timing reproducibility. Simultaneous multithreading is the provider's choice; on a 2-vCPU VM leave it.
+`isolate-check-environment` may warn about simultaneous multithreading, address-space randomisation, transparent huge pages and the core file pattern. These affect timing reproducibility, not safety. The `isolate` step (and `install.sh upgrade`) settles these for good: `/etc/tmpfiles.d/podium-isolate.conf` turns transparent huge pages off at every boot, and `/etc/sysctl.d/91-podium-isolate.conf` sets `kernel.core_pattern=core`, `fs.protected_hardlinks=1` and `kernel.io_uring_disabled=2`. Ubuntu's `apport` rewrites the core pattern at boot (and its crash reports would copy a program's memory to disk), so the step disables it. Address-space randomisation stays on: safety beats timing reproducibility. Simultaneous multithreading is the provider's choice; on a 2-vCPU VM leave it.
 
 ### Verify the installation
 
@@ -53,7 +53,7 @@ The `app` step and every upgrade also install a copy of `install.sh` as `/usr/lo
 | Network | `ufw` active and allowing only ssh, 80 and 443; ports 8080 and 8081 listen on loopback only |
 | Configuration | `PODIUM_MODE` is production in both service files; every `/etc/podium/*.env` exists, is root 600 and has no placeholder value (names listed); `PODIUM_ALERT_WEBHOOK` set; `/var/backups/podium` podium 700. Warning: no heartbeat URL |
 | Clock | `chrony` or `systemd-timesyncd` active and the clock synchronised: every freeze, end and extension is a clock comparison, so verify fails without it |
-| Sandbox host | transparent huge pages off (warning), the installed release from `MANIFEST`, compilers and runtimes held (warning when not, see "Holding the compilers") |
+| Sandbox host | transparent huge pages off (warning), `kernel.io_uring_disabled = 2` (fail when not 2), `kernel.apparmor_restrict_unprivileged_userns = 1` (warning when not 1), the installed release from `MANIFEST`, compilers and runtimes held (warning when not, see "Holding the compilers") |
 | Backup keys | `podium-litestream` runs as `podium-backup`; the database folder is group podium, mode 2770 |
 
 Run it after a fresh install, after every upgrade (the upgrade runs it itself) and before a contest.
@@ -115,7 +115,7 @@ sudo -u judge env PODIUM_JUDGE_CACHE_DIR=/tmp podium-judge selftest
 sudo systemctl start podium-judge
 ```
 
-It prints `PASS` or `FAIL` for a hello world in each of the four languages, then for each of the 18 hostile programs (the hello worlds run first since v2.1.1, so every runtime is in the file cache; the 100-thread Node program may end in a time-limit stop, which is contained, PF-19), then, with `PODIUM_JUDGE_PCH=on` (the default), one line for the precompiled header, then `PASS: all 23 programs` (22 with the header off) and exit 0, or the count that failed and exit 1. A missing, stale or wrongly owned header is a failure here, although the running judge only logs a line and compiles normally: run `sudo podium-judge pch build` and test again. Do not judge on the host until it passes. Stopping the worker first keeps the test's box out of the worker's memory budget; it uses box 80, clear of the lanes.
+It prints `PASS` or `FAIL` for a hello world in each of the four languages, then for each of the 24 hostile programs (the hello worlds run first since v2.1.1, so every runtime is in the file cache; the 100-thread Node program may end in a time-limit stop, which is contained, PF-19), then, with `PODIUM_JUDGE_PCH=on` (the default), one line for the precompiled header, then `PASS: all 29 programs` (28 with the header off) and exit 0, or the count that failed and exit 1. A missing, stale or wrongly owned header is a failure here, although the running judge only logs a line and compiles normally: run `sudo podium-judge pch build` and test again. Do not judge on the host until it passes. Stopping the worker first keeps the test's box out of the worker's memory budget; it uses box 80, clear of the lanes.
 
 For the timing tables as well, with the worker stopped (calibrate has its own memory budget and must not overlap the worker's boxes):
 
@@ -125,7 +125,7 @@ sudo -u judge podium-judge calibrate
 sudo systemctl start podium-judge
 ```
 
-It runs the same hostile programs (fork bomb, 2 GB allocation, endless loop and output, `/etc/shadow`, network, compile bomb, Java and Python memory, Node threads, symlink and FIFO tricks on the output file, filling `/tmp`) and prints timing tables. It exits non-zero if any program escapes its limits. Do not run contests until it passes.
+It runs the same hostile programs (fork bomb, 2 GB allocation, endless loop and output, host files `/etc/hostname`, `/etc/passwd`, `/proc/1/environ` and `/var/lib/podium`, network, compile bomb, Java and Python memory, Node threads, symlink and FIFO tricks on the output file, filling `/tmp`, 1,500 nested directories, `io_uring_setup`, `unshare(CLONE_NEWUSER)`, `/dev/shm` across boxes and a 60 MB compiled binary) and prints timing tables. It exits non-zero if any program escapes its limits. Do not run contests until it passes.
 
 On a development machine, `make sandbox-test` runs the same suite plus the validation acceptance test: it validates the three example packs in `problems/` on real isolate, breaks one expected output and checks that validation fails naming that test, and checks that a hostile custom checker is contained. `tools/sandbox-test.sh` copies the `-examples` directory into its private work folder before switching to the judge user, so examples inside a private home directory remain readable. It removes the copy on exit.
 
@@ -243,7 +243,7 @@ Gmail addresses match however their dots are placed. A refused address is kept (
 ### Sessions and shared lab PCs
 
 - The session cookie has no expiry, so the browser forgets it when it closes. The server ends every session 12 hours after sign-in, however much it is used (a constant, `auth.SessionTTL`; there is no variable for it), and at sign-out. That is the default for every role.
-- Keep people signed in (v2.1.0). An owner can change this per role on the Dashboard, Staying signed in tab, owners only (no variable and no restart; the setting is one row of `settings`, key `keep_signed_in`, read on every request from a cache that a save clears). A kept session's cookie has a `Max-Age` and the session ends after 1 to 365 idle days (or 400 days with "Only when they sign out"), its expiry moving forward on use at most once an hour. Switching a role to "Nobody" ends that role's kept sessions at once. Every save is a `keep_signed_in_changed` row in the Audit tab (a save that changes nothing writes no audit row). Keep lab computers on "Nobody"; "Everyone" for admins or the owner lets whoever sits down next act as them until sign-out. The hourly sweep deletes kept sessions that were idle too long. Every session the server ends also drops its AI provider keys from memory.
+- Keep people signed in (v2.1.0). An owner can change this per role on the Dashboard, Staying signed in tab, owners only (no variable and no restart; the setting is one row of `settings`, key `keep_signed_in`, read on every request from a cache that a save clears). A kept session's cookie has a `Max-Age` and the session ends after 1 to 365 idle days (or 400 days with "Only when they sign out"), its expiry moving forward on use at most once an hour. Kept sessions have no absolute lifetime cap (sliding idle expiry only); end them manually from the Dashboard or by switching the role to "Nobody". Switching a role to "Nobody" ends that role's kept sessions at once. Every save is a `keep_signed_in_changed` row in the Audit tab (a save that changes nothing writes no audit row). Keep lab computers on "Nobody"; "Everyone" for admins or the owner lets whoever sits down next act as them until sign-out. The hourly sweep deletes kept sessions that were idle too long. Every session the server ends also drops its AI provider keys from memory.
 - Google sign-in asks Google for a sign-in from the last 5 minutes (`prompt=select_account`, `max_age=300`) and refuses an ID token whose `auth_time` is older than 5 minutes, so the previous student's Google session on a lab PC is not one click away.
 - In labs, give each slot a browser guest profile, or a kiosk profile that is wiped on exit, and ask students to sign out of Podium and of Google before they leave.
 - To sign someone out everywhere (a lost laptop, a PC left signed in), use the Dashboard, Sign-in tab, End sessions. Disable account also stops them signing in until an admin or an owner enables it. Both act at once on requests; open live updates stop within 25 s. `POST /api/admin/accounts/reset-google` is no longer the only kill switch.
@@ -297,7 +297,7 @@ The judge sizes itself to its machine. The same function, `Size(vCPUs, memory)` 
 | Lanes | one per vCPU, at most 16 (on Google Cloud E2 a vCPU is one hyperthread; the calibration was done with two lanes on two hyperthreads, so one lane per vCPU keeps timing as calibrated) |
 | Memory budget | half the memory less 196 MB, at least 1,024 MB and at most 4,096 MB. Under about 2,950 MB of memory the machine cannot hold the largest single run (1,280 MB), so it keeps 1,024 MB. |
 | Sandbox cap | the budget plus 76 MB, for box files and runtime overhead the budget does not count |
-| Judge unit cap | 128 MB per lane |
+| Judge unit cap | 128 MB per lane; `LimitNOFILE=65536` (so isolate's recursive cleanup handles nested directories without stopping the lane); compiled artifacts above 16 MB fail compilation with "The compiled program is larger than 16 MB." instead of copying into test boxes |
 
 Sandboxes get just under half the memory. The rest is for the server, Litestream, Caddy, the operating system, the tmpfs the boxes live on and the judge unit. The machine's memory is read from `/proc/meminfo` and rounded up to the next 512 MB, so a VM sold as 8 GB that shows 7.7 GiB counts as 8 GB.
 
@@ -377,7 +377,7 @@ Read by `podium-backup.service`; template `deploy/backup.env.example`. Every var
 | `PODIUM_OFFSITE_REGION` | none | the bucket's region |
 | `PODIUM_OFFSITE_ACCESS_KEY_ID`, `PODIUM_OFFSITE_SECRET_ACCESS_KEY` | none | a key that may read and write objects in that bucket and nothing else, no delete. Secret |
 
-With the offsite bucket set, a night whose upload fails keeps its local folder, sends no heartbeat and fails the unit (so the failed-unit alert fires). A bucket named without its key, or a key without a bucket, is the same failure. Nothing offsite is deleted by the script: a lifecycle rule on the bucket ages archives out (see "Google Cloud").
+With the offsite bucket set, a night whose upload fails keeps its local folder, sends no heartbeat and fails the unit (so the failed-unit alert fires). A bucket named without its key, or a key without a bucket, is the same failure. Nothing offsite is deleted by the script: a lifecycle rule on the bucket ages archives out (see "Google Cloud"). Offsite archives are not client-side encrypted; their confidentiality rests on the bucket provider's server-side encryption and separate scoped keys (accepted risk). Run `podium-restore` as root so it can read the root-only bucket env files; the script drops privileges to `podium` before listing, unpacking, copying backup files or running `podium-server check`, and refuses offsite archives containing symlink or hardlink members.
 
 ### Alerts (`/etc/podium/alert.env`)
 
@@ -461,8 +461,8 @@ Checked by the server before anything is queued. Every refusal is `429` with the
 | Event streams | 4 per user (a fifth replaces the oldest, which is told and stops reconnecting), 5,000 in total (then `503`, and the page polls) | `GET /api/events` |
 | Open requests | 8 at once per browser session, event streams aside (`429` with `Retry-After: 1`) | every API route with a session cookie |
 | Time to send a request | headers within 10 s, the whole request within 15 s; 120 s for the routes that take an upload | every route; the long one for pack import and test replacement |
-| Request body at the edge | 33 MB (Caddy refuses more with `413` before the server sees it) | everything through Caddy |
-| Before sign-in | per client address: 2,500 at once refilled at 50 a second for `/healthz`, `GET /api/auth/config` and sign-out; 2,000 at once refilled at 20 a second for Google sign-in start and callback and test sign-in (a refused Google step lands on `/signin?error=rate_limited`). IPv6 addresses share one budget per /64; requests from the VM itself are not counted | the routes before sign-in |
+| Request body at the edge | 33 MB on pack import (`/api/admin/problems/import`) and test replacement (`/api/admin/problems/*/tests`), 5 MB on AI answer review (`/api/admin/ai/drafts`, `/api/admin/ai/answers/open`), and 1 MB on all other routes (Caddy refuses more with `413` before the server sees it) | everything through Caddy |
+| Before sign-in | per client address: 2,500 at once refilled at 50 a second for `/healthz`, `GET /api/auth/config` and sign-out; 2,000 at once refilled at 20 a second for test sign-in. `/api/auth/google/start` has no per-IP bucket; the Google callback checks the sealed flow cookie and single-use state first and caps outbound exchanges to Google at 20 in flight globally (a refused Google step lands on `/signin?error=rate_limited`). IPv6 addresses share one budget per /64; requests from the VM itself are not counted | the routes before sign-in |
 | Unknown session cookies | per client address, 1,000 at once refilled at 10 a second, counted before the database is read; a session the server issued or accepted in the last minute is never refused, so forged cookies from one campus address cannot lock out the students behind it | every route with a session cookie |
 | Sign-in attempts | each attempt (its state cookie) finishes once; a replayed callback lands on `/signin?error=expired` without a call to Google | the Google callback |
 
@@ -582,7 +582,8 @@ History lives in `ai_prompt_versions`, an insert-only table (triggers refuse upd
 | Setting | Where | Why |
 |---|---|---|
 | Admin API off (`admin off`) | global options of the Caddyfile | nothing on the VM can reconfigure Caddy over `localhost:2019`. A change to `/etc/caddy/Caddyfile` needs `sudo systemctl restart caddy`; `systemctl reload caddy` fails by design |
-| `request_body { max_size 33MB }` | the site block | the largest body the server reads is a 32 MB pack; bigger ones stop at the edge |
+| Server timeouts (`read_header 10s`, `read_body 2m`, `idle 2m`) | global `servers` block of the Caddyfile | bounds slow-header and slow-body clients on the 2 GB VM; no `write` timeout is set so `/api/events*` SSE streams stay open |
+| Per-route `request_body` (`33MB`, `5MB`, `1MB`) | `handle` blocks in the site block | 33 MB only on pack import and test replacement, 5 MB on AI answer review routes, and 1 MB on all other routes; bigger bodies stop at the edge |
 | `reverse_proxy 127.0.0.1:8080` | the site block | the server listens on loopback only (production refuses anything else) |
 | `X-Forwarded-For` | set by Caddy | Caddy has no `trusted_proxies`, so it ignores any `X-Forwarded-For` a client sends and sets the header to the client's own address. The server uses the header's last address, and only when the connection comes from loopback; from any other peer it uses the peer address. Sessions, integrity hashes and logs use that address |
 

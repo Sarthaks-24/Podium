@@ -9,6 +9,28 @@ Releases are numbered from `v2.0.0`. The builds before it were never released; t
 - Exam options: "Block selecting and copying the statement" (formerly "Block copy out of the statement") now makes the statement and examples unselectable during the contest (blocks normal browser selection, copy, cut, drag and right-click menus) while keeping real text for screen readers, page zoom and browser find. Every existing contest with `block_copy` on gains unselectable text; exam mode always turns it on. After the contest ends (practice), the statement selects normally. Known limits: students who use select-to-speak lose it on the statement while the option is on (screen readers are unaffected); Exempt lifts full screen only, not unselectable text, so in exam mode there is no per-student way to give selection back; unselectable text does not stop a photo, a screenshot, typing the text out, DevTools, or Gemini reading a shared tab (no Chrome policy reaches students' own laptops).
 - Fixed: `podium-check` raised a false "bucket unreachable" alert about every other night, resolved 15 minutes later. B2 answered its S3 list v1 call with an empty truncated page, because the Litestream folder holds thousands of hidden (deleted, kept 7 days) files, and rclone stops on such a page. The check now lists the Litestream bucket with list v2. `tools/b2-calls-test.sh` covers it with the fake S3 answering v1 the way B2 does. Known limit: the offsite bucket listing still uses v1; it has few deleted files.
 
+### Security
+
+Fixes found by an internal security audit:
+
+- Updated Go toolchain to `1.27.5` and updated dev npm dependencies (`minimatch`) so `govulncheck` and `npm audit` report zero findings.
+- Raised `podium-judge.service` `LimitNOFILE` to `65536` and added a 1,500-nested-directory case to the hostile suite.
+- Disabled `io_uring` via `/etc/sysctl.d/91-podium-isolate.conf` (`kernel.io_uring_disabled = 2`, applied on install and upgrade), reported `io_uring_disabled` and `apparmor_restrict_unprivileged_userns` in `install.sh verify`, and added `io_uring_setup` and `unshare(CLONE_NEWUSER)` hostile cases.
+- Verified isolate mounts a private per-run `/dev/shm` tmpfs and added a two-run `/dev/shm` isolation check to the hostile suite.
+- Lowered the compiled-artifact limit from 64 MB to 16 MB, returning a compile error ("The compiled program is larger than 16 MB.") before copying files out of the compile box, with a 60 MB hostile case.
+- Hardened custom-checker box cleanup (`RunChecker`) to mark broken boxes and wrap box-init failures consistently with `Compile` and `Execute`.
+- Updated the hostile host-file check from mode-0640 `/etc/shadow` to world-readable `/etc/hostname`, `/etc/passwd`, `/proc/1/environ` and `/var/lib/podium`.
+- Required a live admin acceptance of the current content hash for all `origin = 'ai'` problems in battles, regardless of later organiser edits.
+- Removed the per-IP rate limit on `/api/auth/google/start`, checked the sealed flow cookie and state before limiting callbacks, and capped concurrent outbound Google token exchanges at 20 so one client behind campus NAT cannot block sign-in for other students.
+- Hardened `podium-restore` to drop privileges to `podium` after reading root-only env files and fetching offsite bytes, and to refuse offsite archives containing symlink or hardlink members.
+- Filtered reviewer self-signals out of the integrity `pairs.csv` download to match the UI and API contract.
+- Wrapped the AI wizard background goroutine in `safego` panic recovery so an unexpected panic fails the run cleanly and releases the AI slot instead of crashing the server.
+- Bounded KaTeX rendering with `maxSize: 40` and `maxExpand: 500`.
+- Added Caddy global timeouts (`read_header 10s`, `read_body 2m`, `idle 2m`, no write timeout for SSE), scoped `33MB` request body limits to pack uploads (`5MB` for AI answer reviews, `1MB` for all other routes), and applied Caddyfile updates during `install.sh upgrade`.
+- Expanded `.gitignore` to ignore `*.env` (keeping `!*.env.example`), SSH private keys, `*.age`, and service-account credential files.
+- Restricted adding or removing contest organisers to the contest's creator, admins and the owner; other listed organisers see the list read-only.
+- Known limits and accepted risks: organisers are trusted staff across the whole problem bank; offsite backups rely on the bucket provider's server-side encryption without client-side archive encryption; kept sessions have no absolute lifetime cap beyond sliding idle expiry; remaining low and informational audit items are deferred to future releases (PF-31 to PF-37 and PF-15).
+
 ## v2.2.6 (unreleased)
 
 v2.2.6 finishes exam mode for real lab use and closes the 18 minor items deferred from the v2.2.5 review. No database migration, no new dependency, and no change to the judge binary or judge protocol.

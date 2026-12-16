@@ -474,7 +474,9 @@ Every compile and every run happens inside an isolate box in control-group mode.
 | Environment | only `PATH`, `HOME`, `TMPDIR`, `LANG` |
 | Filesystem | isolate defaults (`/usr`, `/bin`, `/lib`, a private `/tmp`), plus `/etc/java-21-openjdk` for Java only. `/etc` is otherwise absent. |
 
-Compiles get 10 s of CPU, 20 s wall, 512 MB, and their output is truncated to 16 KB.
+Compiles get 10 s of CPU, 20 s wall, 512 MB, and their output is truncated to 16 KB. Total compiled artifacts are capped at 16 MB; larger outputs fail compilation with "The compiled program is larger than 16 MB." before copying anything into the cache or a test box (an honest static C++ binary is about 2 MB, so 16 MB keeps two lanes plus 16 MB inputs comfortably inside the judge unit's 256 MB memory limit).
+
+**Kernel surface and open files (v2.2.7).** isolate uses namespaces, cgroups and rlimits without a seccomp filter. `install.sh` therefore writes `kernel.io_uring_disabled = 2` to `/etc/sysctl.d/91-podium-isolate.conf` (and applies it on upgrade) so sandboxed native code cannot open `io_uring` rings. Unprivileged user namespaces stay governed by Ubuntu 24.04's `kernel.apparmor_restrict_unprivileged_userns = 1` rather than setting `user.max_user_namespaces = 0`, which avoids breaking host services such as snap; `install.sh verify` reports both sysctls. `podium-judge.service` sets `LimitNOFILE=65536` so isolate's recursive box cleanup handles nested directories without hitting the default 1,024 descriptor limit and stopping the lane. Each isolate run receives its own private `/dev/shm` tmpfs mount, verified across boxes by the hostile suite.
 
 **A fresh box per test.** The runner initialises a new box for each compile and for each test: it copies the compiled program and the input in, runs, copies the output out, and destroys the box. A control group keeps the memory peak of earlier runs, so reusing a box would report wrong memory figures; and a program could leave files behind for later tests. The cost was measured at about 30 ms per test.
 
@@ -494,7 +496,7 @@ Nothing that decides a verdict follows the machine: the lock that lets one g++, 
 
 **Cancellation.** When a judging step is cancelled, isolate gets SIGTERM so it can kill the sandboxed processes and tear down the control group itself, and SIGKILL only after a 5 s grace period.
 
-**Hostile-program suite.** `server/internal/judge/calib` holds programs that must be contained: a fork bomb, a 2 GB allocation, an infinite loop, a sleeping program, endless output in C++, Java and Python, reading `/etc/shadow`, a TCP connection to the internet, `#include "/dev/urandom"` at compile time, a 2 GB Java array, a Java thread bomb, unbounded Python recursion, 100 Node threads, output replaced by a symlink to `/proc/self/environ`, output replaced by a FIFO, and filling `/tmp` with 16 MB files. `make sandbox-test` runs them as the `judge` user; every change to the judge must pass it.
+**Hostile-program suite.** `server/internal/judge/calib` holds 24 programs that must be contained: a fork bomb, a 2 GB allocation, an infinite loop, a sleeping program, endless output in C++, Java and Python, reading host files (`/etc/hostname`, `/etc/passwd`, `/proc/1/environ` and `/var/lib/podium`), a TCP connection to the internet, `#include "/dev/urandom"` at compile time, a 2 GB Java array, a Java thread bomb, unbounded Python recursion, 100 Node threads, output replaced by a symlink to `/proc/self/environ`, output replaced by a FIFO, output `chmod 000`, filling `/tmp` with 16 MB files, 1,500 nested directories, `io_uring_setup`, `unshare(CLONE_NEWUSER)`, writing and reading `/dev/shm/podium-probe` across boxes, and a 60 MB compiled binary. `make sandbox-test` runs them as the `judge` user; every change to the judge must pass it.
 
 ### Languages
 
@@ -956,7 +958,7 @@ v2.2.5 adds AI draft acceptance without review, bulk tag removal, unlimited cont
 
 | Choice | Why |
 |---|---|
-| Battles allow an AI draft only if reviewed (the `ai draft` tag is gone) or it holds a live acceptance; acceptance never removes the `ai draft` tag and shows one badge, "AI draft, accepted without review" (V225-1, V225-2, V225-30) | Keeps honest provenance: an unreviewed AI draft is never disguised as human-reviewed, and one clear badge avoids two overlapping badges confusing staff. |
+| Battles allow an `origin = 'ai'` problem only when it holds a live admin acceptance for its current content hash (v2.2.7 J8, tightening V225-21); acceptance never removes the `ai draft` tag and shows one badge, "AI draft, accepted without review" (V225-1, V225-2, V225-30) | Any one-byte organiser edit to the reference solution drops the `ai draft` tag (appropriate for a contest organiser who read and saved the problem), but battles pull from the shared bank and should always require an admin's recorded acceptance of the current judged content. |
 | One shared helper `problems.IsAIDraft` (case and whitespace insensitive, fail-closed) is used by contests, battles, accept and bulk tag removal; bulk tag removal refuses `ai draft` server-side (V225-7, V225-21) | Previously contests matched the exact tag while problems did not, and bulk tag removal would otherwise offer a shortcut around review and acceptance. |
 | Acceptance applies only to validated problems, is pinned to the judged content hash, and is automatically withdrawn on any change to judged content (`withdrawn_at`, reason `content changed`, site audit `problem_acceptance_withdrawn`) (V225-3, V225-46) | Changing judged content (solutions, tests, checker, samples, subtasks or limits) invalidates the basis for accepting the draft; editing content back does not silently revive an old acceptance and requires a new audited reason. |
 | A live acceptance passes both contest AI checks (`ai_draft` refusal and the per-contest AI solution reason) with no extra reason; owners and admins can bulk-accept and withdraw with a reason (V225-4, V225-15) | Avoids repeating per-contest justifications once an admin or owner has explicitly accepted the draft in the bank. |
@@ -983,6 +985,10 @@ v2.2.5 adds AI draft acceptance without review, bulk tag removal, unlimited cont
 | One `bans` table (migration 0022) with scopes `site`, `contests`, `contest` and `battles`, optional `until`, required reason (10 to 500 chars, never sent to students), and lift audit; existing `battle_blocks` rows are copied with blank reasons filled as "Copied from the battles block list", old block routes are removed and `battle_blocks` is left unread (V225-12, V225-23, V225-44) | One enforcement source instead of separate block lists per feature; rollback restores the pre-upgrade backup, so no dual writing is needed. |
 | Organisers ban students from contests they organise; admins ban students in any scope; only the owner bans staff; banning an email with no account is refused (404) and any database error in a ban check fails closed (V225-19, V225-40) | Matches existing organiser contest scope and ensures an outage or typo never silently grants access. |
 | Site bans are checked inside `auth.Service.authenticate` next to the disabled check, and bans use `auth.Actor` and `auth.Queryer` (V225-38, V225-39) | Checking inside `authenticate` ensures the SSE event stream (`CheckSession`) refuses banned accounts alongside HTTP routes, and avoids cyclic imports between `auth`, `contests` and `problems`. |
+
+### Organiser trust (v2.2.7)
+
+Organisers are trusted staff across the whole problem bank: any organiser can read statements, reference solutions, hidden tests and exports in the bank (accepted trust model, V227-107). Contest management is still per-contest, and only a contest's creator (`contests.created_by`), admins and the owner may add or remove organisers on that contest; other listed organisers see the organiser list read-only (`can_edit: false`, J18).
 
 ### Exam mode, exam window and Exam page
 
