@@ -124,7 +124,7 @@ func (s *Service) EligibleProblems(ctx context.Context) ([]PoolProblem, error) {
 			rows.Close()
 			return nil, fmt.Errorf("problem %d AI draft: %w", r.c.ID, err)
 		}
-		r.c.AIDraft = draft
+		r.c.AIDraft = draft || r.origin == problems.OriginAI
 		all = append(all, r)
 	}
 	rows.Close()

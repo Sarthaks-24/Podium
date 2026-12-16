@@ -70,14 +70,37 @@ func TestSetBattleRefusals(t *testing.T) {
 	}
 }
 
-func TestSetBattleAllowsReviewed(t *testing.T) {
+func TestSetBattleRequiresAcceptanceForOriginAI(t *testing.T) {
 	s := newBank(t)
+	ctx := context.Background()
 	p := importExample(t, s, "a-plus-b")
-	if _, err := s.DB.Exec(`UPDATE problems SET origin = 'ai', solution_by_person = 1 WHERE id = ?`, p.ID); err != nil {
+	if _, err := s.DB.Exec(`UPDATE problems SET origin = 'ai', tags = '["ai draft"]', solution_by_person = 0 WHERE id = ?`, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetBattle(context.Background(), p.ID, true, []string{"arrays"}); err != nil {
-		t.Fatalf("SetBattle reviewed AI problem: %v", err)
+	// A one-line organiser edit drops the ai draft tag and sets solution_by_person = 1,
+	// but battles still require an admin's acceptance of the current hash (J8, PA-1).
+	cur, err := s.Get(ctx, p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := editOf(cur)
+	e.Reference.Source += "\n// x\n"
+	if _, err := s.Update(ctx, p.ID, e); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetBattle(ctx, p.ID, true, []string{"arrays"}); !errors.Is(err, ErrAIDraftNotAccepted) {
+		t.Fatalf("SetBattle after one-line edit = %v, want ErrAIDraftNotAccepted", err)
+	}
+	// Mark the edited content hash validated and accept it as an admin; SetBattle now passes.
+	if _, err := s.DB.Exec(`UPDATE problems SET validated_hash = content_hash, validated_at = 5 WHERE id = ?`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	accepted, refused, err := s.Accept(ctx, []int64{p.ID}, "Checked reference and tests by hand.", 0)
+	if err != nil || len(accepted) != 1 || len(refused) != 0 {
+		t.Fatalf("Accept after edit: accepted=%v refused=%v err=%v", accepted, refused, err)
+	}
+	if err := s.SetBattle(ctx, p.ID, true, []string{"arrays"}); err != nil {
+		t.Fatalf("SetBattle after admin acceptance: %v", err)
 	}
 }
 

@@ -49,7 +49,7 @@ func (s *Service) SetBattle(ctx context.Context, id int64, allowed bool, topics 
 		if err != nil {
 			return err
 		}
-		if aiDraft {
+		if origin == OriginAI || aiDraft {
 			accepted, err := Accepted(ctx, tx, id, contentHash)
 			if err != nil {
 				return err

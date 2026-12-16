@@ -116,7 +116,7 @@ func (s *Service) Accept(ctx context.Context, ids []int64, reason string, by int
 		if err != nil {
 			return nil, nil, err
 		}
-		if !isDraft {
+		if !isDraft && origin != OriginAI {
 			refused = append(refused, Refusal{id, "not_ai"})
 			continue
 		}
