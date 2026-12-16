@@ -131,5 +131,65 @@ else
   fail "local only: $out"
 fi
 
+# 7. Archives with symlink or hardlink members are refused without writing outside scratch (J10).
+mkdir -p "$tmp/outside"
+python3 - "$tmp/s3/podium-nightly-test/nightly/2026-10-29T213000Z.tar.gz" "$tmp/outside" <<'PY'
+import io, sys, tarfile
+out_tar, outside = sys.argv[1], sys.argv[2]
+prefix = "2026-10-29T213000Z"
+with tarfile.open(out_tar, "w:gz") as tf:
+    d = tarfile.TarInfo(prefix)
+    d.type = tarfile.DIRTYPE
+    d.mode = 0o755
+    tf.addfile(d)
+    db = tarfile.TarInfo(f"{prefix}/podium.db")
+    db_data = b"db"
+    db.size = len(db_data)
+    tf.addfile(db, io.BytesIO(db_data))
+    l = tarfile.TarInfo(f"{prefix}/t")
+    l.type = tarfile.SYMTYPE
+    l.linkname = outside
+    tf.addfile(l)
+    f = tarfile.TarInfo(f"{prefix}/t/pwned")
+    data = b"pwned\n"
+    f.size = len(data)
+    tf.addfile(f, io.BytesIO(data))
+PY
+if out=$(PODIUM_BACKUP_ENV="$tmp/backup.env" PODIUM_SERVER_BIN="$tmp/server-stub" bash "$restore" offsite "$tmp/scratch-symlink" 2026-10-29T213000Z.tar.gz 2>&1); then
+  fail "a symlink archive exited 0"
+elif [[ -e "$tmp/outside/pwned" ]]; then
+  fail "symlink archive wrote $tmp/outside/pwned"
+elif [[ $out == *"symlink or hardlink"* ]]; then
+  pass "a symlink member is refused and cannot write outside scratch"
+else
+  fail "symlink archive failed for the wrong reason: $out"
+fi
+
+python3 - "$tmp/s3/podium-nightly-test/nightly/2026-10-29T213001Z.tar.gz" <<'PY'
+import io, sys, tarfile
+out_tar = sys.argv[1]
+prefix = "2026-10-29T213001Z"
+with tarfile.open(out_tar, "w:gz") as tf:
+    d = tarfile.TarInfo(prefix)
+    d.type = tarfile.DIRTYPE
+    d.mode = 0o755
+    tf.addfile(d)
+    f = tarfile.TarInfo(f"{prefix}/podium.db")
+    data = b"db"
+    f.size = len(data)
+    tf.addfile(f, io.BytesIO(data))
+    h = tarfile.TarInfo(f"{prefix}/hardlink")
+    h.type = tarfile.LNKTYPE
+    h.linkname = f"{prefix}/podium.db"
+    tf.addfile(h)
+PY
+if out=$(PODIUM_BACKUP_ENV="$tmp/backup.env" PODIUM_SERVER_BIN="$tmp/server-stub" bash "$restore" offsite "$tmp/scratch-hardlink" 2026-10-29T213001Z.tar.gz 2>&1); then
+  fail "a hardlink archive exited 0"
+elif [[ $out == *"symlink or hardlink"* ]]; then
+  pass "a hardlink member is refused"
+else
+  fail "hardlink archive failed for the wrong reason: $out"
+fi
+
 if (( fails > 0 )); then echo "$fails offsite check(s) failed"; exit 1; fi
 echo "offsite checks passed"

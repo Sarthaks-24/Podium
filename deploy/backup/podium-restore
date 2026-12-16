@@ -20,28 +20,41 @@
 #       PODIUM_OFFSITE_*): the newest archive, or ARCHIVE such as
 #       2026-10-29T213000Z.tar.gz. The way back when the VM itself is gone
 #
-# Run as root: the bucket keys are in root-only files.
+# Run as root: the bucket keys are in root-only files. The script drops
+# privileges to user podium before unpacking archives, copying files or
+# running podium-server check.
 # The result is SCRATCH/podium.db and SCRATCH/tests, checked with
 # "podium-server check -hash". It prints how to open it in a testing-mode
 # server and how to put it in place. SCRATCH must not exist yet.
 set -euo pipefail
 
 die() { printf 'podium-restore: %s\n' "$*" >&2; exit 1; }
-usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 [[ $# -gt 0 ]] || usage
 server=${PODIUM_SERVER_BIN:-$(command -v podium-server || echo /usr/local/bin/podium-server)}
 [[ -x $server ]] || die "podium-server not found; set PODIUM_SERVER_BIN"
+
+if (( EUID == 0 )); then
+  id podium >/dev/null 2>&1 || die "user podium missing; run: sudo ./install.sh users"
+  as_podium() { env -i PATH="$PATH" HOME=/var/lib/podium LC_ALL=C.UTF-8 setpriv --reuid=podium --regid=podium --init-groups -- "$@"; }
+else
+  as_podium() { "$@"; }
+fi
+chown_podium() {
+  if (( EUID == 0 )); then chown -R podium:podium "$@"; fi
+}
 
 mode=${1:-}
 case $mode in
   nightly)
     [[ $# -eq 3 ]] || usage
     src=$2 scratch=$3
-    [[ -f $src/podium.db ]] || die "$src/podium.db not found"
+    [[ -f $src/podium.db && ! -L $src/podium.db ]] || die "$src/podium.db not found"
     [[ ! -e $scratch ]] || die "$scratch already exists"
     mkdir -p "$(dirname "$scratch")" && mkdir -m 700 "$scratch"   # atomic: fails if someone made it first
-    cp "$src/podium.db" "$scratch/podium.db"
-    if [[ -d $src/tests ]]; then cp -a "$src/tests" "$scratch/tests"; else mkdir "$scratch/tests"; fi
+    chown_podium "$scratch"
+    as_podium cp "$src/podium.db" "$scratch/podium.db"
+    if [[ -d $src/tests && ! -L $src/tests ]]; then as_podium cp -a "$src/tests" "$scratch/tests"; else as_podium mkdir "$scratch/tests"; fi
     ;;
   litestream|litestream-at)
     at=()
@@ -64,9 +77,10 @@ case $mode in
     mkdir -p "$(dirname "$scratch")" && mkdir -m 700 "$scratch"   # atomic: fails if someone made it first
     # The live database's path, as /etc/litestream.yml names it.
     litestream restore -config "$config" "${at[@]}" -o "$scratch/podium.db" "${PODIUM_DB_PATH:-/var/lib/podium/db/podium.db}"
-    if [[ -d $tests ]]; then cp -a "$tests" "$scratch/tests"; else
+    chown_podium "$scratch"
+    if [[ -d $tests && ! -L $tests ]]; then as_podium cp -a "$tests" "$scratch/tests"; else
       echo "restore.sh: no test files at $tests; the check will list them as missing" >&2
-      mkdir "$scratch/tests"
+      as_podium mkdir "$scratch/tests"
     fi
     ;;
   offsite)
@@ -94,21 +108,30 @@ case $mode in
     [[ $archive =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\.tar\.gz$ ]] || die "'$archive' is not a nightly archive name (such as 2026-10-29T213000Z.tar.gz)"
     echo "restoring $archive from the offsite bucket"
     mkdir -p "$(dirname "$scratch")" && mkdir -m 700 "$scratch"   # atomic: fails if someone made it first
+    archive_file=$scratch/.archive.tar.gz
+    "${rc[@]}" cat "$remote/$archive" > "$archive_file"
+    chown_podium "$scratch"
+    list=$(as_podium tar -tvzf "$archive_file") || { rm -f "$archive_file"; die "cannot list $archive"; }
+    if grep -qE '^[lh]' <<<"$list"; then
+      rm -f "$archive_file"
+      die "$archive contains a symlink or hardlink member; refusing to unpack"
+    fi
     unpack=$scratch/.unpack
-    mkdir "$unpack"
-    "${rc[@]}" cat "$remote/$archive" | tar -xz --no-same-owner -C "$unpack"
+    as_podium mkdir "$unpack"
+    as_podium tar -xzf "$archive_file" --no-same-owner --no-same-permissions -C "$unpack"
+    rm -f "$archive_file"
     src=$unpack/${archive%.tar.gz}
-    [[ -f $src/podium.db ]] || die "$archive holds no ${archive%.tar.gz}/podium.db"
-    mv "$src/podium.db" "$scratch/podium.db"
-    if [[ -d $src/tests ]]; then mv "$src/tests" "$scratch/tests"; else mkdir "$scratch/tests"; fi
-    rm -rf "$unpack"
+    [[ -f $src/podium.db && ! -L $src/podium.db ]] || die "$archive holds no ${archive%.tar.gz}/podium.db"
+    as_podium mv "$src/podium.db" "$scratch/podium.db"
+    if [[ -d $src/tests && ! -L $src/tests ]]; then as_podium mv "$src/tests" "$scratch/tests"; else as_podium mkdir "$scratch/tests"; fi
+    as_podium rm -rf "$unpack"
     ;;
   *) usage ;;
 esac
 
 echo "restored into $scratch; checking"
 code=0
-"$server" check -db "$scratch/podium.db" -tests "$scratch/tests" -hash || code=$?
+as_podium "$server" check -db "$scratch/podium.db" -tests "$scratch/tests" -hash || code=$?
 cat <<EOF
 
 To look at it in a testing-mode server on this machine (loopback only):

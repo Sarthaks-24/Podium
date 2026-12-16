@@ -181,7 +181,7 @@ Use this when the database is damaged, a mistake must be undone, or the VM was l
    sudo $R nightly /var/backups/podium/latest /var/tmp/restore   # last night
    ```
 
-   Each ends with the `podium-server check -hash` report; `result: ok` is required to go on.
+   Each ends with the `podium-server check -hash` report; `result: ok` is required to go on. Run `podium-restore` as root so it can read the root-only bucket env files; the script drops privileges to `podium` before unpacking archives, copying backup files or running `podium-server check`, and refuses offsite archives with symlink or hardlink members.
 2. Optional: look at it first in a testing-mode server on another port, as the script prints, and sign in at the address it gives through an SSH tunnel.
 3. Put it in place:
 
