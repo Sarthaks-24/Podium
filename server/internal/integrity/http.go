@@ -114,14 +114,7 @@ func (d *Handlers) GetIntegrity(w http.ResponseWriter, r *http.Request) {
 	}
 	// A reviewer named in a signal (a student since made an admin) never
 	// sees it, as they never see a case they are in.
-	me := auth.UserFrom(r.Context()).ID
-	kept := run.Signals[:0:0]
-	for _, sg := range run.Signals {
-		if sg.UserA != me && sg.UserB != me {
-			kept = append(kept, sg)
-		}
-	}
-	run.Signals = kept
+	dropSelfSignals(run, auth.UserFrom(r.Context()).ID)
 	var ids []int64
 	for _, sg := range run.Signals {
 		ids = append(ids, sg.UserA, sg.UserB)
@@ -269,6 +262,7 @@ func (d *Handlers) ExportPairs(w http.ResponseWriter, r *http.Request) {
 		d.integrityError(w, r, err, "This contest has not been checked yet.")
 		return
 	}
+	dropSelfSignals(run, auth.UserFrom(r.Context()).ID)
 	var ids []int64
 	for _, sg := range run.Signals {
 		ids = append(ids, sg.UserA, sg.UserB)
@@ -283,6 +277,16 @@ func (d *Handlers) ExportPairs(w http.ResponseWriter, r *http.Request) {
 	if err := WritePairsCSV(w, run, users, problemLabels(c)); err != nil {
 		d.Log.Error("similar pairs export", "contest_id", c.ID, "err", err)
 	}
+}
+
+func dropSelfSignals(run *Run, me int64) {
+	kept := run.Signals[:0:0]
+	for _, sg := range run.Signals {
+		if sg.UserA != me && sg.UserB != me {
+			kept = append(kept, sg)
+		}
+	}
+	run.Signals = kept
 }
 
 func problemLabels(c *contests.Contest) map[int64]string {
