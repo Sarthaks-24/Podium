@@ -168,6 +168,10 @@ func selftest(args []string) error {
 		total++
 		failed += calib.PCHSelfTest(ctx, r, judge.PCHDir, 0, *box, os.Stdout)
 	}
+	if cfg.JavaCDS {
+		total++
+		failed += calib.JavaCDSSelfTest(ctx, r, judge.JavaCDSDir, 0, *box, os.Stdout)
+	}
 	if failed > 0 {
 		return fmt.Errorf("FAIL: %d of %d programs were not contained or did not run; do not judge on this host until fixed", failed, total)
 	}

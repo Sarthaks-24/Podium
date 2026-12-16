@@ -116,3 +116,27 @@ func PCHSelfTest(ctx context.Context, r *judge.Runner, dir string, uid, box int,
 	}
 	return 1
 }
+
+// JavaCDSSelfTest is selftest's check of the Java class archive, run when
+// PODIUM_JUDGE_JAVA_CDS=on: the files in dir belong to uid (root in
+// production) and no one else can write them, and a probe compile in the
+// sandbox, with the student compile command, loads the archive. It prints one
+// PASS or FAIL line and returns 1 for a failure.
+func JavaCDSSelfTest(ctx context.Context, r *judge.Runner, dir string, uid, box int, w io.Writer) (failed int) {
+	if err := judge.CheckJavaCDSFiles(dir, uid); err != nil {
+		fmt.Fprintf(w, "FAIL Java class archive: %v\n", err)
+		return 1
+	}
+	r.SetJavaCDS(dir)
+	used, why, err := r.ProbeJavaCDS(ctx, box)
+	switch {
+	case err != nil:
+		fmt.Fprintf(w, "FAIL Java class archive: %v\n", err)
+	case !used:
+		fmt.Fprintf(w, "FAIL Java class archive: javac -Xshare:on did not use it: %s\n", why)
+	default:
+		fmt.Fprintln(w, "PASS Java class archive: javac loads it with the student compile command")
+		return 0
+	}
+	return 1
+}
