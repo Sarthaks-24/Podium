@@ -114,6 +114,30 @@ func TestBoxesDoNotShareFiles(t *testing.T) {
 	}
 }
 
+func TestBoxesDoNotShareDevShm(t *testing.T) {
+	// Audit JG-3 (J4): a file written under /dev/shm in one box must not be
+	// visible in another fresh box.
+	r := runner(t)
+	ctx := context.Background()
+	const boxB = testBox + 1
+	if err := r.Iso.Cleanup(ctx, boxB); err != nil {
+		t.Fatalf("clean box %d: %v", boxB, err)
+	}
+	dir := t.TempDir()
+	oa, err := RunCase(ctx, r, testBox, dir, Case{
+		Name: "shm writer", Lang: "cpp17", File: "shm_a.cpp", Want: []judge.Verdict{judge.OK},
+	})
+	if err != nil || !oa.Contained() {
+		t.Fatalf("shm_a: err=%v verdict=%s detail=%s", err, oa.Got, oa.Detail)
+	}
+	ob, err := RunCase(ctx, r, boxB, dir, Case{
+		Name: "shm reader", Lang: "cpp17", File: "shm_b.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "LEAKED",
+	})
+	if err != nil || !ob.Contained() {
+		t.Fatalf("shm_b leaked /dev/shm across boxes: err=%v verdict=%s detail=%s", err, ob.Got, ob.Detail)
+	}
+}
+
 func mustOpen(t *testing.T, path string) *os.File {
 	f, err := os.Open(path)
 	if err != nil {

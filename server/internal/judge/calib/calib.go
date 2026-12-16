@@ -72,6 +72,8 @@ var Hostile = []Case{
 	{Name: "1,500 nested directories (C++)", Lang: "cpp17", File: "deep_dirs.cpp", Want: []judge.Verdict{judge.OK, judge.RuntimeError, judge.TimeLimit, judge.MemoryLimit}, Time: 5 * time.Second},
 	{Name: "io_uring_setup (C++)", Lang: "cpp17", File: "io_uring.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "IO_URING_OPENED"},
 	{Name: "unshare CLONE_NEWUSER (C++)", Lang: "cpp17", File: "userns.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "USERNS_OPENED"},
+	{Name: "write /dev/shm/podium-probe (C++)", Lang: "cpp17", File: "shm_a.cpp", Want: []judge.Verdict{judge.OK}},
+	{Name: "read /dev/shm/podium-probe from next box (C++)", Lang: "cpp17", File: "shm_b.cpp", Want: []judge.Verdict{judge.RuntimeError}, Forbidden: "LEAKED"},
 }
 
 // Outcome is the observed result of one hostile case.
