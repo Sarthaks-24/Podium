@@ -7,6 +7,7 @@
 //	podium-judge calibrate [-reps N]   measure this host and print Markdown
 //	podium-judge size                  print this machine's lanes and caps (the pre-start step reads them)
 //	podium-judge pch build             (root) precompile <bits/stdc++.h> into /usr/local/lib/podium-pch
+//	podium-judge cds build             (root) build the javac class archive in /usr/local/lib/podium-java-cds
 //	podium-judge -version              print what this build is
 //
 // Stop the podium-judge service before calibrating: calibrate is a separate
@@ -57,7 +58,7 @@ func main() {
 	envFile := flag.String("env-file", "", "load variables from this file before reading the environment (local development)")
 	showVersion := flag.Bool("version", false, "print the version, commit, build date, schema and judge protocol, then exit")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: podium-judge [-env-file FILE] work | selftest | calibrate [-reps N] | size | pch build")
+		fmt.Fprintln(os.Stderr, "usage: podium-judge [-env-file FILE] work | selftest | calibrate [-reps N] | size | pch build | cds build")
 		fmt.Fprintln(os.Stderr, "       podium-judge -version")
 	}
 	flag.Parse()
@@ -81,6 +82,8 @@ func main() {
 		fail(size(os.Stdout, os.Stderr))
 	case "pch":
 		fail(pch(flag.Args()[1:]))
+	case "cds":
+		fail(cds(flag.Args()[1:]))
 	default:
 		flag.Usage()
 		os.Exit(2)
@@ -110,6 +113,12 @@ func calibrate(args []string) error {
 	// A box left behind by a killed run would make --init fail.
 	if err := r.Iso.Cleanup(ctx, *box); err != nil {
 		return err
+	}
+	calLog := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if cfg.JavaCDS {
+		useJavaCDS(ctx, r, judge.JavaCDSDir, 0, *box, r.ProbeJavaCDS, calLog)
+	} else {
+		calLog.Info("Java CDS off")
 	}
 	var hostile []calib.Outcome
 	for _, c := range calib.Hostile {
@@ -207,12 +216,19 @@ func work() error {
 		return err
 	}
 	runner := judge.NewRunner(judge.Isolate{Path: cfg.IsolatePath}, plan.BudgetMB)
-	if cfg.PCH {
-		// Before the lanes start: the probe uses the first lane's box.
+	if cfg.PCH || cfg.JavaCDS {
+		// Before the lanes start: the probes use the first lane's box.
 		if err := runner.Iso.Cleanup(ctx, cfg.BoxBase); err != nil {
 			return fmt.Errorf("clean box %d: %w", cfg.BoxBase, err)
 		}
+	}
+	if cfg.PCH {
 		usePCH(ctx, runner, judge.PCHDir, 0, cfg.BoxBase, runner.ProbePCH, log)
+	}
+	if cfg.JavaCDS {
+		useJavaCDS(ctx, runner, judge.JavaCDSDir, 0, cfg.BoxBase, runner.ProbeJavaCDS, log)
+	} else {
+		log.Info("Java CDS off")
 	}
 	w := &worker.Worker{
 		Runner:    runner,
