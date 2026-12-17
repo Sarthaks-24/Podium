@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -231,7 +232,7 @@ func TestSchemaTables(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"ai_prompt_versions", "announcements", "bans", "battle_blocks", "battle_drafts", "battle_names", "battle_players", "battle_problems", "battle_rating_adjustments", "battle_rating_changes", "battle_ratings", "battle_rooms", "battle_submissions", "blobs", "clarifications", "contest_audit", "contest_extensions", "contest_invites", "contest_organisers", "contest_points_adjustments", "contest_points_awards", "contest_points_finals",
-		"contest_problems", "contest_starts", "contests", "drafts", "exam_exits", "exam_signals", "generations", "input_generations",
+		"contest_problems", "contest_starts", "contests", "drafts", "exam_exits", "exam_flags", "exam_signals", "generations", "input_generations",
 		"integrity_cases", "integrity_events", "integrity_runs", "integrity_signals", "job_results", "jobs",
 		"problem_acceptances", "problem_revisions", "problems", "refused_signins", "revision_tests", "schema_migrations", "sessions", "settings", "site_audit",
 		"submissions", "subtasks", "testcases", "users", "validations"}
@@ -276,5 +277,81 @@ func TestContestFinalView(t *testing.T) {
 	}
 	if got := final(); got != 600000+(5+25)*60000 {
 		t.Errorf("with the longest personal extension of 25 min: %d", got)
+	}
+}
+
+func TestExamFlagsConstraints(t *testing.T) {
+	ctx := context.Background()
+	d, err := Open(ctx, filepath.Join(t.TempDir(), "flags.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := Migrate(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"INSERT INTO users (id, email, created_at) VALUES (1, 'stu@x.edu', 0), (2, 'org@x.edu', 0)",
+		"INSERT INTO contests (id, slug, title, starts_at, ends_at, created_at, updated_at) VALUES (10, 'c', 'C', 0, 600000, 0, 0)",
+	} {
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Valid pending row.
+	if _, err := d.ExecContext(ctx, `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at)
+		VALUES (10, 1, 'c1', 'w1', 'side_panel', 1600, 1080, 1920, 1080, 1000)`); err != nil {
+		t.Fatalf("valid pending flag refused: %v", err)
+	}
+	// Duplicate (contest_id, user_id, client_id) fails UNIQUE.
+	if _, err := d.ExecContext(ctx, `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at)
+		VALUES (10, 1, 'c1', 'w1', 'side_panel', 1600, 1080, 1920, 1080, 1001)`); err == nil {
+		t.Error("duplicate (contest_id, user_id, client_id) accepted")
+	}
+	// Bad dimension, empty client_id, invalid state/auto combinations fail CHECK.
+	badInserts := []struct {
+		name string
+		sql  string
+	}{
+		{"negative page_w", `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at) VALUES (10, 1, 'b1', 'w1', 'side_panel', -1, 1080, 1920, 1080, 1000)`},
+		{"huge screen_w", `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at) VALUES (10, 1, 'b2', 'w1', 'side_panel', 1600, 1080, 100001, 1080, 1000)`},
+		{"empty client_id", `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at) VALUES (10, 1, '', 'w1', 'side_panel', 1600, 1080, 1920, 1080, 1000)`},
+		{"pending with auto=1", `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at, state, auto) VALUES (10, 1, 'b3', 'w1', 'side_panel', 1600, 1080, 1920, 1080, 1000, 'pending', 1)`},
+		{"approved without reviewed_at", `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at, state, auto) VALUES (10, 1, 'b4', 'w1', 'side_panel', 1600, 1080, 1920, 1080, 1000, 'approved', 0)`},
+		{"auto=1 with reviewed_by", `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at, state, auto, reviewed_by, reviewed_at) VALUES (10, 1, 'b5', 'w1', 'side_panel', 1600, 1080, 1920, 1080, 1000, 'approved', 1, 2, 1000)`},
+	}
+	for _, tc := range badInserts {
+		if _, err := d.ExecContext(ctx, tc.sql); err == nil {
+			t.Errorf("%s was accepted", tc.name)
+		}
+	}
+
+	// Valid human-reviewed row, then DELETE reviewer -> ON DELETE SET NULL.
+	if _, err := d.ExecContext(ctx, `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at, state, auto, reviewed_by, reviewed_at, reason)
+		VALUES (10, 1, 'c2', 'w1', 'side_panel', 1600, 1080, 1920, 1080, 1002, 'approved', 0, 2, 1005, 'Confirmed side panel open')`); err != nil {
+		t.Fatalf("valid reviewed flag refused: %v", err)
+	}
+	if _, err := d.ExecContext(ctx, `DELETE FROM users WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	var revBy sql.NullInt64
+	if err := d.QueryRowContext(ctx, `SELECT reviewed_by FROM exam_flags WHERE client_id = 'c2'`).Scan(&revBy); err != nil {
+		t.Fatal(err)
+	}
+	if revBy.Valid {
+		t.Errorf("reviewed_by = %d after deleting reviewer, want NULL", revBy.Int64)
+	}
+
+	// DELETE contest -> ON DELETE CASCADE.
+	if _, err := d.ExecContext(ctx, `DELETE FROM contests WHERE id = 10`); err != nil {
+		t.Fatal(err)
+	}
+	var remaining int
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM exam_flags`).Scan(&remaining); err != nil {
+		t.Fatal(err)
+	}
+	if remaining != 0 {
+		t.Errorf("remaining exam_flags = %d after deleting contest, want 0", remaining)
 	}
 }
