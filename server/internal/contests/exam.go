@@ -394,7 +394,7 @@ func (s *Service) RecordFlag(ctx context.Context, c *Contest, userID int64, f Fl
 	if count >= MaxFlagRows {
 		return nil
 	}
-	if lastAt > 0 && nowMS-lastAt < flagRateLimitMS {
+	if count > 0 && nowMS-lastAt < flagRateLimitMS {
 		return nil
 	}
 
