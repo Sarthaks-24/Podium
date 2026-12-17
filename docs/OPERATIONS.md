@@ -115,7 +115,7 @@ sudo -u judge env PODIUM_JUDGE_CACHE_DIR=/tmp podium-judge selftest
 sudo systemctl start podium-judge
 ```
 
-It prints `PASS` or `FAIL` for a hello world in each of the four languages, then for each of the 24 hostile programs (the hello worlds run first since v2.1.1, so every runtime is in the file cache; the 100-thread Node program may end in a time-limit stop, which is contained, PF-19), then, with `PODIUM_JUDGE_PCH=on` (the default), one line for the precompiled header, then `PASS: all 29 programs` (28 with the header off) and exit 0, or the count that failed and exit 1. A missing, stale or wrongly owned header is a failure here, although the running judge only logs a line and compiles normally: run `sudo podium-judge pch build` and test again. Do not judge on the host until it passes. Stopping the worker first keeps the test's box out of the worker's memory budget; it uses box 80, clear of the lanes.
+It prints `PASS` or `FAIL` for a hello world in each of the four languages, then for each of the 24 hostile programs (the hello worlds run first since v2.1.1, so every runtime is in the file cache; the 100-thread Node program may end in a time-limit stop, which is contained, PF-19), then, with `PODIUM_JUDGE_PCH=on` and `PODIUM_JUDGE_JAVA_CDS=on` (both on by default), one line for the precompiled header and one line for the Java class archive, then `PASS: all 30 programs` (29 with one off, 28 with both off) and exit 0, or the count that failed and exit 1. A missing, stale or wrongly owned header or Java archive is a failure here, although the running judge only logs a line and compiles normally: run `sudo podium-judge pch build` or `sudo podium-judge cds build` and test again. Do not judge on the host until it passes. Stopping the worker first keeps the test's box out of the worker's memory budget; it uses box 80, clear of the lanes.
 
 For the timing tables as well, with the worker stopped (calibrate has its own memory budget and must not overlap the worker's boxes):
 
@@ -271,6 +271,7 @@ Listed in the order the judge reads them, with the same mode columns. `podium-ju
 | `PODIUM_JUDGE_BLOB_CACHE_MB` | optional | optional | optional | `2048` | Cap on `blobs/` in the cache directory, in MB, 64 to 1048576. Above it the least recently used files no running job holds are removed after each job. Keep it above the largest problem's tests (every test of a problem is fetched to validate it). |
 | `PODIUM_JUDGE_ASYNC_REPORTS` | optional | optional | optional | `off` | `on` or `off` (v2.1.0, J6). Off: the judge sends each test's result and waits for the server's answer before the next test. On: results go to a queue and one sender posts whatever has piled up while its last post was in flight, in batches of at most 256 KB; the last results travel in the final report; the queue holds at most 1 MB, above which the next test waits. The protocol and the server do not change. It stays off: the test VM session of 2026-11-14 (2 vCPUs, 8 GB) found report time was 0.6 percent of a job's wall time in the rush, and the rule needs at least 10 percent with the jobs no slower (`loadcompare -change j6`). Switch it on only to repeat that measurement, for example on a judge far from its server. A bad value stops the judge at start. With it on, `report_ms` in the timing line counts time overlapped with tests, so read the share from a run with it off. |
 | `PODIUM_JUDGE_PCH` | optional | optional | optional | `on` | `on` or `off` (v2.1.0, J5). On: student C++ is compiled with a precompiled `<bits/stdc++.h>` from `/usr/local/lib/podium-pch` (see "Precompiled header"). The judge checks the files and runs one probe compile at start, and if either fails it logs one line and compiles normally, so the setting never stops the judge. It is on by default because the test VM session of 2026-11-14 (2 vCPUs, 8 GB) showed the compile wall of the heavy C++ programs dropping from 2,797 ms to 829 ms with identical verdicts (`loadcompare -change j5`, three runs a side). A bad value stops the judge at start. |
+| `PODIUM_JUDGE_JAVA_CDS` | optional | optional | optional | `on` | `on` or `off` (v2.2.7, stages A to C). On: student Java 21 code is compiled with a javac AppCDS class archive from `/usr/local/lib/podium-java-cds/javac.jsa` (see "Java class archive"). At start the judge checks ownership and permissions and runs one probe compile under `-J-Xshare:on`; on failure it logs `Java CDS off: archive unusable, run sudo podium-judge cds build` and compiles without it. On by default after WSL2 isolate benchmarks showed single compile median falling 32.05 percent (427.50 ms to 290.50 ms) and queued p95 falling 30.80 percent (961.00 ms to 665.00 ms) with byte-identical `.class` files. A bad value stops the judge at start. |
 | `PODIUM_LOG_LEVEL` | optional | optional | optional | `info` | As above. |
 
 ### Precompiled header
@@ -287,6 +288,20 @@ Most of a small C++ program's compile time is GCC reading the standard library f
 | If the file is damaged | A truncated or corrupt file makes GCC stop with "while reading precompiled header". The judge compiles that program again without the header and logs one line (once); the student sees no error. When the compile without the header succeeds, the judge compiles its own one-line program with the header; only if that fails with the same "while reading precompiled header" text does it stop using the header until it is restarted (a probe that times out under load leaves the header on and is not trusted as a pass, v2.1.1), so a header that breaks during a contest does not double every compile. A student's program cannot switch the header off: it can print GCC's text itself, but the judge's own program then compiles and the header stays on (a pass is trusted for one minute, so repeating this costs no further checks). Rebuild with `sudo podium-judge pch build`. |
 | Rollback | A rollback leaves the directory in place. The previous judge never looks at it. |
 | Disk and memory | The file is 97 MB (101,614,001 bytes with g++ 13.3 on Ubuntu 24.04); the build takes about 4 s and peaks near 320 MB, which is why it runs with the judge stopped. A compile with the header used less memory, not more (laptop, WSL2, `/usr/bin/time -v`, three runs each): a small program 195 MB without, 139 MB with; a template-heavy one 335 MB without, 287 MB with. The compile limit is 512 MB. Compile wall: 1.6 s to 0.7 s for the small program and 4.7 s to 3.5 s for the heavy one on that laptop. On the test VM (2 vCPUs, 8 GB, the production machine type, 2026-11-14) the compile wall of the heavy C++ programs fell from 2,797 ms to 829 ms. |
+
+### Java class archive
+
+Most of a small Java program's compile time is `javac` loading its own classes from the JDK module image. With `PODIUM_JUDGE_JAVA_CDS=on`, the judge passes `-J-XX:SharedArchiveFile=/usr/local/lib/podium-java-cds/javac.jsa -J-Xlog:cds=off -J-Xlog:cds+dynamic=off` to `javac` so the JVM maps those classes directly from an AppCDS archive built once at install time. Student runtime execution (`java`) is unchanged and continues to use the JDK default archive.
+
+| Topic | How it works |
+|---|---|
+| Build | `sudo podium-judge cds build` (also `-dir DIR`), run by `install.sh` on fresh install and every upgrade, with the judge stopped. It compiles an embedded representative Java training program with the same `-J-Xmx256m -J-XX:+UseSerialGC -J-XX:TieredStopAtLevel=1` flags as student compiles plus `-J-XX:ArchiveClassesAtExit`, then atomically renames `javac.jsa` into `/usr/local/lib/podium-java-cds`. A failed build warns and never stops install or upgrade. Rebuild with `sudo podium-judge cds build` after a manual OpenJDK upgrade (OpenJDK 21 is on `apt-mark hold` on production, so unattended upgrades never change it). |
+| Who owns it | Built by root, owned by root (`0755` directory, `0644` file), not writable by group or others. Both build and startup checks use `os.Lstat` to reject symbolic links and wrong owners. Nothing a student controls reaches the build. |
+| In the sandbox | Mounted into Java 21 compiles only as `--dir=/usr/local/lib/podium-java-cds:maybe:noexec` (read-only, no execution). Never mounted into C++ compiles or test runs. |
+| Checks | At judge start and `calibrate` (when `PODIUM_JUDGE_JAVA_CDS=on`), the judge checks ownership/permissions and runs one probe compile inside isolate with `-J-Xshare:on`. Start logs exactly one of three lines: `Java CDS on`, `Java CDS off`, or `Java CDS off: archive unusable, run sudo podium-judge cds build`. `podium-judge selftest` runs the same check and prints `PASS Java class archive: javac loads it with the student compile command`. |
+| If the archive is damaged or stale | The JVM ignores an unusable archive and compiles normally with exit 0; `-J-Xlog:cds=off -J-Xlog:cds+dynamic=off` keeps CDS warnings out of student compile output. At the next judge restart the start probe logs the rebuild command. |
+| Rollback | A rollback leaves `/usr/local/lib/podium-java-cds` alone; older judges ignore it. To disable without rolling back, set `PODIUM_JUDGE_JAVA_CDS=off` in `/etc/podium/judge.env` and restart `podium-judge`. |
+| Disk and memory | Measured in WSL2 Ubuntu 24.04 inside isolate (OpenJDK 21.0.13.1, not production): `javac.jsa` is 10.9 MB (11,390,976 bytes), build takes 1.25 s at 110.4 MB peak RSS. Single compile median dropped from 427.50 ms to 290.50 ms (32.05 percent), peak isolate `CgMemKB` dropped from 41.2 MB to 38.6 MB, and 4-way queued `lock_wait + compile_wall` p95 dropped from 961.00 ms to 665.00 ms (30.80 percent) with byte-identical `.class` files. |
 
 ### Judge sizing
 
@@ -1074,6 +1089,14 @@ Run this once on the real lab machines before exam mode is used in a graded exam
 | Ban | Ban one student mid-contest | They see the ban message in place of the contest |
 
 If a row does not match, do not use exam mode in the graded exam; keep the screen and note the browser, Windows version and what happened.
+
+## Upgrading to v2.2.7
+
+New variables:
+
+| Variable | File | Default | Notes |
+|---|---|---|---|
+| `PODIUM_JUDGE_JAVA_CDS` | `/etc/podium/judge.env` | `on` | `on` or `off`. Optional; nothing needs adding to `judge.env`. Set to `off` and restart `podium-judge` to disable the Java class archive without rolling back. |
 
 ## Upgrading to v2.2.5
 
