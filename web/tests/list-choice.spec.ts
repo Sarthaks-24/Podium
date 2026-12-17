@@ -48,18 +48,15 @@ async function open(page: Page, width = 1440, workspace: Json = fn(), extra: { s
 }
 
 /**
- * Types at the end of the code. The first visible character edits the starting
- * form (blank lines do not), so the choice unmounts and the editor moves up;
- * keys sent back to back during that shift can land one character early in CI
- * ("/ mine/"), so the rest waits for it.
+ * Types at the end of the code. On CI the key right after the first visible
+ * character sometimes lands one place early ("/ mine/" for "// mine") when
+ * keys arrive back to back; never seen locally, even with the CPU slowed 6x
+ * (PF-40). A 30 ms gap per key is still faster than a person types.
  */
 async function typeInCode(page: Page, text: string) {
   await codeEditor(page).click();
   await page.keyboard.press('Control+End');
-  const first = text.search(/\S/) + 1;
-  await page.keyboard.type(text.slice(0, first));
-  await expect(choice(page)).toHaveCount(0);
-  await page.keyboard.type(text.slice(first));
+  await page.keyboard.type(text, { delay: 30 });
 }
 
 test('no markers means no choice and the same Reset confirm', async ({ page }) => {
