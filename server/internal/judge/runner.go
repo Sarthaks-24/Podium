@@ -188,7 +188,9 @@ type CompileResult struct {
 	Output string
 	Time   time.Duration
 	Wall   time.Duration
-	Timing StepTiming
+	// CgMemKB is the compile box's peak cgroup memory in KiB.
+	CgMemKB int
+	Timing  StepTiming
 	// Cached is set by the worker's compile cache when the program was not
 	// built for this job.
 	Cached bool
@@ -288,7 +290,7 @@ func (r *Runner) compile(ctx context.Context, box int, lang Language, args, dirs
 		return prog, CompileResult{}, err
 	}
 	out, _ := readBoxHead(filepath.Join(dir, "compile.txt"), CompileOutputLimit)
-	res = CompileResult{Verdict: OK, Output: string(out), Time: meta.Time, Wall: meta.WallTime}
+	res = CompileResult{Verdict: OK, Output: string(out), Time: meta.Time, Wall: meta.WallTime, CgMemKB: meta.CgMemKB}
 	switch {
 	case meta.Status == "XX":
 		return prog, res, fmt.Errorf("compile box %d: isolate internal error: %s", box, meta.Message)
