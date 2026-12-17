@@ -106,6 +106,8 @@
   let contestLoadedAt = $state(0);
   /** Exits left reported by ExamLayer for the in-workspace banner slot. */
   let examLeft = $state<number | null>(null);
+  /** Whether ExamLayer hides the statement from the DOM (D7). Null until the first check completes. */
+  let examHideStatement = $state<boolean | null>(null);
 
   // After the end: the student's place and their submissions per problem.
   let standings = $state.raw<Standings | null>(null);
@@ -138,6 +140,12 @@
   });
   const currentProblem = $derived(problems.find((p) => p.label === current) ?? null);
   const readonlyView = $derived(session.user?.role === 'organiser' && contest?.organiser === false);
+  const initialHideStatement = $derived(
+    !!contest?.rules.exam_mode && phase === 'during' && contest?.my_exam?.exempt !== true && contest?.panel_mode === 'cover',
+  );
+  const hideStatement = $derived(
+    phase === 'during' && !!contest?.rules.exam_mode && (examHideStatement ?? initialHideStatement),
+  );
   const practice = $derived(contest?.state === 'practice');
   const banner = $derived(contest ? bannerItems(contest, dismissed, lastRead) : []);
   /** An organiser here is in Student view: no honour code, no start, the problems open as they are. */
@@ -547,7 +555,19 @@
     <p role="status">Loading the exam</p>
   {:else}
     {#if exam?.exam_mode && phase === 'during' && ExamLayer}
-      <ExamLayer {api} {slug} {exam} initial={contest.my_exam ?? null} initialAt={contestLoadedAt} {fullscreen} onreturn={enterFullscreen} onleft={(n) => (examLeft = n)} letBack={letBackKey} />
+      <ExamLayer
+        {api}
+        {slug}
+        {exam}
+        initial={contest.my_exam ?? null}
+        initialAt={contestLoadedAt}
+        {fullscreen}
+        panelMode={contest.panel_mode ?? 'off'}
+        onreturn={enterFullscreen}
+        onleft={(n) => (examLeft = n)}
+        onhide={(h) => (examHideStatement = h)}
+        letBack={letBackKey}
+      />
     {/if}
     {#key `${current}:${phase}:${letBackKey}`}
     <Workspace
@@ -565,6 +585,7 @@
       minGapS={phase === 'during' ? contest.rules.min_gap_s : 0}
       {statementKey}
       exam={phase === 'during' ? exam : null}
+      {hideStatement}
       extraEvents={CONTEST_EVENTS}
       onevent={onEvent}
       onresync={() => {
@@ -687,7 +708,7 @@
         <div class="start">
           {#if exam?.exam_mode}
             <ul class="exam-rules" aria-label="Exam rules">
-              {#each examRules(exam, contest.my_exam?.exempt === true) as line (line)}<li>{line}</li>{/each}
+              {#each examRules(exam, contest.my_exam?.exempt === true, contest.panel_mode ?? 'off') as line (line)}<li>{line}</li>{/each}
             </ul>
             {#if typeof document !== 'undefined' && document.fullscreenEnabled === false && !contest.my_exam?.exempt}
               <p class="muted small">This browser cannot enter full screen. Ask the person running the exam to exempt you after you start.</p>

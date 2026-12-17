@@ -4,6 +4,7 @@
 // (server.ts), so a field the server sends and the mock lacks fails
 // svelte-check.
 import { expect, test, type Page, type Route } from '@playwright/test';
+import type { ExamFlag, FlagPolicy, PanelMode, StudentExam } from '../../src/lib/contests';
 import { longLivedEvents } from '../sse';
 import type {
   AdminContestLike,
@@ -41,6 +42,7 @@ export type Json = Record<string, unknown>;
 
 export const STUDENT = { id: 7, email: 'asha@college.edu', name: 'Asha Rao', avatar_url: '', role: 'student', theme: '', verdicts: 'standard', editor_colours: 'night', theme_custom: null, leaderboards_hidden: false, keep_mode: 'nobody', remembered: false } satisfies MeLike;
 export const ADMIN = { id: 2, email: 'arjun.mehta@college.edu', name: 'Arjun Mehta', avatar_url: '', role: 'organiser', theme: '', verdicts: 'standard', editor_colours: 'night', theme_custom: null, leaderboards_hidden: false, keep_mode: 'nobody', remembered: false } satisfies MeLike;
+export const SITE_ADMIN = { id: 1, email: 'priya@college.edu', name: 'Priya Sharma', avatar_url: '', role: 'admin', theme: '', verdicts: 'standard', editor_colours: 'night', theme_custom: null, leaderboards_hidden: false, keep_mode: 'nobody', remembered: false } satisfies MeLike;
 
 export const PROBLEMS = [
   { label: 'A', title: 'A plus B', id: 11, max: 100 },
@@ -53,7 +55,7 @@ export const STATEMENT = 'Given two integers $a$ and $b$, print $a + b$.\n\n## I
 export type Phase = 'upcoming' | 'ready' | 'during' | 'after' | 'practice';
 
 export interface Options {
-  who?: 'student' | 'organiser';
+  who?: 'student' | 'organiser' | 'admin';
   /** The contest's id (default 4); another id on the same slug stands for a new contest on a reused slug. */
   contestId?: number;
   unlistedOrganiser?: boolean;
@@ -61,7 +63,13 @@ export interface Options {
   aiGate?: boolean;
   phase?: Phase;
   secondSession?: boolean;
-  myExam?: { exits: number; allowed: number; ended: boolean; exempt: boolean };
+  myExam?: StudentExam;
+  /** Side panel handling mode in exam mode (v2.2.7, stage I). */
+  panelMode?: PanelMode;
+  /** Incoming suspicious flag policy (v2.2.7, stage I). */
+  flagPolicy?: FlagPolicy;
+  /** Initial suspicious flags on the staff Exam page (v2.2.7, stage I). */
+  examFlags?: ExamFlag[];
   holdReveal?: boolean;
   /** The server hides each submission's result from the student (state "submitted", `hidden`). */
   hideResults?: boolean;
@@ -225,13 +233,18 @@ export async function mockApi(page: Page, options: Options = {}) {
     /** The ban the contest answers with; a test sets it, then pushes a contest event. */
     ban: (options.ban ?? null) as { scope: string; until: number | null } | null,
     starts: 0,
-    /** Exam exits the page posted, resends included (G3), the distinct client ids, and the signs. */
+    /** Exam exits the page posted, resends included (G3), the distinct client ids, signs and suspicious flags. */
     exitPosts: [] as Json[],
     exitIds: new Set<string>(),
     signs: [] as Json[],
+    flagPosts: [] as Json[],
     /** The Exam page's students and the contest-wide setting (G5b), and what the page posted. */
     examPage: {
       onLimit: (options.exam?.exam_on_limit ?? 'end') as 'end' | 'record',
+      panelMode: (options.panelMode ?? 'flag') as PanelMode,
+      flagPolicy: (options.flagPolicy ?? 'review') as FlagPolicy,
+      flags: [...(options.examFlags ?? [])] as ExamFlag[],
+      nextFlagId: 100,
       students: [
         { user_id: 7, name: 'Asha Rao', email: 'asha@college.edu', exits: 4, allowed: 3, last_exit_at: nowMs() - 20 * MIN, signs: 0, ended: true, ended_at: nowMs() - 20 * MIN, exempt: false },
         { user_id: 8, name: 'Bilal Khan', email: 'bilal@college.edu', exits: 1, allowed: 3, last_exit_at: nowMs() - 2 * MIN, signs: 2, ended: false, ended_at: 0, exempt: false },
@@ -339,7 +352,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     state: contestState(),
     my_score: phase === 'after' || phase === 'practice' ? 140 : null,
     max_score: 300,
-    my_window: (state.who === 'organiser' || state.who === 'organiser-view') ? null : myWindow(),
+    my_window: (state.who === 'organiser' || state.who === 'admin' || state.who === 'organiser-view') ? null : myWindow(),
   }) satisfies ContestSummaryLike;
 
   const contest = () => ({
@@ -358,7 +371,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     honour_text:
       'This contest counts. By starting you agree to these rules:\n\n- Work alone.\n- Do not use AI assistants.\n- Podium records your submissions, the characters you type and paste, and when you leave the page. It is deleted 180 days after the contest.',
     problems:
-      state.accepted || (state.who === 'organiser' || state.who === 'organiser-view') || phase === 'after' || phase === 'practice'
+      state.accepted || (state.who === 'organiser' || state.who === 'admin' || state.who === 'organiser-view') || phase === 'after' || phase === 'practice'
         ? PROBLEMS.map((p) => ({
             label: p.label,
             title: p.title,
@@ -372,8 +385,8 @@ export async function mockApi(page: Page, options: Options = {}) {
             ...(options.zeroB && p.label === 'B' ? { my_score: 0, zero_by_decision: true, zero_case_id: 12 } : {}),
           }))
         : null,
-    accepted: (state.who === 'organiser' || state.who === 'organiser-view') ? false : state.accepted,
-    organiser: state.who === 'organiser',
+    accepted: (state.who === 'organiser' || state.who === 'admin' || state.who === 'organiser-view') ? false : state.accepted,
+    organiser: state.who === 'organiser' || state.who === 'admin',
     organised_by: ['Priya Sharma', 'Ravi Kumar'],
     contact_email: options.contestContact ?? '',
     ...(state.ban ? { ban: state.ban } : {}),
@@ -384,6 +397,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     editorial_md: phase === 'after' || phase === 'practice' ? '## A plus B\n\nUse 64-bit integers.' : null,
     second_session: options.secondSession ?? false,
     ...(options.myExam ? { my_exam: options.myExam } : {}),
+    ...(examOptions().exam_mode ? { panel_mode: state.examPage.panelMode } : {}),
     server_now: nowMs(),
   }) satisfies ContestLike;
 
@@ -478,6 +492,8 @@ export async function mockApi(page: Page, options: Options = {}) {
     close_at: endsAt,
     default_honour_text: 'This contest counts. By starting you agree to these rules.',
     hold_reveal: state.holdReveal,
+    flag_policy: state.examPage.flagPolicy,
+    panel_mode: state.examPage.panelMode,
     ...examOptions(),
     revealed_at: state.revealedAt,
     extensions: state.extensions.map((x) => ({ user_id: Number(x.user), email: 'asha@college.edu', name: 'Asha Rao', minutes: x.body.minutes, reason: x.body.reason })),
@@ -509,7 +525,7 @@ export async function mockApi(page: Page, options: Options = {}) {
       const url = new URL(req.url());
       const path = url.pathname;
       const method = req.method();
-      const me = (state.who === 'organiser' || state.who === 'organiser-view') ? ADMIN : STUDENT;
+      const me = state.who === 'admin' ? SITE_ADMIN : state.who === 'organiser' || state.who === 'organiser-view' ? ADMIN : STUDENT;
 
       if (path === '/api/me') return json(route, 200, me);
       if (path === '/api/auth/config') return json(route, 200, { mode: 'production', contact_email: 'priya@college.edu' });
@@ -579,6 +595,36 @@ export async function mockApi(page: Page, options: Options = {}) {
       if (path === '/api/contests/week-6/exam/sign' && method === 'POST') {
         state.signs.push(req.postDataJSON() as Json);
         return json(route, 204);
+      }
+      if (path === '/api/contests/week-6/exam/flag' && method === 'POST') {
+        const body = req.postDataJSON() as Json;
+        state.flagPosts.push(body);
+        if (state.examPage.panelMode !== 'off' && !options.myExam?.exempt) {
+          const policy = state.examPage.flagPolicy;
+          const flagState: ExamFlag['state'] = policy === 'approve' ? 'approved' : policy === 'decline' ? 'declined' : 'pending';
+          const auto = policy !== 'review';
+          state.examPage.flags.unshift({
+            id: state.examPage.nextFlagId++,
+            user_id: STUDENT.id,
+            name: STUDENT.name,
+            email: STUDENT.email,
+            kind: String(body.kind ?? 'side_panel'),
+            page_w: Number(body.page_w ?? 0),
+            page_h: Number(body.page_h ?? 0),
+            screen_w: Number(body.screen_w ?? 0),
+            screen_h: Number(body.screen_h ?? 0),
+            at: nowMs(),
+            client_at: typeof body.client_at === 'number' ? body.client_at : null,
+            state: flagState,
+            auto,
+            reviewed_by: null,
+            reviewer_name: '',
+            reviewer_email: '',
+            reviewed_at: auto ? nowMs() : null,
+            reason: '',
+          });
+        }
+        return route.fulfill({ status: 204 });
       }
       if (path === '/api/contests/week-6/standings' && method === 'GET') {
         state.boardQueries.push(url.search);
@@ -715,6 +761,8 @@ export async function mockApi(page: Page, options: Options = {}) {
         const stale = 'Problem B changed or lost its validation since it was added. Validate it and add it again.';
         if (body.published === true && options.published === false && !options.publishOk) return apiError(route, 400, 'bad_request', stale, { fields: { published: stale } });
         // Update keeps the slug (V3-15).
+        if (typeof body.panel_mode === 'string') state.examPage.panelMode = body.panel_mode as PanelMode;
+        if (typeof body.flag_policy === 'string') state.examPage.flagPolicy = body.flag_policy as FlagPolicy;
         state.settings = { ...state.settings, ...body, slug: 'week-6' };
         return json(route, 200, adminContest());
       }
@@ -750,7 +798,61 @@ export async function mockApi(page: Page, options: Options = {}) {
       }
       // The Exam page (G5b): the reason is checked as Go does (10 to 500 characters).
       if (path === '/api/admin/contests/4/exam' && method === 'GET') {
-        return json(route, 200, { exam_mode: true, limit: options.exam?.exam_exit_limit ?? 3, on_limit: state.examPage.onLimit, students: state.examPage.students });
+        return json(route, 200, {
+          exam_mode: true,
+          limit: options.exam?.exam_exit_limit ?? 3,
+          on_limit: state.examPage.onLimit,
+          panel_mode: state.examPage.panelMode,
+          flag_policy: state.examPage.flagPolicy,
+          max_flags: 5,
+          students: state.examPage.students,
+        });
+      }
+      if (path === '/api/admin/contests/4/exam/flags' && method === 'GET') {
+        const sorted = [...state.examPage.flags].sort((a, b) => {
+          const ap = a.state === 'pending' ? 0 : 1;
+          const bp = b.state === 'pending' ? 0 : 1;
+          return ap - bp || b.at - a.at;
+        });
+        return json(route, 200, { flags: sorted, total: sorted.length });
+      }
+      const flagAct = path.match(/^\/api\/admin\/contests\/4\/exam\/flags\/(\d+)\/(review|edit)$/);
+      if (flagAct && ((flagAct[2] === 'review' && method === 'POST') || (flagAct[2] === 'edit' && method === 'PUT'))) {
+        if (flagAct[2] === 'edit' && me.role !== 'admin' && me.role !== 'owner') {
+          return apiError(route, 403, 'forbidden', 'Only admins can edit a submitted review.');
+        }
+        const body = req.postDataJSON() as Json;
+        const reason = String(body.reason ?? '').trim();
+        if (reason.length < 10 || reason.length > 500) {
+          return apiError(route, 400, 'bad_request', 'Give a reason of 10 to 500 characters.', { fields: { reason: 'Give a reason of 10 to 500 characters.' } });
+        }
+        const f = state.examPage.flags.find((x) => x.id === Number(flagAct[1]));
+        if (!f) return apiError(route, 404, 'not_found', 'There is no such suspicious flag in this contest.');
+        if (flagAct[2] === 'review' && f.state !== 'pending') {
+          return apiError(route, 409, 'already_reviewed', 'This flag was already reviewed.');
+        }
+        if (flagAct[2] === 'edit' && f.state === 'pending') {
+          return apiError(route, 409, 'not_reviewed', 'This flag has not been reviewed yet.');
+        }
+        f.state = body.state as ExamFlag['state'];
+        f.auto = false;
+        f.reviewed_by = me.id;
+        f.reviewer_name = me.name;
+        f.reviewer_email = me.email;
+        f.reviewed_at = nowMs();
+        f.reason = reason;
+        state.examPage.posts.push({ path: path.replace('/api/admin/contests/4/exam/', ''), body });
+        return json(route, 200, f);
+      }
+      if (path === '/api/admin/contests/4/exam/panel-mode' && method === 'PUT') {
+        const body = req.postDataJSON() as Json;
+        const reason = String(body.reason ?? '').trim();
+        if (reason.length < 10 || reason.length > 500) {
+          return apiError(route, 400, 'bad_request', 'Give a reason of 10 to 500 characters.', { fields: { reason: 'Give a reason of 10 to 500 characters.' } });
+        }
+        state.examPage.panelMode = body.panel_mode as PanelMode;
+        state.examPage.posts.push({ path: 'panel-mode', body });
+        return route.fulfill({ status: 204 });
       }
       const examAct = path.match(/^\/api\/admin\/contests\/4\/exam\/(\d+|on-limit)(?:\/(let-back|allowance|reset-exits|exempt))?$/);
       if (examAct && (method === 'POST' || method === 'PUT')) {

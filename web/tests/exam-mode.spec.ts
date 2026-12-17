@@ -7,8 +7,12 @@ import { AXE_TAGS } from './axe';
 import * as contests from './mocks/contests';
 
 /** Playwright cannot enter full screen: the request is simulated, with the event the browser fires. */
-async function fakeFullscreen(page: Page) {
-  await page.addInitScript(() => {
+async function fakeFullscreen(page: Page, screenSize = { width: 1440, height: 900 }) {
+  await page.addInitScript((scr) => {
+    Object.defineProperty(window, 'screen', {
+      configurable: true,
+      value: { width: scr.width, height: scr.height, availWidth: scr.width, availHeight: scr.height },
+    });
     let el: Element | null = null;
     const w = window as unknown as { fullscreenRequests: number };
     w.fullscreenRequests = 0;
@@ -36,7 +40,7 @@ async function fakeFullscreen(page: Page) {
       document.dispatchEvent(new Event('fullscreenchange'));
       return Promise.resolve();
     };
-  });
+  }, screenSize);
 }
 
 test('exam mode ticks the four options and disables them, with the limit and on-limit choice', async ({ page }) => {
@@ -87,6 +91,8 @@ test('after the start, exam mode and the limit are locked and the on-limit choic
   await expect(options.getByRole('checkbox', { name: 'Exam mode' })).toBeDisabled();
   await expect(options.getByLabel('Exits allowed')).toBeDisabled();
   await expect(options.getByLabel('When the limit is passed')).toBeEnabled();
+  await expect(options.getByLabel('Side panel check')).toBeEnabled();
+  await expect(options.getByLabel('Incoming flags')).toBeEnabled();
 });
 
 test('the rules screen lists the rules, and Start the exam enters full screen', async ({ page }) => {
@@ -101,6 +107,7 @@ test('the rules screen lists the rules, and Start the exam enters full screen', 
     'The clock keeps running while you are out of full screen.',
     'Switching to another app or window, leaving full screen, or clicking a notification counts as an exit. Turn on Do not disturb before you start.',
     'On Windows, press the Windows key and N together, then turn on Do not disturb. On a Mac, open Control Centre and turn on a Focus.',
+    'Close Gemini and any other assistant panel or window before you start. A side panel left open in full screen is recorded for staff review.',
     'Pasting is blocked.',
     'Using AI or help from other people is not allowed.',
     'The contest rules and honour code below apply.',
@@ -456,4 +463,198 @@ test('G4: statement text selects and opens context menu normally in practice aft
   expect(inPractice).toContain('One line with');
   const practiceMenuRefused = await practicePara.evaluate((el) => !el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
   expect(practiceMenuRefused).toBe(false);
+});
+
+test('D7: any active exam cover unmounts statement text from the DOM and restores it on return', async ({ page }) => {
+  await startExam(page);
+  await expect(page.locator('.statement-wrap .statement')).toContainText('Given two integers');
+
+  await leave(page);
+  await expect(page.getByRole('alertdialog', { name: 'You left full screen' })).toBeVisible();
+  await expect(page.locator('.statement-wrap .statement')).toHaveCount(0);
+  expect(await page.evaluate(() => document.body.innerText)).not.toContain('Given two integers');
+  await expect(page.getByText('The statement is hidden until you return to the exam.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Return to full screen' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.locator('.statement-wrap .statement')).toContainText('Given two integers');
+});
+
+test('D4: in flag mode (default), narrowing posts one flag with dimensions, never covers or hides statement, and counts no exit', async ({ page }) => {
+  await page.clock.install();
+  const api = await startExam(page);
+
+  await page.setViewportSize({ width: 1120, height: 900 });
+  await page.clock.runFor(1_100);
+
+  await expect.poll(() => api.flagPosts.length).toBe(1);
+  expect(api.flagPosts[0]).toMatchObject({ kind: 'side_panel', page_w: 1120, page_h: 900, screen_w: 1440, screen_h: 900 });
+  expect(api.exitPosts).toHaveLength(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.locator('.statement-wrap .statement')).toContainText('Given two integers');
+});
+
+test('D4 and D7: in cover mode, narrowing hides statement at 500 ms, shows panel cover and posts flag at 1,000 ms, and restores cleanly on widen', async ({ page }) => {
+  await page.clock.install();
+  await fakeFullscreen(page);
+  const api = await contests.mockApi(page, {
+    phase: 'ready',
+    exam: { exam_mode: true, exam_exit_limit: 3 },
+    panelMode: 'cover',
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/contests/week-6');
+  await page.getByRole('button', { name: 'Start the exam' }).click();
+  await expect(page.locator('.statement-wrap .statement')).toContainText('Given two integers');
+
+  // Shrink viewport width only: at 500 ms statement is unmounted, no flag, no exit, no cover yet.
+  await page.setViewportSize({ width: 1120, height: 900 });
+  await page.clock.runFor(500);
+  await expect(page.locator('.statement-wrap .statement')).toHaveCount(0);
+  expect(api.flagPosts).toHaveLength(0);
+  expect(api.exitPosts).toHaveLength(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+
+  // At 1,000 ms panel cover shows, one flag posts, still no exit, no switched cover.
+  await page.clock.runFor(600);
+  const cover = page.getByRole('alertdialog', { name: 'Close the side panel' });
+  await expect(cover).toBeVisible();
+  await expect(cover).toContainText('Close the side panel beside this page to continue. The clock is still running. If no panel is open, tell the person running the exam. This may be recorded for staff review.');
+  await expect.poll(() => api.flagPosts.length).toBe(1);
+  expect(api.exitPosts).toHaveLength(0);
+  await expect(page.getByRole('alertdialog', { name: 'You left the exam window' })).toHaveCount(0);
+
+  const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+  expect(axe.violations).toEqual([]);
+
+  // Restoring width dismisses cover and restores statement with no second flag.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.runFor(200);
+  await expect(cover).toHaveCount(0);
+  await expect(page.locator('.statement-wrap .statement')).toContainText('Given two integers');
+  expect(api.flagPosts).toHaveLength(1);
+  expect(api.exitPosts).toHaveLength(0);
+});
+
+test('D4: entering full screen already narrowed and live panel_mode flip from cover to off drop the cover without reload', async ({ page }) => {
+  await page.clock.install();
+  await fakeFullscreen(page);
+  const api = await contests.mockApi(page, {
+    phase: 'ready',
+    exam: { exam_mode: true, exam_exit_limit: 3 },
+    panelMode: 'cover',
+  });
+  // Narrow viewport BEFORE entering full screen.
+  await page.setViewportSize({ width: 1120, height: 900 });
+  await page.goto('/contests/week-6');
+  await page.getByRole('button', { name: 'Start the exam' }).click();
+  await page.clock.runFor(1_100);
+  const cover = page.getByRole('alertdialog', { name: 'Close the side panel' });
+  await expect(cover).toBeVisible();
+  await expect.poll(() => api.flagPosts.length).toBe(1);
+  expect(api.exitPosts).toHaveLength(0);
+
+  // Staff flips panel_mode from cover to off; SSE contest event triggers refetch and drops cover.
+  api.examPage.panelMode = 'off';
+  api.stream.push({ type: 'contest', data: { slug: 'week-6' } });
+  await page.clock.runFor(3_500);
+  await expect(cover).toHaveCount(0);
+  await expect(page.locator('.statement-wrap .statement')).toContainText('Given two integers');
+});
+
+test('I5: staff Exam tab reviews pending flags, hides Edit review from organisers, allows admin edits and live Side panel check switches', async ({ page }) => {
+  const initialFlags = [
+    {
+      id: 101,
+      user_id: 7,
+      name: 'Asha Rao',
+      email: 'asha@college.edu',
+      kind: 'side_panel',
+      page_w: 1120,
+      page_h: 900,
+      screen_w: 1440,
+      screen_h: 900,
+      at: Date.now() - 60_000,
+      client_at: null,
+      state: 'pending' as const,
+      auto: false,
+      reviewed_by: null,
+      reviewer_name: '',
+      reviewer_email: '',
+      reviewed_at: null,
+      reason: '',
+    },
+    {
+      id: 102,
+      user_id: 8,
+      name: 'Bilal Khan',
+      email: 'bilal@college.edu',
+      kind: 'side_panel',
+      page_w: 1100,
+      page_h: 900,
+      screen_w: 1440,
+      screen_h: 900,
+      at: Date.now() - 120_000,
+      client_at: null,
+      state: 'declined' as const,
+      auto: true,
+      reviewed_by: null,
+      reviewer_name: '',
+      reviewer_email: '',
+      reviewed_at: Date.now() - 120_000,
+      reason: '',
+    },
+  ];
+  const api = await contests.mockApi(page, {
+    who: 'organiser',
+    phase: 'during',
+    exam: { exam_mode: true, exam_exit_limit: 3 },
+    panelMode: 'flag',
+    examFlags: initialFlags,
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/contests/4/exam');
+
+  const section = page.getByRole('region', { name: 'Suspicious flags' });
+  await expect(section.getByText('1120 x 900 on 1440 x 900')).toBeVisible();
+  await expect(section.getByText('Pending')).toBeVisible();
+  await expect(section.getByText('Auto', { exact: true }).first()).toBeVisible();
+  // Organiser never sees Edit review.
+  await expect(section.getByRole('button', { name: /Edit review/ })).toHaveCount(0);
+
+  // Organiser approves pending flag.
+  await section.getByRole('button', { name: /Approve flag for Asha Rao/ }).click();
+  const dlg = page.getByRole('dialog', { name: /Approve flag: Asha Rao/ });
+  await dlg.getByLabel('Reason').fill('short');
+  await dlg.getByRole('button', { name: 'Approve flag' }).click();
+  await expect(dlg.getByRole('alert')).toHaveText('Enter a reason of at least 10 characters before saving.');
+  await dlg.getByLabel('Reason').fill('Confirmed side panel open during invigilation');
+  await dlg.getByRole('button', { name: 'Approve flag' }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(section.getByText('Approved (suspicious)')).toBeVisible();
+  await expect(section.getByRole('button', { name: /Edit review/ })).toHaveCount(0);
+
+  // Live Side panel check change to Block and flag.
+  await page.getByRole('group', { name: 'Side panel check' }).getByRole('button', { name: 'Block and flag' }).click();
+  const panelDlg = page.getByRole('dialog', { name: 'Switch to Block and flag' });
+  await panelDlg.getByLabel('Reason').fill('Turning on cover mode for exam session');
+  await panelDlg.getByRole('button', { name: 'Switch to Block and flag' }).click();
+  await expect(panelDlg).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Side panel check' }).getByRole('button', { name: 'Block and flag' })).toHaveAttribute('aria-pressed', 'true');
+
+  const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+  expect(axe.violations).toEqual([]);
+
+  // Admin reloads and sees Edit review on both human-reviewed and auto-disagreed rows, and edits Asha's review to Disagree.
+  api.who = 'admin';
+  await page.reload();
+  await expect(section.getByRole('button', { name: /Edit review/ })).toHaveCount(2);
+  await section.getByRole('button', { name: /Edit review for Asha Rao/ }).click();
+  const editDlg = page.getByRole('dialog', { name: /Edit review: Asha Rao/ });
+  await editDlg.getByLabel('Disagree with flag').check();
+  await editDlg.getByLabel('Reason').fill('Verified with invigilator that display ratio changed on dock');
+  await editDlg.getByRole('button', { name: 'Edit review' }).click();
+  await expect(editDlg).toHaveCount(0);
+  await expect(section.getByText('Approved (suspicious)')).toHaveCount(0);
+  await expect(section.getByText('Verified with invigilator that display ratio changed on dock')).toBeVisible();
 });

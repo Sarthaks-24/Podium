@@ -543,6 +543,21 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     },
   },
   {
+    name: 'contest-exam-panel',
+    path: '/contests/week-6',
+    mock: contestsAs({ phase: 'ready', exam: { exam_mode: true }, panelMode: 'cover' }),
+    steps: async (p) => {
+      await p.evaluate(() => {
+        Object.defineProperty(window, 'screen', {
+          configurable: true,
+          value: { width: window.innerWidth * 2, height: window.innerHeight, availWidth: window.innerWidth * 2, availHeight: window.innerHeight },
+        });
+      });
+      await startFakeExam(p);
+      await expect(p.getByRole('alertdialog', { name: 'Close the side panel' })).toBeVisible({ timeout: 5_000 });
+    },
+  },
+  {
     name: 'contest-exam-ended',
     path: '/contests/week-6',
     mock: contestsAs({ phase: 'ready', exam: { exam_mode: true, exam_exit_limit: 0 } }),
@@ -686,11 +701,58 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     },
   },
 
-  // The Exam page and its let back dialog (stage G5b).
+  // The Exam page and its let back dialog (stage G5b, v2.2.7 stage I).
   {
     name: 'exam-page',
     path: '/admin/contests/4/exam',
-    mock: contestsAs({ who: 'organiser', phase: 'during', exam: { exam_mode: true, exam_exit_limit: 3 } }),
+    mock: contestsAs({
+      who: 'admin',
+      phase: 'during',
+      exam: { exam_mode: true, exam_exit_limit: 3 },
+      panelMode: 'flag',
+      examFlags: [
+        {
+          id: 101,
+          user_id: 7,
+          name: 'Asha Rao',
+          email: 'asha@college.edu',
+          kind: 'side_panel',
+          page_w: 1600,
+          page_h: 1080,
+          screen_w: 1920,
+          screen_h: 1080,
+          at: Date.now() - 60_000,
+          client_at: null,
+          state: 'pending',
+          auto: false,
+          reviewed_by: null,
+          reviewer_name: '',
+          reviewer_email: '',
+          reviewed_at: null,
+          reason: '',
+        },
+        {
+          id: 102,
+          user_id: 8,
+          name: 'Bilal Khan',
+          email: 'bilal@college.edu',
+          kind: 'side_panel',
+          page_w: 1520,
+          page_h: 1080,
+          screen_w: 1920,
+          screen_h: 1080,
+          at: Date.now() - 180_000,
+          client_at: null,
+          state: 'declined',
+          auto: true,
+          reviewed_by: null,
+          reviewer_name: '',
+          reviewer_email: '',
+          reviewed_at: Date.now() - 180_000,
+          reason: '',
+        },
+      ],
+    }),
     ready: (p) => expect(p.getByRole('table', { name: /Exam attempts/ })).toBeVisible(),
   },
   {

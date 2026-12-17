@@ -137,6 +137,7 @@ const CONTEST: Keys<Contest> = {
   contact_email: 'optional',
   graded: 'optional',
   my_exam: 'optional',
+  panel_mode: 'optional',
 };
 const SAMPLE: Keys<Sample> = { idx: 'required', input: 'required', output: 'required', truncated: 'required' };
 const WORKSPACE: Keys<Workspace> = {
@@ -239,6 +240,8 @@ const ADMIN_CONTEST: Keys<AdminContest> = {
   contact_email: 'optional',
   locked_code: 'optional',
   graded: 'optional',
+  flag_policy: 'required',
+  panel_mode: 'required',
   full_screen: 'optional',
   count_focus: 'optional',
   block_paste: 'optional',

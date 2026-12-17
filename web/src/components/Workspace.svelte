@@ -77,6 +77,8 @@
     minGapS?: number;
     statementKey?: number;
     exam?: ExamOptions | null;
+    /** Unmounts the statement and examples while an exam cover or raw narrowing hides them (D7). */
+    hideStatement?: boolean;
     extraEvents?: readonly string[];
     onevent?: (type: string, data: unknown) => void;
     onresync?: () => void;
@@ -105,6 +107,7 @@
     minGapS = 0,
     statementKey = 0,
     exam = null,
+    hideStatement = false,
     extraEvents = [],
     onevent,
     onresync,
@@ -570,8 +573,12 @@
       />
     {/snippet}
     {#snippet statement()}
-      {#if layout !== 'wide'}<p class="limits">{limits}</p>{/if}
-      <Statement markdown={problem.statement_md} samples={problem.samples} blockCopy={exam?.block_copy ?? false} />
+      {#if hideStatement}
+        <p class="muted">The statement is hidden until you return to the exam.</p>
+      {:else}
+        {#if layout !== 'wide'}<p class="limits">{limits}</p>{/if}
+        <Statement markdown={problem.statement_md} samples={problem.samples} blockCopy={exam?.block_copy ?? false} />
+      {/if}
     {/snippet}
     {#snippet code()}
       {#if layout !== 'wide'}

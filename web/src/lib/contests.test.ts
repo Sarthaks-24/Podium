@@ -422,11 +422,32 @@ describe('examRules', () => {
     const exempt = examRules({ exam_exit_limit: 3 }, true);
     expect(exempt.some((line) => line.includes('Do not disturb'))).toBe(false);
   });
+
+  it('inserts the F4 side panel rule at index 5 for flag and cover, and omits it for off and exempt', () => {
+    const flag = examRules({ exam_exit_limit: 3 }, false, 'flag');
+    expect(flag).toHaveLength(9);
+    expect(flag[5]).toBe('Close Gemini and any other assistant panel or window before you start. A side panel left open in full screen is recorded for staff review.');
+    expect(flag[6]).toBe('Pasting is blocked.');
+
+    const cover = examRules({ exam_exit_limit: 3 }, false, 'cover');
+    expect(cover).toHaveLength(9);
+    expect(cover[5]).toBe(
+      'Close Gemini and any other assistant panel or window before you start. A side panel left open in full screen blocks the page and is recorded for staff review.',
+    );
+
+    const off = examRules({ exam_exit_limit: 3 }, false, 'off');
+    expect(off).toHaveLength(8);
+    expect(off[5]).toBe('Pasting is blocked.');
+
+    const exempt = examRules({ exam_exit_limit: 3 }, true, 'cover');
+    expect(exempt).toHaveLength(3);
+    expect(exempt.some((l) => l.includes('Gemini'))).toBe(false);
+  });
 });
 
 describe('E1 contest audit labels', () => {
   it('labels ban, ban_lifted, exam_allowance and unlimited_submissions', () => {
-    for (const id of ['ban', 'ban_lifted', 'exam_allowance']) {
+    for (const id of ['ban', 'ban_lifted', 'exam_allowance', 'exam_flag_reviewed', 'exam_flag_edited', 'exam_panel_mode']) {
       expect(AUDIT_ACTIONS.some((a) => a.id === id)).toBe(true);
     }
     const names = new Map([[7, 'Asha Rao']]);
@@ -438,5 +459,23 @@ describe('E1 contest audit labels', () => {
     expect(auditSummary({ action: 'settings', details: { changes: { unlimited_submissions: { from: false, to: true } } } })).toBe(
       'Changed unlimited submissions from no to yes',
     );
+    expect(auditSummary({ action: 'exam_flag_reviewed', details: { user_id: 7, state: 'approved' } }, names)).toBe(
+      'Approved suspicious flag for Asha Rao',
+    );
+    expect(auditSummary({ action: 'exam_flag_reviewed', details: { user_id: 7, state: 'declined' } }, names)).toBe(
+      'Disagreed with suspicious flag for Asha Rao',
+    );
+    expect(auditSummary({ action: 'exam_flag_edited', details: { user_id: 7, from: 'approved', to: 'declined' } }, names)).toBe(
+      'Edited suspicious flag review for Asha Rao from approved to disagreed',
+    );
+    expect(auditSummary({ action: 'exam_panel_mode', details: { from: 'flag', to: 'cover' } }, names)).toBe(
+      'Changed side panel check from flag for review to block and flag',
+    );
+    expect(
+      auditSummary({
+        action: 'settings',
+        details: { changes: { flag_policy: { from: 'review', to: 'decline' }, panel_mode: { from: 'flag', to: 'off' } } },
+      }),
+    ).toBe('Changed incoming flags from review each flag to disagree automatically; side panel check from flag for review to off');
   });
 });

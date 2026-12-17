@@ -37,7 +37,9 @@
     toLocalInput,
     type AdminContest,
     type Audience,
+    type FlagPolicy,
     type LockedCodeMode,
+    type PanelMode,
     type AdminContestProblem,
     type ContestOrganiser,
     type ContestOrganisersAnswer,
@@ -76,6 +78,8 @@
     | 'exam_mode'
     | 'exam_exit_limit'
     | 'exam_on_limit'
+    | 'panel_mode'
+    | 'flag_policy'
     | 'description_md'
     | 'honour_text';
 
@@ -102,6 +106,8 @@
     exam_mode: boolean;
     exam_exit_limit: number | string | null;
     exam_on_limit: 'end' | 'record';
+    panel_mode: PanelMode;
+    flag_policy: FlagPolicy;
     description_md: string;
     honour_text: string;
   }
@@ -144,6 +150,8 @@
     'exam_mode',
     'exam_exit_limit',
     'exam_on_limit',
+    'panel_mode',
+    'flag_policy',
     'description_md',
     'honour_text',
   ];
@@ -359,6 +367,8 @@
       exam_mode: c.exam_mode ?? false,
       exam_exit_limit: c.exam_exit_limit ?? 3,
       exam_on_limit: c.exam_on_limit ?? 'end',
+      panel_mode: c.panel_mode ?? 'flag',
+      flag_policy: c.flag_policy ?? 'review',
       description_md: c.description_md ?? '',
       honour_text: c.honour_text ?? '',
     };
@@ -900,7 +910,13 @@
       form.practice_after_end ? 'practice after the end' : 'no practice after the end',
       ...(form.hold_reveal ? ['results hidden until you reveal them'] : []),
       ...(form.locked_code !== 'shown' ? [`locked code ${form.locked_code}`] : []),
-      ...(EXAM.some((x) => form?.[x.key]) ? [`exam options: ${EXAM.filter((x) => form?.[x.key]).map((x) => x.label.toLowerCase()).join(', ')}`] : []),
+      ...(form.exam_mode
+        ? [
+            `exam mode (side panel check: ${form.panel_mode === 'cover' ? 'block and flag' : form.panel_mode === 'off' ? 'off' : 'flag for review'}, incoming flags: ${form.flag_policy === 'approve' ? 'approve automatically' : form.flag_policy === 'decline' ? 'disagree automatically' : 'review each flag'})`,
+          ]
+        : EXAM.some((x) => form?.[x.key])
+          ? [`exam options: ${EXAM.filter((x) => form?.[x.key]).map((x) => x.label.toLowerCase()).join(', ')}`]
+          : []),
     ].join(', ');
     return line.charAt(0).toUpperCase() + line.slice(1);
   });
@@ -1406,6 +1422,34 @@
                       <option value="record">Only record</option>
                     </select>
                     {@render err('exam_on_limit')}
+                  </div>
+                  <div class="field">
+                    <label for="f-panel_mode">Side panel check</label>
+                    <select
+                      id="f-panel_mode"
+                      class="select"
+                      bind:value={form.panel_mode}
+                      onchange={() => change(['panel_mode'], true)}
+                    >
+                      <option value="flag">Flag for review</option>
+                      <option value="cover">Block and flag</option>
+                      <option value="off">Off</option>
+                    </select>
+                    {@render err('panel_mode')}
+                  </div>
+                  <div class="field">
+                    <label for="f-flag_policy">Incoming flags</label>
+                    <select
+                      id="f-flag_policy"
+                      class="select"
+                      bind:value={form.flag_policy}
+                      onchange={() => change(['flag_policy'], true)}
+                    >
+                      <option value="review">Review each flag</option>
+                      <option value="approve">Approve automatically</option>
+                      <option value="decline">Disagree automatically</option>
+                    </select>
+                    {@render err('flag_policy')}
                   </div>
                 </div>
               {/if}

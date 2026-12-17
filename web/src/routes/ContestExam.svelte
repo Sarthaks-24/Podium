@@ -16,17 +16,18 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Badge from '../components/Badge.svelte';
   import ContestAdminNav from '../components/ContestAdminNav.svelte';
   import Dialog from '../components/Dialog.svelte';
   import MonoDigits from '../components/MonoDigits.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PageState from '../components/PageState.svelte';
   import { ApiError, errorText, getJSON, isSignedOut, sendJSON } from '../lib/api';
-  import type { AdminContest } from '../lib/contests';
+  import type { AdminContest, ExamFlag, FlagPolicy, PanelMode } from '../lib/contests';
   import { formatDateTime } from '../lib/format';
   import { setTitle } from '../lib/head';
   import { loader } from '../lib/loader.svelte';
-  import { organises } from '../lib/roles';
+  import { administers, organises } from '../lib/roles';
   import { routeTitle } from '../lib/routing';
   import { session } from '../lib/session.svelte';
   import { ticker, useTicker } from '../lib/ticker.svelte';
@@ -49,9 +50,22 @@
     exam_mode: boolean;
     limit: number;
     on_limit: 'end' | 'record';
+    panel_mode?: PanelMode;
+    flag_policy?: FlagPolicy;
+    max_flags?: number;
     students: Student[];
   }
-  type Action = 'let-back' | 'allowance' | 'reset-exits' | 'exempt' | 'unexempt' | 'on-limit';
+  interface FlagsData {
+    flags: ExamFlag[];
+    total: number;
+  }
+  type Action = 'let-back' | 'allowance' | 'reset-exits' | 'exempt' | 'unexempt' | 'on-limit' | 'panel-mode' | 'flag-approve' | 'flag-decline' | 'flag-edit';
+
+  const PANEL_MODES: readonly { value: PanelMode; label: string }[] = [
+    { value: 'off', label: 'Off' },
+    { value: 'flag', label: 'Flag for review' },
+    { value: 'cover', label: 'Block and flag' },
+  ];
 
   const RECENT_MS = 5 * 60_000;
   const REFRESH_MS = 15_000;
@@ -60,10 +74,13 @@
 
   let contest = $state.raw<AdminContest | null>(null);
   let data = $state.raw<ExamData | null>(null);
+  let flags = $state.raw<ExamFlag[]>([]);
+  let flagsError = $state('');
   let loadError = $state('');
   let attentionOnly = $state(false);
 
   const isOrganiser = $derived(organises(session.user?.role));
+  const isAdmin = $derived(administers(session.user?.role));
   const base = $derived(`/api/admin/contests/${encodeURIComponent(id)}`);
   const page = loader(
     () => getJSON<AdminContest>(base),
@@ -79,6 +96,19 @@
       if (!page.live) return;
       data = d;
       loadError = '';
+      if (d.exam_mode) {
+        try {
+          const f = await getJSON<FlagsData>(`${base}/exam/flags`);
+          if (!page.live) return;
+          flags = f.flags ?? [];
+          flagsError = '';
+        } catch (e) {
+          if (!isSignedOut(e) && page.live) flagsError = errorText(e);
+        }
+      } else {
+        flags = [];
+        flagsError = '';
+      }
     } catch (e) {
       if (!isSignedOut(e) && page.live) loadError = errorText(e);
     }
@@ -89,7 +119,17 @@
     if (page.state === 'ready') await loadExam();
   }
 
-  const needsAttention = (s: Student, now: number) => s.ended || s.signs > 0 || (s.last_exit_at > 0 && now - s.last_exit_at <= RECENT_MS);
+  const pendingUsers = $derived(new Set(flags.filter((f) => f.state === 'pending').map((f) => f.user_id)));
+  const flagCountByUser = $derived.by(() => {
+    const counts: Record<number, number> = {};
+    for (const f of flags) counts[f.user_id] = (counts[f.user_id] ?? 0) + 1;
+    return counts;
+  });
+  const maxFlags = $derived(data?.max_flags ?? 5);
+  const currentPanelMode = $derived<PanelMode>(data?.panel_mode ?? contest?.panel_mode ?? 'flag');
+
+  const needsAttention = (s: Student, now: number) =>
+    s.ended || s.signs > 0 || pendingUsers.has(s.user_id) || (s.last_exit_at > 0 && now - s.last_exit_at <= RECENT_MS);
   const shown = $derived((data?.students ?? []).filter((s) => !attentionOnly || needsAttention(s, ticker.now)));
   const stateWord = (s: Student) => {
     if (s.state === 'banned') return 'Banned';
@@ -99,12 +139,23 @@
     return s.exempt ? 'Exempt' : 'In the exam';
   };
   const signsText = (n: number) => (n === 0 ? 'None' : n === 1 ? '1 sign' : `${n} signs`);
+  const flagEventText = (kind: string) => (kind === 'side_panel' ? 'Side panel' : kind);
+  const flagStateText = (state: ExamFlag['state']) => (state === 'approved' ? 'Approved (suspicious)' : state === 'declined' ? 'Disagreed' : 'Pending');
+  const flagStateTone = (state: ExamFlag['state']) => (state === 'approved' ? 'bad' : state === 'declined' ? 'neutral' : 'wait');
+  const flagReviewerText = (f: ExamFlag) => {
+    if (f.state === 'pending') return 'None';
+    if (f.auto) return 'Auto';
+    if (f.reviewed_by === null) return 'Removed account';
+    return f.reviewer_name || f.reviewer_email || 'Staff';
+  };
+  const panelModeLabel = (mode: PanelMode) => PANEL_MODES.find((m) => m.value === mode)?.label ?? mode;
 
-  // The dialog for the action on one student, or on the contest.
-  let acting = $state<{ action: Action; student: Student | null } | null>(null);
+  // The dialog for the action on one student, one flag, or on the contest.
+  let acting = $state<{ action: Action; student: Student | null; flag?: ExamFlag; nextPanelMode?: PanelMode } | null>(null);
   let reason = $state('');
   let extra = $state('');
   let exits = $state('1');
+  let editState = $state<'approved' | 'declined'>('approved');
   let error = $state('');
   let busy = $state(false);
 
@@ -115,15 +166,32 @@
     exempt: 'Exempt from full screen',
     unexempt: 'Remove exemption',
     'on-limit': '',
+    'panel-mode': 'Change side panel check',
+    'flag-approve': 'Approve flag',
+    'flag-decline': 'Disagree with flag',
+    'flag-edit': 'Edit review',
   };
-  const word = $derived(acting ? (acting.action === 'on-limit' ? (data?.on_limit === 'record' ? 'Switch to end the attempt' : 'Switch to record only') : WORDS[acting.action]) : '');
-  const dialogTitle = $derived(acting?.student ? `${word} ${acting.student.name}` : word);
+  const word = $derived(
+    acting
+      ? acting.action === 'on-limit'
+        ? data?.on_limit === 'record'
+          ? 'Switch to end the attempt'
+          : 'Switch to record only'
+        : acting.action === 'panel-mode' && acting.nextPanelMode
+          ? `Switch to ${panelModeLabel(acting.nextPanelMode)}`
+          : WORDS[acting.action]
+      : '',
+  );
+  const dialogTitle = $derived(
+    acting?.student ? `${word} ${acting.student.name}` : acting?.flag ? `${word}: ${acting.flag.name}` : word,
+  );
 
-  function open(action: Action, student: Student | null) {
-    acting = { action, student };
+  function open(action: Action, student: Student | null, opts?: { flag?: ExamFlag; nextPanelMode?: PanelMode }) {
+    acting = { action, student, flag: opts?.flag, nextPanelMode: opts?.nextPanelMode };
     reason = '';
     extra = '';
     exits = action === 'allowance' && student ? String(student.allowed) : '1';
+    editState = opts?.flag?.state === 'approved' ? 'declined' : 'approved';
     error = '';
   }
 
@@ -134,17 +202,27 @@
     exempt: 'For a device that cannot go full screen, or an accommodation. The one window and dev tools rules still apply.',
     unexempt: 'The student has to stay in full screen again.',
     'on-limit': '',
+    'panel-mode': '',
+    'flag-approve': 'Marks this flag as suspicious. A flag is evidence for review, never an automatic verdict. Staff read the reason; the student is not shown it.',
+    'flag-decline': 'Marks this flag as disagreed. Staff read the reason; the student is not shown it.',
+    'flag-edit': 'Replaces the recorded review for this flag. Staff read the reason; the student is not shown it.',
   };
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     if (!acting || busy) return;
     const why = reason.trim();
-    if (why.length < 10 || why.length > 500) {
+    const isFlagOrPanel =
+      acting.action === 'panel-mode' || acting.action === 'flag-approve' || acting.action === 'flag-decline' || acting.action === 'flag-edit';
+    if (why.length < 10) {
+      error = isFlagOrPanel ? 'Enter a reason of at least 10 characters before saving.' : 'Write a reason of 10 to 500 characters.';
+      return;
+    }
+    if (why.length > 500) {
       error = 'Write a reason of 10 to 500 characters.';
       return;
     }
-    const { action, student } = acting;
+    const { action, student, flag, nextPanelMode } = acting;
     let method: 'POST' | 'PUT' = 'POST';
     let path = '';
     let body: Record<string, unknown> = { reason: why };
@@ -152,6 +230,18 @@
       method = 'PUT';
       path = '/exam/on-limit';
       body = { on_limit: data?.on_limit === 'record' ? 'end' : 'record', reason: why };
+    } else if (action === 'panel-mode' && nextPanelMode) {
+      method = 'PUT';
+      path = '/exam/panel-mode';
+      body = { panel_mode: nextPanelMode, reason: why };
+    } else if ((action === 'flag-approve' || action === 'flag-decline') && flag) {
+      method = 'POST';
+      path = `/exam/flags/${flag.id}/review`;
+      body = { state: action === 'flag-approve' ? 'approved' : 'declined', reason: why };
+    } else if (action === 'flag-edit' && flag) {
+      method = 'PUT';
+      path = `/exam/flags/${flag.id}/edit`;
+      body = { state: editState, reason: why };
     } else if (student) {
       path = `/exam/${student.user_id}/${action === 'unexempt' ? 'exempt' : action}`;
       if (action === 'let-back') {
@@ -186,12 +276,18 @@
     error = '';
     try {
       await sendJSON<unknown>(method, `${base}${path}`, body);
-      showToast(`${word}${student ? `: ${student.name}` : ''}`);
+      showToast(`${word}${student ? `: ${student.name}` : flag ? `: ${flag.name}` : ''}`);
       acting = null;
       await loadExam();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return;
-      error = errorText(e);
+      if (e instanceof ApiError && e.status === 409 && e.code === 'already_reviewed') {
+        error = 'This flag was already reviewed. Reload the page to see the current state.';
+      } else if (e instanceof ApiError && e.status === 403 && action === 'flag-edit') {
+        error = 'Only admins can edit a submitted review.';
+      } else {
+        error = errorText(e);
+      }
     } finally {
       busy = false;
     }
@@ -249,6 +345,23 @@
         <button type="button" class="btn btn-secondary btn-compact" onclick={() => open('on-limit', null)}>
           {data.on_limit === 'record' ? 'Switch to end the attempt' : 'Switch to record only'}
         </button>
+        <div class="panel-group" role="group" aria-labelledby="exam-panel-mode-label">
+          <span id="exam-panel-mode-label" class="panel-label">Side panel check</span>
+          <div class="panel-choices">
+            {#each PANEL_MODES as opt (opt.value)}
+              <button
+                type="button"
+                class="btn btn-secondary btn-compact panel-btn"
+                aria-pressed={currentPanelMode === opt.value}
+                onclick={() => {
+                  if (currentPanelMode !== opt.value) open('panel-mode', null, { nextPanelMode: opt.value });
+                }}
+              >
+                {opt.label}
+              </button>
+            {/each}
+          </div>
+        </div>
       </div>
     </div>
 
@@ -280,7 +393,8 @@
                 <td><span class="lbl">Last exit </span>{#if s.last_exit_at}<MonoDigits text={formatDateTime(s.last_exit_at)} />{:else}None{/if}</td>
                 <td><span class="lbl">Signs </span>{signsText(s.signs)}</td>
                 <td><span class="lbl">Ended </span>{#if s.ended_at}<MonoDigits text={formatDateTime(s.ended_at)} />{:else}Not ended{/if}</td>
-                <td class="acts">
+                <td>
+                  <div class="acts">
                   {#if s.state !== 'not_started'}
                     {#if s.ended}
                       <button type="button" class="btn btn-secondary btn-compact" onclick={() => open('let-back', s)}>Let back in<span class="visually-hidden"> {s.name}</span></button>
@@ -297,6 +411,7 @@
                       <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('exempt', s)}>Exempt from full screen<span class="visually-hidden"> for {s.name}</span></button>
                     {/if}
                   {/if}
+                  </div>
                 </td>
               </tr>
             {/each}
@@ -304,6 +419,77 @@
         </table>
       </div>
     {/if}
+
+    <section class="flags-section" aria-labelledby="exam-flags-heading">
+      <h2 id="exam-flags-heading">Suspicious flags</h2>
+      <p class="muted small flags-help">Auto: set by the contest's incoming flags rule, not by a person.</p>
+      {#if flagsError}
+        <PageState kind="error" message={flagsError} onretry={loadExam} />
+      {:else if flags.length === 0}
+        <p class="muted">No suspicious flags recorded.</p>
+      {:else}
+        <div class="table-wrap">
+          <table class="table table-stack">
+            <caption class="visually-hidden">Suspicious flags in {contest.title}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Student</th>
+                <th scope="col">Time</th>
+                <th scope="col">Event</th>
+                <th scope="col">Dimensions</th>
+                <th scope="col">State</th>
+                <th scope="col">Reviewer</th>
+                <th scope="col">Reason</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each flags as f (f.id)}
+                <tr>
+                  <th scope="row">
+                    {f.name}
+                    <span class="muted small email">{f.email}</span>
+                    {#if (flagCountByUser[f.user_id] ?? 0) >= maxFlags}
+                      <span class="muted small cap-note">Cap reached: later flags were not stored</span>
+                    {/if}
+                  </th>
+                  <td><span class="lbl">Time </span><MonoDigits text={formatDateTime(f.at)} /></td>
+                  <td><span class="lbl">Event </span>{flagEventText(f.kind)}</td>
+                  <td><span class="lbl">Dimensions </span><MonoDigits text={`${f.page_w} x ${f.page_h} on ${f.screen_w} x ${f.screen_h}`} /></td>
+                  <td>
+                    <span class="lbl">State </span>
+                    <span class="state-badges">
+                      <Badge tone={flagStateTone(f.state)} text={flagStateText(f.state)} />
+                      {#if f.auto}
+                        <Badge tone="muted" text="Auto" />
+                      {/if}
+                    </span>
+                  </td>
+                  <td><span class="lbl">Reviewer </span>{flagReviewerText(f)}</td>
+                  <td><span class="lbl">Reason </span>{f.reason || 'None'}</td>
+                  <td>
+                    <div class="acts">
+                    {#if f.state === 'pending'}
+                      <button type="button" class="btn btn-secondary btn-compact" onclick={() => open('flag-approve', null, { flag: f })}>
+                        Approve flag<span class="visually-hidden"> for {f.name}</span>
+                      </button>
+                      <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('flag-decline', null, { flag: f })}>
+                        Disagree with flag<span class="visually-hidden"> for {f.name}</span>
+                      </button>
+                    {:else if isAdmin}
+                      <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('flag-edit', null, { flag: f })}>
+                        Edit review<span class="visually-hidden"> for {f.name}</span>
+                      </button>
+                    {/if}
+                    </div>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </section>
   {/if}
 
   <Dialog open={acting !== null} onclose={() => (acting = null)} {busy} title={dialogTitle} closeLabel="Close">
@@ -315,8 +501,29 @@
               ? 'Going over the limit then ends the attempt. Students already over the limit end at their next exit.'
               : 'Going over the limit is then only recorded. Nobody is ended, and the page keeps the count.'}
           </p>
+        {:else if acting.action === 'panel-mode' && acting.nextPanelMode}
+          <p class="field-help">
+            {acting.nextPanelMode === 'off'
+              ? 'Students will not be flagged or covered for a side panel. Any active side panel cover drops within a few seconds.'
+              : acting.nextPanelMode === 'cover'
+                ? 'A side panel open in full screen hides the statement, shows a cover and records a suspicious flag for review.'
+                : 'A side panel open in full screen records a suspicious flag for review without covering the page.'}
+          </p>
         {:else}
           <p class="field-help">{HELP[acting.action]}</p>
+        {/if}
+        {#if acting.action === 'flag-edit'}
+          <fieldset class="group">
+            <legend>Decision</legend>
+            <label class="choice">
+              <input type="radio" name="flag-edit-state" value="approved" bind:group={editState} />
+              Approve flag
+            </label>
+            <label class="choice">
+              <input type="radio" name="flag-edit-state" value="declined" bind:group={editState} />
+              Disagree with flag
+            </label>
+          </fieldset>
         {/if}
         <div class="field">
           <label for="exam-reason">Reason</label>
@@ -371,6 +578,71 @@
   }
 
   .check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .panel-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .panel-label {
+    font-size: var(--fs-0);
+    color: var(--ink-muted);
+  }
+
+  .panel-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .panel-btn[aria-pressed='true'] {
+    border-color: var(--act);
+    background: var(--act-tint);
+    color: var(--act);
+  }
+
+  .flags-section {
+    margin-top: var(--space-7);
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .flags-help {
+    margin: 0;
+  }
+
+  .cap-note {
+    display: block;
+    font-weight: normal;
+  }
+
+  .state-badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .group {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .group legend {
+    font-weight: 500;
+    margin-bottom: var(--space-1);
+  }
+
+  .choice {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);

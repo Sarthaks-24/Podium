@@ -21,9 +21,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { claimWindow, closeWindow, openWindow, watchExam, type ExitAnswer } from '../lib/exam';
-  import type { ExamOptions } from '../lib/contests';
-
-  type InitialExam = { exits: number; allowed: number; ended: boolean; exempt: boolean };
+  import type { ExamOptions, PanelMode, StudentExam } from '../lib/contests';
 
   let {
     api,
@@ -32,18 +30,22 @@
     initial = null,
     initialAt = 0,
     fullscreen,
+    panelMode = 'off',
     onreturn,
     onleft,
+    onhide,
     letBack = 0,
   }: {
     api: string;
     slug: string;
     exam: ExamOptions;
-    initial?: InitialExam | null;
+    initial?: StudentExam | null;
     initialAt?: number;
     fullscreen: boolean;
+    panelMode?: PanelMode;
     onreturn: () => void;
     onleft?: (left: number | null) => void;
+    onhide?: (hidden: boolean) => void;
     letBack?: number;
   } = $props();
 
@@ -54,14 +56,29 @@
   let takeButton = $state<HTMLButtonElement | null>(null);
   let switchedAway = $state(false);
   let switchButton = $state<HTMLButtonElement | null>(null);
+  let rawNarrowed = $state(false);
+  let narrowed = $state(false);
+  let shapeChecked = $state(false);
   let wasEnded = false;
   let localEndedAt = 0;
 
   const exempt = $derived(initial?.exempt === true);
+  const effectivePanelMode = $derived<PanelMode>(exempt ? 'off' : panelMode);
   const ended = $derived(answer?.ended ?? initial?.ended ?? false);
-  const coverKind = $derived<'ended' | 'other' | 'fullscreen' | 'switched' | null>(
-    ended ? 'ended' : other ? 'other' : !exempt && !fullscreen ? 'fullscreen' : !exempt && switchedAway ? 'switched' : null,
+  const coverKind = $derived<'ended' | 'other' | 'fullscreen' | 'panel' | 'switched' | null>(
+    ended
+      ? 'ended'
+      : other
+        ? 'other'
+        : !exempt && !fullscreen
+          ? 'fullscreen'
+          : !exempt && panelMode === 'cover' && narrowed
+            ? 'panel'
+            : !exempt && switchedAway
+              ? 'switched'
+              : null,
   );
+  const hideStatement = $derived(coverKind !== null || (effectivePanelMode === 'cover' && (!shapeChecked || rawNarrowed)));
 
   // Keep local state in sync with server truth on load, reload, reset exits, or let back.
   // Never clear switchedAway on routine background refetches unless transitioning out of ended.
@@ -125,6 +142,20 @@
   });
 
   $effect(() => {
+    onhide?.(hideStatement);
+    return () => onhide?.(false);
+  });
+
+  // Dropping panel_mode to off (or exempting the student) clears narrowing immediately without waiting for the 1 s poll.
+  $effect(() => {
+    if (effectivePanelMode === 'off') {
+      rawNarrowed = false;
+      narrowed = false;
+    }
+    window.dispatchEvent(new Event('resize'));
+  });
+
+  $effect(() => {
     if (ended) return;
     return untrack(() =>
       watchExam(
@@ -135,6 +166,16 @@
         },
         () => {
           if (!exempt) switchedAway = true;
+        },
+        {
+          getPanelMode: () => effectivePanelMode,
+          onRawNarrowed: (on) => {
+            shapeChecked = true;
+            rawNarrowed = on;
+          },
+          onNarrowed: (on) => {
+            narrowed = on;
+          },
         },
       ),
     );
@@ -154,6 +195,7 @@
     }
     if (coverKind === 'other') takeButton?.focus();
     else if (coverKind === 'fullscreen') button?.focus();
+    else if (coverKind === 'panel') el.focus();
     else if (coverKind === 'switched') switchButton?.focus();
     return () => {
       if (el.open) el.close();
@@ -212,6 +254,23 @@
   >
     <p id="exam-cover-text" class="lead">You left full screen. The clock is still running.{left === null ? '' : ` Exits left: ${left}.`}</p>
     <button bind:this={button} type="button" class="btn btn-primary" onclick={returnToFullscreen}>Return to full screen</button>
+  </dialog>
+{:else if coverKind === 'panel'}
+  <dialog
+    bind:this={coverDialog}
+    class="cover"
+    tabindex="-1"
+    data-undismissable
+    role="alertdialog"
+    aria-modal="true"
+    aria-label="Close the side panel"
+    aria-describedby="exam-panel-text"
+    oncancel={(e) => e.preventDefault()}
+    onkeydown={blockEscape}
+  >
+    <p id="exam-panel-text" class="lead">
+      Close the side panel beside this page to continue. The clock is still running. If no panel is open, tell the person running the exam. This may be recorded for staff review.
+    </p>
   </dialog>
 {:else if coverKind === 'switched'}
   <dialog

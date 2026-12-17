@@ -74,7 +74,7 @@ export interface ExamOptions {
 }
 
 /** The rules a student reads before "Start the exam", one line each. */
-export function examRules(o: ExamOptions, exempt = false): string[] {
+export function examRules(o: ExamOptions, exempt = false, panelMode: PanelMode = 'off'): string[] {
   const n = o.exam_exit_limit ?? 3;
   const limit =
     o.exam_on_limit === 'record'
@@ -82,6 +82,12 @@ export function examRules(o: ExamOptions, exempt = false): string[] {
       : n === 0
         ? 'Leaving full screen ends your attempt.'
         : `Leaving full screen more than ${n} ${n === 1 ? 'time' : 'times'} ends your attempt.`;
+  const panelLine =
+    panelMode === 'cover'
+      ? ['Close Gemini and any other assistant panel or window before you start. A side panel left open in full screen blocks the page and is recorded for staff review.']
+      : panelMode === 'flag'
+        ? ['Close Gemini and any other assistant panel or window before you start. A side panel left open in full screen is recorded for staff review.']
+        : [];
   const lines = [
     ...(exempt
       ? []
@@ -91,6 +97,7 @@ export function examRules(o: ExamOptions, exempt = false): string[] {
           'The clock keeps running while you are out of full screen.',
           'Switching to another app or window, leaving full screen, or clicking a notification counts as an exit. Turn on Do not disturb before you start.',
           'On Windows, press the Windows key and N together, then turn on Do not disturb. On a Mac, open Control Centre and turn on a Focus.',
+          ...panelLine,
         ]),
     'Pasting is blocked.',
     'Using AI or help from other people is not allowed.',
@@ -186,6 +193,42 @@ export function askerName(c: Pick<Clarification, 'asked_by'>): string {
   return c.asked_by?.name || c.asked_by?.email || 'A student';
 }
 
+/** Incoming suspicious flag handling policy (v2.2.7, stage I). */
+export type FlagPolicy = 'review' | 'approve' | 'decline';
+
+/** Side panel handling mode in exam mode (v2.2.7, stage I). */
+export type PanelMode = 'off' | 'flag' | 'cover';
+
+/** Student's current exam status returned with GET /api/contests/{slug} (v2.2.5, D2). */
+export interface StudentExam {
+  exits: number;
+  allowed: number;
+  ended: boolean;
+  exempt: boolean;
+}
+
+/** One suspicious flag row on the staff Exam page (v2.2.7, stage I). */
+export interface ExamFlag {
+  id: number;
+  user_id: number;
+  name: string;
+  email: string;
+  kind: string;
+  page_w: number;
+  page_h: number;
+  screen_w: number;
+  screen_h: number;
+  at: number;
+  client_at: number | null;
+  state: 'pending' | 'approved' | 'declined';
+  auto: boolean;
+  reviewed_by: number | null;
+  reviewer_name: string;
+  reviewer_email: string;
+  reviewed_at: number | null;
+  reason: string;
+}
+
 /** GET /api/contests/{slug}. */
 export interface Contest extends ContestSummary {
   /** Keys the draft mirror by contest, not slug (v2.2.0). */
@@ -213,7 +256,9 @@ export interface Contest extends ContestSummary {
   /** True when the results earn contest points (v2.2.0). */
   graded?: boolean;
   /** Student's current exam status in an exam-mode contest (v2.2.5). */
-  my_exam?: { exits: number; allowed: number; ended: boolean; exempt: boolean };
+  my_exam?: StudentExam;
+  /** Live side panel check mode whenever exam_mode is true (v2.2.7, stage I). */
+  panel_mode?: PanelMode;
 }
 
 /** "Priya, Ravi and Asha", or "" when nobody is listed. */
@@ -585,6 +630,10 @@ export interface ContestSettings extends ExamOptions {
   locked_code?: LockedCodeMode;
   /** Results earn contest points; locked once the contest starts (v2.2.0). */
   graded?: boolean;
+  /** Incoming suspicious flag policy (v2.2.7, stage I). */
+  flag_policy?: FlagPolicy;
+  /** Side panel handling mode in exam mode (v2.2.7, stage I). */
+  panel_mode?: PanelMode;
 }
 
 /** A contest's "Locked code" setting: shown as always, folded, or hidden from students. */
@@ -621,6 +670,8 @@ export interface AdminContest extends ContestSettings {
   id: number;
   /** Derived from the title when the contest was made; it never changes. */
   slug: string;
+  flag_policy: FlagPolicy;
+  panel_mode: PanelMode;
   state: ContestState;
   archived: boolean;
   paused: boolean;
@@ -722,6 +773,9 @@ export const AUDIT_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'exam_exits_reset', label: 'Exam exits reset' },
   { id: 'exam_exempt', label: 'Exam full screen exemption' },
   { id: 'exam_on_limit', label: 'Exam limit rule changed' },
+  { id: 'exam_flag_reviewed', label: 'Suspicious flag reviewed' },
+  { id: 'exam_flag_edited', label: 'Suspicious flag review edited' },
+  { id: 'exam_panel_mode', label: 'Side panel check changed' },
   { id: 'ban', label: 'Student banned from the contest' },
   { id: 'ban_lifted', label: 'Contest ban lifted' },
 ];
@@ -753,11 +807,23 @@ const AUDIT_FIELDS: Record<string, string> = {
   exam_mode: 'exam mode',
   exam_exit_limit: 'exits allowed',
   exam_on_limit: 'when the limit is passed',
+  flag_policy: 'incoming flags',
+  panel_mode: 'side panel check',
 };
 
 function auditValue(field: string, v: unknown): string {
   if ((field === 'starts_at' || field === 'ends_at') && typeof v === 'number') return formatDateTime(v);
   if (field === 'audience') return v === 'invited' ? 'invited students only' : 'everyone who can sign in';
+  if (field === 'flag_policy') {
+    if (v === 'review') return 'review each flag';
+    if (v === 'approve') return 'approve automatically';
+    if (v === 'decline') return 'disagree automatically';
+  }
+  if (field === 'panel_mode') {
+    if (v === 'off') return 'off';
+    if (v === 'flag') return 'flag for review';
+    if (v === 'cover') return 'block and flag';
+  }
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
   if (Array.isArray(v)) return v.length === 0 ? 'none' : v.join(', ');
   return String(v);
@@ -855,6 +921,17 @@ export function auditSummary(e: Pick<AuditEntry, 'action' | 'details'>, names?: 
         : `Removed full screen exemption for ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
     case 'exam_on_limit':
       return `Changed exam limit rule from ${str('from')} to ${str('to')}`;
+    case 'exam_flag_reviewed': {
+      const who = names?.get(num('user_id')) || `user ${num('user_id')}`;
+      return str('state') === 'approved' ? `Approved suspicious flag for ${who}` : `Disagreed with suspicious flag for ${who}`;
+    }
+    case 'exam_flag_edited': {
+      const who = names?.get(num('user_id')) || `user ${num('user_id')}`;
+      const word = (s: string) => (s === 'approved' ? 'approved' : s === 'declined' ? 'disagreed' : s);
+      return `Edited suspicious flag review for ${who} from ${word(str('from'))} to ${word(str('to'))}`;
+    }
+    case 'exam_panel_mode':
+      return `Changed side panel check from ${auditValue('panel_mode', str('from'))} to ${auditValue('panel_mode', str('to'))}`;
     case 'ban':
       return `Banned ${names?.get(num('user_id')) || `user ${num('user_id')}`} from this contest`;
     case 'ban_lifted':
