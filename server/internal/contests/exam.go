@@ -281,3 +281,142 @@ func (s *Service) ClaimWindow(ctx context.Context, c *Contest, userID int64, win
 	}
 	return true, tx.Commit()
 }
+
+// flagKinds is the allow-list of suspicious flag kinds validated in Go so new
+// kinds never need a table-rebuilding SQLite migration (V227-70).
+var flagKinds = map[string]bool{
+	"side_panel": true,
+}
+
+// MaxFlagRows bounds the suspicious flags stored per (contest, user) (V227-79).
+const MaxFlagRows = 5
+
+const (
+	flagRateLimitMS = 10_000
+	flagDimMax      = 100_000
+)
+
+// FlagInput is one suspicious event posted by a student's exam page.
+type FlagInput struct {
+	Kind     string
+	ClientID string
+	WindowID string
+	PageW    int
+	PageH    int
+	ScreenW  int
+	ScreenH  int
+	ClientAt *int64
+}
+
+// ValidFlagInput reports whether f carries a known kind, bounded ids, and
+// non-negative dimensions up to 100,000 px (V227-83).
+func ValidFlagInput(f FlagInput) bool {
+	if !flagKinds[f.Kind] {
+		return false
+	}
+	if len(f.ClientID) == 0 || len(f.ClientID) > 64 || len(f.WindowID) == 0 || len(f.WindowID) > 64 {
+		return false
+	}
+	return f.PageW >= 0 && f.PageW <= flagDimMax &&
+		f.PageH >= 0 && f.PageH <= flagDimMax &&
+		f.ScreenW >= 0 && f.ScreenW <= flagDimMax &&
+		f.ScreenH >= 0 && f.ScreenH <= flagDimMax
+}
+
+// RecordFlag stores one suspicious flag inside one immediate transaction.
+// Not exam mode, panel_mode off, exempt (Q24 default), closed or ended
+// attempt, stale window_id, duplicate client_id, per-(contest, user) cap of
+// MaxFlagRows, and the 10 s rate limit all return nil without inserting (204).
+func (s *Service) RecordFlag(ctx context.Context, c *Contest, userID int64, f FlagInput) error {
+	if !c.Exam.ExamMode || !ValidFlagInput(f) {
+		return nil
+	}
+	now := s.now()
+	nowMS := now.UnixMilli()
+	st, err := s.StateAt(ctx, c, userID, now)
+	if err != nil {
+		return err
+	}
+	if !st.Open {
+		return nil
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var examMode int
+	var policy, panelMode string
+	if err := tx.QueryRowContext(ctx, `SELECT exam_mode, flag_policy, panel_mode FROM contests WHERE id = ?`, c.ID).
+		Scan(&examMode, &policy, &panelMode); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if examMode == 0 || panelMode == PanelModeOff {
+		return nil
+	}
+
+	var exempt int
+	var endedAt sql.NullInt64
+	var curWindow string
+	err = tx.QueryRowContext(ctx, `SELECT exempt, ended_early_at, window_id FROM contest_starts WHERE contest_id = ? AND user_id = ?`,
+		c.ID, userID).Scan(&exempt, &endedAt, &curWindow)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if exempt != 0 || endedAt.Valid || curWindow == "" || curWindow != f.WindowID {
+		return nil
+	}
+
+	// Idempotent retry: an existing client_id succeeds without clobbering or
+	// being blocked by the cap or 10 s rate limit (V227-83).
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM exam_flags WHERE contest_id = ? AND user_id = ? AND client_id = ?)`,
+		c.ID, userID, f.ClientID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists != 0 {
+		return nil
+	}
+
+	var count int
+	var lastAt int64
+	if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(max(at), 0) FROM exam_flags WHERE contest_id = ? AND user_id = ?`,
+		c.ID, userID).Scan(&count, &lastAt); err != nil {
+		return err
+	}
+	if count >= MaxFlagRows {
+		return nil
+	}
+	if lastAt > 0 && nowMS-lastAt < flagRateLimitMS {
+		return nil
+	}
+
+	state := "pending"
+	auto := 0
+	var reviewedAt any
+	switch policy {
+	case FlagPolicyApprove:
+		state, auto, reviewedAt = "approved", 1, nowMS
+	case FlagPolicyDecline:
+		state, auto, reviewedAt = "declined", 1, nowMS
+	}
+
+	var clientAt any
+	if f.ClientAt != nil {
+		clientAt = *f.ClientAt
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO exam_flags
+		(contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at, client_at, state, auto, reviewed_at, reason)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
+		c.ID, userID, f.ClientID, f.WindowID, f.Kind, f.PageW, f.PageH, f.ScreenW, f.ScreenH, nowMS, clientAt, state, auto, reviewedAt); err != nil {
+		return fmt.Errorf("record flag: %w", err)
+	}
+	return tx.Commit()
+}

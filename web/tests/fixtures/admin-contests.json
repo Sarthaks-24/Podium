@@ -19,6 +19,7 @@
       "exam_mode": false,
       "exam_on_limit": "end",
       "extended_minutes": 0,
+      "flag_policy": "review",
       "freeze_minutes": 30,
       "full_screen": false,
       "graded": false,
@@ -35,6 +36,7 @@
       "locked_code": "shown",
       "max_per_problem": 15,
       "min_gap_s": 0,
+      "panel_mode": "flag",
       "paused": false,
       "practice_after_end": true,
       "problems": [

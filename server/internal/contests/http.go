@@ -92,7 +92,10 @@ type contestJSON struct {
 	PublicClarifications []Clarification      `json:"public_clarifications"`
 	EditorialMD          *string              `json:"editorial_md"`
 	MyExam               *StudentExam         `json:"my_exam,omitempty"`
-	ServerNow            int64                `json:"server_now"`
+	// PanelMode is populated whenever exam_mode is true (independent of
+	// accepted, so the pre-start rules screen knows the live side panel mode).
+	PanelMode string `json:"panel_mode,omitempty"`
+	ServerNow int64  `json:"server_now"`
 }
 
 // Handlers serve the contest routes, the students' and the organisers'.
@@ -335,6 +338,9 @@ func (d *Handlers) contestDetail(ctx context.Context, c *Contest, u auth.User, a
 			out.EditorialMD = httpx.Ptr(c.Editorial)
 		}
 	}
+	if c.Exam.ExamMode {
+		out.PanelMode = c.PanelMode
+	}
 	if !organiser && access == AccessParticipate && c.Exam.ExamMode && st.Accepted {
 		if out.MyExam, err = d.Contests.StudentExamState(ctx, c, u.ID); err != nil {
 			return nil, err
@@ -438,6 +444,53 @@ func (d *Handlers) RecordExamSign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := d.Contests.RecordSign(r.Context(), c, auth.UserFrom(r.Context()).ID, req.Kind, req.WindowID); err != nil {
+		d.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// RecordExamFlag is POST /api/contests/{slug}/exam/flag: one suspicious event
+// with viewport dimensions (v2.2.7, stage I). Answers 204 when stored or
+// silently ignored, 422 bad_flag for invalid kind/ids/dimensions, 404 when not
+// a participant.
+func (d *Handlers) RecordExamFlag(w http.ResponseWriter, r *http.Request) {
+	c, access, ok := d.studentContest(w, r)
+	if !ok {
+		return
+	}
+	if access != AccessParticipate {
+		d.contestError(w, r, ErrNotFound)
+		return
+	}
+	var req struct {
+		Kind     string `json:"kind"`
+		ClientID string `json:"client_id"`
+		WindowID string `json:"window_id"`
+		PageW    int    `json:"page_w"`
+		PageH    int    `json:"page_h"`
+		ScreenW  int    `json:"screen_w"`
+		ScreenH  int    `json:"screen_h"`
+		ClientAt *int64 `json:"client_at"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	in := FlagInput{
+		Kind:     req.Kind,
+		ClientID: req.ClientID,
+		WindowID: req.WindowID,
+		PageW:    req.PageW,
+		PageH:    req.PageH,
+		ScreenW:  req.ScreenW,
+		ScreenH:  req.ScreenH,
+		ClientAt: req.ClientAt,
+	}
+	if !ValidFlagInput(in) {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_flag", "Send a valid flag kind, ids and dimensions.")
+		return
+	}
+	if err := d.Contests.RecordFlag(r.Context(), c, auth.UserFrom(r.Context()).ID, in); err != nil {
 		d.internalError(w, r, err)
 		return
 	}

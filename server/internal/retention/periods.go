@@ -129,7 +129,7 @@ func sessionsRow(all []Period) Period {
 func Periods() []Period {
 	return []Period{
 		row("sessions", "Sign-in sessions", Sessions, "sign_in"),
-		row("integrity_events", "Paste and focus events during contests, their counts and similar-code checks", IntegrityEvents, "contest_end"),
+		row("integrity_events", "Paste, focus and side panel events during contests, their counts and similar-code checks", IntegrityEvents, "contest_end"),
 		row("run_payloads", "Custom input and program output of a Run", RunPayloads, "created"),
 		row("backups", "Backups", Backups, "created"),
 	}

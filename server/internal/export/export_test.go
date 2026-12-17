@@ -656,3 +656,44 @@ func TestExportIncludesOwnExamExitsAndSignalsOnly(t *testing.T) {
 		t.Errorf("integrity.csv leaked Bob's exam rows:\n%s", ic)
 	}
 }
+
+func TestExportIncludesOwnExamFlagsWithoutStaffReviewDetails(t *testing.T) {
+	d := openTestDB(t)
+	uid := seedSimpleFixture(t, d)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at, state, auto, reviewed_by, reviewed_at, reason)
+		VALUES (20, 2, 'alice-flag-id', 'alice-win', 'side_panel', 1520, 1080, 1920, 1080, 2900, 'approved', 0, 1, 2950, 'Confidential staff flag reason'),
+		       (20, 3, 'bob-flag-id', 'bob-win', 'side_panel', 1400, 1080, 1920, 1080, 2910, 'declined', 1, NULL, 2960, '')`); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{DB: d}
+	js, _, err := svc.Build(ctx, uid, []string{SectionIntegrity}, FormatJSON)
+	if err != nil {
+		t.Fatalf("Build json: %v", err)
+	}
+	s := string(js)
+	for _, want := range []string{`"exam_flags"`, `"side_panel"`, `"page_w": 1520`, `"at": 2900`, `"state": "approved"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("json missing %s: %s", want, s)
+		}
+	}
+	for _, leak := range []string{"Confidential staff flag reason", "reviewed_by", `"auto"`, "alice-flag-id", "bob-flag-id", "2910", "1400"} {
+		if strings.Contains(s, leak) {
+			t.Errorf("json leaked %q: %s", leak, s)
+		}
+	}
+	zp, _, err := svc.Build(ctx, uid, []string{SectionIntegrity}, FormatZip)
+	if err != nil {
+		t.Fatalf("Build zip: %v", err)
+	}
+	files, _ := readZipText(t, zp)
+	ic := files["integrity.csv"]
+	if !strings.Contains(ic, "exam_flag,,20,midterm,,,,side_panel,,2900,,,1520,1080,1920,1080,approved") {
+		t.Errorf("integrity.csv missing own exam_flag:\n%s", ic)
+	}
+	for _, leak := range []string{"Confidential staff flag reason", "2910"} {
+		if strings.Contains(ic, leak) {
+			t.Errorf("integrity.csv leaked %q:\n%s", leak, ic)
+		}
+	}
+}

@@ -292,3 +292,110 @@ func TestLetBackNudgesTheStudent(t *testing.T) {
 	}
 	waitFor(t, events, "contest")
 }
+
+func TestExamFlagRoutesAndPanelModeSSE(t *testing.T) {
+	s := newSite(t)
+	owner := s.signedIn("owner@college.edu", "Owner")
+	if code, out := owner.do("POST", "/api/admin/people", map[string]any{"email": "org@college.edu", "role": "organiser"}, s.srv.URL); code >= 300 {
+		t.Fatalf("make organiser: %d %v", code, out)
+	}
+	if code, out := owner.do("POST", "/api/admin/people", map[string]any{"email": "admin@college.edu", "role": "admin"}, s.srv.URL); code >= 300 {
+		t.Fatalf("make admin: %d %v", code, out)
+	}
+	org := s.signedIn("org@college.edu", "Org")
+	admin := s.signedIn("admin@college.edu", "Admin")
+	asha := s.signedIn("asha@college.edu", "Asha Rao")
+	uninvited := s.signedIn("bilal@college.edu", "Bilal")
+	pa := s.importProblem(owner, "plus-flag")
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+	id := s.createContest(owner, "flag-exam", start, map[string]int64{"A": pa}, map[string]any{
+		"exam_mode": true, "exam_exit_limit": 2, "audience": "invited",
+	})
+	if code, out := owner.do("POST", fmt.Sprintf("/api/admin/contests/%d/organisers", id), map[string]any{"email": "org@college.edu"}, s.srv.URL); code != 200 {
+		t.Fatalf("add org: %d %v", code, out)
+	}
+	if code, out := owner.do("POST", fmt.Sprintf("/api/admin/contests/%d/invites", id), map[string]any{"user_ids": []int64{asha.userID()}}, s.srv.URL); code != 200 {
+		t.Fatalf("invite asha: %d %v", code, out)
+	}
+	s.at(start, 5)
+
+	// Before st.Accepted, GET /api/contests/{slug} exposes panel_mode and never leaks flag_policy.
+	code, sc := asha.do("GET", "/api/contests/flag-exam", nil, "")
+	if code != 200 || sc["panel_mode"] != "flag" {
+		t.Fatalf("student contest before start: %d %v", code, sc)
+	}
+	if _, leaked := sc["flag_policy"]; leaked {
+		t.Errorf("student contest leaked flag_policy: %v", sc)
+	}
+	if rules, ok := sc["rules"].(map[string]any); ok {
+		if _, leaked := rules["flag_policy"]; leaked {
+			t.Errorf("student rules leaked flag_policy: %v", rules)
+		}
+	}
+
+	// Non-participant gets 404 on flag post.
+	validFlag := map[string]any{
+		"kind": "side_panel", "client_id": "f1", "window_id": "w1",
+		"page_w": 1500, "page_h": 1080, "screen_w": 1920, "screen_h": 1080,
+	}
+	if code, _ := uninvited.do("POST", "/api/contests/flag-exam/exam/flag", validFlag, s.srv.URL); code != 404 {
+		t.Errorf("uninvited flag post: %d, want 404", code)
+	}
+
+	// Start exam, claim window, test 422 bad_flag and 204 valid flag.
+	if code, out := asha.do("POST", "/api/contests/flag-exam/start", map[string]any{"accept_honour": true}, s.srv.URL); code != 200 {
+		t.Fatalf("start: %d %v", code, out)
+	}
+	if code, out := asha.do("POST", "/api/contests/flag-exam/exam/window", map[string]any{"window_id": "w1"}, s.srv.URL); code != 200 {
+		t.Fatalf("window: %d %v", code, out)
+	}
+	if code, out := asha.do("POST", "/api/contests/flag-exam/exam/flag", map[string]any{
+		"kind": "nope", "client_id": "bad", "window_id": "w1", "page_w": 100, "page_h": 100, "screen_w": 100, "screen_h": 100,
+	}, s.srv.URL); code != 422 || out["error"].(map[string]any)["code"] != "bad_flag" {
+		t.Errorf("unknown kind: %d %v", code, out)
+	}
+	if code, out := asha.do("POST", "/api/contests/flag-exam/exam/flag", validFlag, s.srv.URL); code != 204 {
+		t.Fatalf("valid flag: %d %v", code, out)
+	}
+
+	// List, review by organiser, reject organiser edit (403), allow admin edit (200).
+	base := fmt.Sprintf("/api/admin/contests/%d/exam", id)
+	code, list := org.do("GET", base+"/flags", nil, "")
+	if code != 200 || list["total"] != float64(1) {
+		t.Fatalf("list flags: %d %v", code, list)
+	}
+	flagID := int64(list["flags"].([]any)[0].(map[string]any)["id"].(float64))
+
+	if code, out := org.do("POST", fmt.Sprintf("%s/flags/%d/review", base, flagID), map[string]any{
+		"state": "approved", "reason": "Confirmed side panel visible on student screen",
+	}, s.srv.URL); code != 200 || out["state"] != "approved" {
+		t.Fatalf("organiser review: %d %v", code, out)
+	}
+	if code, _ := org.do("PUT", fmt.Sprintf("%s/flags/%d/edit", base, flagID), map[string]any{
+		"state": "declined", "reason": "Organiser should not edit submitted review",
+	}, s.srv.URL); code != 403 {
+		t.Errorf("organiser edit: %d, want 403", code)
+	}
+	if code, out := admin.do("PUT", fmt.Sprintf("%s/flags/%d/edit", base, flagID), map[string]any{
+		"state": "declined", "reason": "Admin checked monitor geometry and cleared flag",
+	}, s.srv.URL); code != 200 || out["state"] != "declined" {
+		t.Fatalf("admin edit: %d %v", code, out)
+	}
+
+	// Live panel_mode change via PUT .../exam/panel-mode AND PUT /api/admin/contests/{id} both send EventContest.
+	events, stop := openStream(t, asha, "ua-panel")
+	defer stop()
+	if code, out := org.do("PUT", base+"/panel-mode", map[string]any{
+		"panel_mode": "cover", "reason": "Turning on cover mode for exam verification",
+	}, s.srv.URL); code != 204 {
+		t.Fatalf("set panel-mode: %d %v", code, out)
+	}
+	waitFor(t, events, "contest")
+
+	if code, out := org.do("PUT", fmt.Sprintf("/api/admin/contests/%d", id), map[string]any{
+		"panel_mode": "off",
+	}, s.srv.URL); code != 200 || out["panel_mode"] != "off" {
+		t.Fatalf("editor update panel_mode: %d %v", code, out)
+	}
+	waitFor(t, events, "contest")
+}

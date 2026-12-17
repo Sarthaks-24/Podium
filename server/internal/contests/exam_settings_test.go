@@ -62,6 +62,7 @@ func TestForgetRemovesExamRows(t *testing.T) {
 	execNoFK(t, r, `INSERT INTO users (id, email, name, role, created_at) VALUES (9, 'ana@college.edu', 'Ana', 'student', 0)`)
 	execNoFK(t, r, `INSERT INTO exam_exits (contest_id, user_id, client_id, window_id, at) VALUES (1, 9, 'c1', 'w', 5), (1, 2, 'c2', 'w', 5)`)
 	execNoFK(t, r, `INSERT INTO exam_signals (contest_id, user_id, kind, window_id, at) VALUES (1, 9, 'devtools_key', 'w', 5), (1, 2, 'devtools_key', 'w', 5)`)
+	execNoFK(t, r, `INSERT INTO exam_flags (contest_id, user_id, client_id, window_id, kind, page_w, page_h, screen_w, screen_h, at) VALUES (1, 9, 'f1', 'w', 'side_panel', 1500, 1080, 1920, 1080, 5), (1, 2, 'f2', 'w', 'side_panel', 1500, 1080, 1920, 1080, 5)`)
 	_ = c
 	ctx := auth.WithActor(context.Background(), auth.Actor{ID: 1, Email: "owner@college.edu", Role: auth.Owner})
 	a := &auth.Service{DB: r.svc.DB, OwnerEmail: "owner@college.edu", Now: func() time.Time { return *r.now }}
@@ -74,8 +75,11 @@ func TestForgetRemovesExamRows(t *testing.T) {
 	if n := count(t, r, `SELECT count(*) FROM exam_signals WHERE user_id = 9`); n != 0 {
 		t.Errorf("%d sign rows left", n)
 	}
-	if n := count(t, r, `SELECT count(*) FROM exam_exits`) + count(t, r, `SELECT count(*) FROM exam_signals`); n != 2 {
-		t.Errorf("%d other rows left, want 2", n)
+	if n := count(t, r, `SELECT count(*) FROM exam_flags WHERE user_id = 9`); n != 0 {
+		t.Errorf("%d flag rows left", n)
+	}
+	if n := count(t, r, `SELECT count(*) FROM exam_exits`) + count(t, r, `SELECT count(*) FROM exam_signals`) + count(t, r, `SELECT count(*) FROM exam_flags`); n != 3 {
+		t.Errorf("%d other rows left, want 3", n)
 	}
 }
 

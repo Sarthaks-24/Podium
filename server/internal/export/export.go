@@ -301,6 +301,15 @@ var (
 			WHERE es.user_id = ?
 			ORDER BY es.at ASC, es.id ASC`,
 	}
+	qExamFlags = querySpec{
+		name:    "exam_flags",
+		columns: []string{"contest_id", "contest_slug", "kind", "page_w", "page_h", "screen_w", "screen_h", "at", "state"},
+		sql: `SELECT ef.contest_id, coalesce(c.slug, '') AS contest_slug, ef.kind, ef.page_w, ef.page_h, ef.screen_w, ef.screen_h, ef.at, ef.state
+			FROM exam_flags ef
+			LEFT JOIN contests c ON c.id = ef.contest_id
+			WHERE ef.user_id = ?
+			ORDER BY ef.at ASC, ef.id ASC`,
+	}
 )
 
 var sectionQueries = []querySpec{
@@ -327,6 +336,7 @@ var sectionQueries = []querySpec{
 	qIntegrityCases,
 	qExamExits,
 	qExamSignals,
+	qExamFlags,
 }
 
 func checkColumns(got, allowed []string) error {
@@ -679,11 +689,16 @@ func (s *Service) buildSection(ctx context.Context, tx *sql.Tx, userID int64, se
 		if err != nil {
 			return nil, err
 		}
+		examFlags, err := queryRows(ctx, tx, qExamFlags, budget, userID)
+		if err != nil {
+			return nil, err
+		}
 		return map[string]any{
 			"events":       events,
 			"cases":        cases,
 			"exam_exits":   examExits,
 			"exam_signals": examSignals,
+			"exam_flags":   examFlags,
 		}, nil
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrInvalidSection, section)

@@ -291,6 +291,7 @@ func New(d Deps) http.Handler {
 func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	signedIn := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Student, h) }
 	organiser := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Organiser, h) }
+	admin := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Admin, h) }
 	mux.HandleFunc("GET /api/contests", signedIn(d.limitReads(console.ListContests)))
 	mux.HandleFunc("GET /api/me/contests", signedIn(d.limitReads(console.MyContests)))
 	mux.HandleFunc("GET /api/contests/{slug}", signedIn(d.limitReads(console.GetContest)))
@@ -302,6 +303,7 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/events", signedIn(console.RecordContestEvents))
 	mux.HandleFunc("POST /api/contests/{slug}/exam/exit", signedIn(console.RecordExamExit))
 	mux.HandleFunc("POST /api/contests/{slug}/exam/sign", signedIn(console.RecordExamSign))
+	mux.HandleFunc("POST /api/contests/{slug}/exam/flag", signedIn(console.RecordExamFlag))
 	mux.HandleFunc("POST /api/contests/{slug}/exam/window", signedIn(d.limitReads(console.ClaimExamWindow)))
 	mux.HandleFunc("GET /api/contests/{slug}/standings", signedIn(d.limitReads(console.GetStandings)))
 	mux.HandleFunc("POST /api/contests/{slug}/clarifications", signedIn(console.AskClarification))
@@ -333,6 +335,10 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("POST /api/admin/contests/{id}/exam/{user}/reset-exits", organiser(console.ResetExamExits))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/exam/{user}/exempt", organiser(console.SetExamExempt))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/exam/on-limit", organiser(console.SetExamOnLimit))
+	mux.HandleFunc("GET /api/admin/contests/{id}/exam/flags", organiser(console.ListExamFlags))
+	mux.HandleFunc("POST /api/admin/contests/{id}/exam/flags/{flag}/review", organiser(console.ReviewExamFlag))
+	mux.HandleFunc("PUT /api/admin/contests/{id}/exam/flags/{flag}/edit", admin(console.EditExamFlagReview))
+	mux.HandleFunc("PUT /api/admin/contests/{id}/exam/panel-mode", organiser(console.SetExamPanelMode))
 	mux.HandleFunc("POST /api/admin/contests/{id}/pause", organiser(console.PauseContest(true)))
 	mux.HandleFunc("POST /api/admin/contests/{id}/resume", organiser(console.PauseContest(false)))
 	mux.HandleFunc("GET /api/admin/contests/{id}/submissions", organiser(console.ContestFeed))

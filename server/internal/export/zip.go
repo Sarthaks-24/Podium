@@ -325,34 +325,41 @@ func writeSectionZip(zw *zip.Writer, sec string, val any) error {
 
 	case SectionIntegrity:
 		m := val.(map[string]any)
-		header := []string{"kind", "id", "contest_id", "contest_slug", "contest_title", "problem_id", "problem_slug", "event_kind", "size", "created_at", "decision", "decided_at"}
+		header := []string{"kind", "id", "contest_id", "contest_slug", "contest_title", "problem_id", "problem_slug", "event_kind", "size", "created_at", "decision", "decided_at", "page_w", "page_h", "screen_w", "screen_h", "state"}
 		var rows [][]string
 		for _, r := range m["events"].([]map[string]any) {
 			rows = append(rows, []string{
 				"event", csvCell(r["id"]), csvCell(r["contest_id"]), csvCell(r["contest_slug"]), "",
 				csvCell(r["problem_id"]), csvCell(r["problem_slug"]), csvCell(r["kind"]), csvCell(r["size"]), csvCell(r["created_at"]),
-				"", "",
+				"", "", "", "", "", "", "",
 			})
 		}
 		for _, r := range m["cases"].([]map[string]any) {
 			rows = append(rows, []string{
 				"case", csvCell(r["id"]), csvCell(r["contest_id"]), csvCell(r["contest_slug"]), csvCell(r["contest_title"]),
 				"", "", "", "", "",
-				csvCell(r["decision"]), csvCell(r["decided_at"]),
+				csvCell(r["decision"]), csvCell(r["decided_at"]), "", "", "", "", "",
 			})
 		}
 		for _, r := range m["exam_exits"].([]map[string]any) {
 			rows = append(rows, []string{
 				"exam_exit", "", csvCell(r["contest_id"]), csvCell(r["contest_slug"]), "",
 				"", "", "exam_exit", "", csvCell(r["at"]),
-				"", "",
+				"", "", "", "", "", "", "",
 			})
 		}
 		for _, r := range m["exam_signals"].([]map[string]any) {
 			rows = append(rows, []string{
 				"exam_signal", csvCell(r["id"]), csvCell(r["contest_id"]), csvCell(r["contest_slug"]), "",
 				"", "", csvCell(r["kind"]), "", csvCell(r["at"]),
-				"", "",
+				"", "", "", "", "", "", "",
+			})
+		}
+		for _, r := range m["exam_flags"].([]map[string]any) {
+			rows = append(rows, []string{
+				"exam_flag", "", csvCell(r["contest_id"]), csvCell(r["contest_slug"]), "",
+				"", "", csvCell(r["kind"]), "", csvCell(r["at"]),
+				"", "", csvCell(r["page_w"]), csvCell(r["page_h"]), csvCell(r["screen_w"]), csvCell(r["screen_h"]), csvCell(r["state"]),
 			})
 		}
 		return writeCSVEntry(zw, "integrity.csv", header, rows)

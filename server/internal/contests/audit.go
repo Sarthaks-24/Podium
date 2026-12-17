@@ -84,6 +84,15 @@ const (
 	// AuditExamAllowance records a per-student exit allowance change:
 	// {"user_id", "exits", "previous", "reason"}.
 	AuditExamAllowance = "exam_allowance"
+	// AuditExamFlagReviewed records the first human review of a pending flag:
+	// {"flag_id", "user_id", "kind", "state", "reason"}.
+	AuditExamFlagReviewed = "exam_flag_reviewed"
+	// AuditExamFlagEdited records an admin or owner editing a reviewed flag:
+	// {"flag_id", "user_id", "kind", "from", "to", "was_auto", "reason"}.
+	AuditExamFlagEdited = "exam_flag_edited"
+	// AuditExamPanelMode records a live change of the side panel mode:
+	// {"from", "to", "reason"}.
+	AuditExamPanelMode = "exam_panel_mode"
 )
 
 // Actor is the person an audit row names.
@@ -205,6 +214,8 @@ func settingChanges(c *Contest, e Edit) map[string]change {
 	add("exam_mode", c.Exam.ExamMode, e.Exam.ExamMode)
 	add("exam_exit_limit", c.Exam.ExamExitLimit, e.Exam.ExamExitLimit)
 	add("exam_on_limit", c.Exam.ExamOnLimit, e.Exam.ExamOnLimit)
+	add("flag_policy", c.FlagPolicy, e.FlagPolicy)
+	add("panel_mode", c.PanelMode, e.PanelMode)
 	return out
 }
 

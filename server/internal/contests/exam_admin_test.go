@@ -406,3 +406,131 @@ func TestSetAllowance(t *testing.T) {
 		}
 	})
 }
+
+func TestReviewAndEditExamFlags(t *testing.T) {
+	ctx := context.Background()
+	r, c := examRig(t, 3, nil)
+	other := r.contest(t, func(e *Edit) { e.Title = "Other Exam"; e.Exam = ExamOptions{ExamMode: true, ExamExitLimit: 3} })
+	org := Actor{ID: 1, Email: "owner@college.edu", Role: "organiser"}
+
+	// Pending flag -> organiser reviews -> second review gets ErrAlreadyReviewed.
+	r.flag(t, c, 2, FlagInput{Kind: "side_panel", ClientID: "p1", WindowID: "w1", PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080})
+	*r.now = r.now.Add(15 * time.Second)
+	r.flag(t, c, 2, FlagInput{Kind: "side_panel", ClientID: "p2", WindowID: "w1", PageW: 1450, PageH: 1080, ScreenW: 1920, ScreenH: 1080})
+
+	flags, total, err := r.svc.ExamFlags(ctx, c.ID)
+	if err != nil || total != 2 || len(flags) != 2 {
+		t.Fatalf("ExamFlags: err=%v total=%d len=%d", err, total, len(flags))
+	}
+	f1, f2 := flags[0].ID, flags[1].ID
+
+	// Edit on pending is refused with ErrNotReviewed.
+	if _, err := r.svc.EditFlagReview(ctx, c, f1, "approved", goodReason, staff); !errors.Is(err, ErrNotReviewed) {
+		t.Fatalf("edit pending: got %v, want ErrNotReviewed", err)
+	}
+	// Cross-contest IDOR returns ErrNotFound.
+	if _, err := r.svc.ReviewFlag(ctx, other, f1, "approved", goodReason, org); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-contest review: got %v, want ErrNotFound", err)
+	}
+	if _, err := r.svc.EditFlagReview(ctx, other, f1, "approved", goodReason, staff); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-contest edit: got %v, want ErrNotFound", err)
+	}
+
+	got, err := r.svc.ReviewFlag(ctx, c, f1, "approved", "Side panel visible during exam", org)
+	if err != nil || got.State != "approved" || got.Auto || got.ReviewedBy == nil || *got.ReviewedBy != org.ID {
+		t.Fatalf("review pending: err=%v got=%+v", err, got)
+	}
+	// Concurrent second review gets ErrAlreadyReviewed.
+	if _, err := r.svc.ReviewFlag(ctx, c, f1, "declined", "Trying to overwrite review", org); !errors.Is(err, ErrAlreadyReviewed) {
+		t.Fatalf("second review: got %v, want ErrAlreadyReviewed", err)
+	}
+	// Ordering: pending (f2) sorts ahead of reviewed (f1).
+	ordered, _, err := r.svc.ExamFlags(ctx, c.ID)
+	if err != nil || ordered[0].ID != f2 || ordered[1].ID != f1 {
+		t.Fatalf("ordering: got [%d, %d], want [%d, %d]", ordered[0].ID, ordered[1].ID, f2, f1)
+	}
+
+	// Admin edits human-reviewed row.
+	edited, err := r.svc.EditFlagReview(ctx, c, f1, "declined", "Checked display settings with student", staff)
+	if err != nil || edited.State != "declined" || edited.Auto || edited.Reason != "Checked display settings with student" {
+		t.Fatalf("edit human review: err=%v got=%+v", err, edited)
+	}
+	if r.auditN(t, c, AuditExamFlagReviewed) != 1 || r.auditN(t, c, AuditExamFlagEdited) != 1 {
+		t.Errorf("audit counts: reviewed=%d edited=%d", r.auditN(t, c, AuditExamFlagReviewed), r.auditN(t, c, AuditExamFlagEdited))
+	}
+
+	// Auto-triaged flag (Q23 default V227-62): ReviewFlag returns ErrAlreadyReviewed, EditFlagReview succeeds with was_auto=true.
+	rAuto, cAuto := examRig(t, 3, func(e *Edit) { e.FlagPolicy = FlagPolicyDecline })
+	rAuto.flag(t, cAuto, 2, FlagInput{Kind: "side_panel", ClientID: "a1", WindowID: "w1", PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080})
+	autoFlags, _, err := rAuto.svc.ExamFlags(ctx, cAuto.ID)
+	if err != nil || len(autoFlags) != 1 || !autoFlags[0].Auto || autoFlags[0].State != "declined" {
+		t.Fatalf("auto flag: err=%v flags=%+v", err, autoFlags)
+	}
+	if _, err := rAuto.svc.ReviewFlag(ctx, cAuto, autoFlags[0].ID, "approved", "Organiser cannot review auto row", org); !errors.Is(err, ErrAlreadyReviewed) {
+		t.Fatalf("review auto row: got %v, want ErrAlreadyReviewed", err)
+	}
+	editedAuto, err := rAuto.svc.EditFlagReview(ctx, cAuto, autoFlags[0].ID, "approved", "Admin overriding automatic rule", staff)
+	if err != nil || editedAuto.State != "approved" || editedAuto.Auto {
+		t.Fatalf("edit auto row: err=%v got=%+v", err, editedAuto)
+	}
+	var details string
+	if err := rAuto.svc.DB.QueryRow(`SELECT details FROM contest_audit WHERE contest_id = ? AND action = ?`, cAuto.ID, AuditExamFlagEdited).Scan(&details); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(details, `"was_auto":true`) || !strings.Contains(details, `"from":"declined"`) || !strings.Contains(details, `"to":"approved"`) {
+		t.Errorf("auto edit audit details = %s", details)
+	}
+}
+
+func TestSetPanelModeClonePartialUpdateAndRetain(t *testing.T) {
+	ctx := context.Background()
+	r, c := examRig(t, 3, func(e *Edit) {
+		e.FlagPolicy = FlagPolicyApprove
+		e.PanelMode = PanelModeCover
+	})
+
+	// Partial update with blank FlagPolicy and PanelMode preserves stored values.
+	updated, err := r.svc.Update(ctx, c.ID, Edit{
+		Title: c.Title, StartsAt: c.Schedule.StartsAt, EndsAt: c.Schedule.EndsAt,
+		PracticeAfterEnd: true, MinGapS: 30, MaxPerProblem: 15, Languages: c.Languages,
+		FreezeMinutes: 30, Exam: c.Exam,
+	}, staff)
+	if err != nil || updated.FlagPolicy != FlagPolicyApprove || updated.PanelMode != PanelModeCover {
+		t.Fatalf("partial update: err=%v policy=%q mode=%q", err, updated.FlagPolicy, updated.PanelMode)
+	}
+
+	// Clone keeps both fields.
+	cloned, err := r.svc.Clone(ctx, c.ID, "", "Cloned Panel Exam", at(100), at(200), staff)
+	if err != nil || cloned.FlagPolicy != FlagPolicyApprove || cloned.PanelMode != PanelModeCover {
+		t.Fatalf("clone: err=%v policy=%q mode=%q", err, cloned.FlagPolicy, cloned.PanelMode)
+	}
+
+	// SetPanelMode updates live and audits; non-exam returns ErrNotExam.
+	if err := r.svc.SetPanelMode(ctx, c, PanelModeOff, "False positive on lab monitors", staff); err != nil {
+		t.Fatalf("SetPanelMode: %v", err)
+	}
+	got, err := r.svc.Get(ctx, c.ID)
+	if err != nil || got.PanelMode != PanelModeOff || r.auditN(t, c, AuditExamPanelMode) != 1 {
+		t.Fatalf("after SetPanelMode: err=%v mode=%q audits=%d", err, got.PanelMode, r.auditN(t, c, AuditExamPanelMode))
+	}
+	nonExam := r.contest(t, func(e *Edit) { e.Title = "Regular Contest" })
+	if err := r.svc.SetPanelMode(ctx, nonExam, PanelModeCover, "Trying on non exam contest", staff); !errors.Is(err, ErrNotExam) {
+		t.Fatalf("SetPanelMode non-exam: got %v, want ErrNotExam", err)
+	}
+
+	// Retain (180 days) deletes exam_flags of ended contests past cutoff.
+	if err := r.svc.SetPanelMode(ctx, c, PanelModeFlag, "Re-enabling flag mode for retain test", staff); err != nil {
+		t.Fatal(err)
+	}
+	r.flag(t, c, 2, FlagInput{Kind: "side_panel", ClientID: "ret1", WindowID: "w1", PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080})
+	if r.flagCount(c, 2) != 1 {
+		t.Fatal("flag not inserted for retain test")
+	}
+	*r.now = c.Schedule.Close().Add(181 * 24 * time.Hour)
+	if _, _, err := r.svc.Retain(ctx); err != nil {
+		t.Fatalf("Retain: %v", err)
+	}
+	if r.flagCount(c, 2) != 0 {
+		t.Errorf("Retain left %d exam_flags rows", r.flagCount(c, 2))
+	}
+}

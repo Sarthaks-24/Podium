@@ -397,3 +397,172 @@ func TestClaimWindowBannedAndOver(t *testing.T) {
 		t.Fatalf("banned student = (%v, %v), want (false, ErrBanned)", ok, err)
 	}
 }
+
+func (r *svcRig) flag(t *testing.T, c *Contest, userID int64, in FlagInput) {
+	t.Helper()
+	if err := r.svc.RecordFlag(context.Background(), c, userID, in); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *svcRig) flagCount(c *Contest, userID int64) (n int) {
+	r.svc.DB.QueryRow(`SELECT count(*) FROM exam_flags WHERE contest_id = ? AND user_id = ?`, c.ID, userID).Scan(&n)
+	return n
+}
+
+func TestRecordFlagPolicies(t *testing.T) {
+	cases := []struct {
+		policy    string
+		wantState string
+		wantAuto  bool
+	}{
+		{FlagPolicyReview, "pending", false},
+		{FlagPolicyApprove, "approved", true},
+		{FlagPolicyDecline, "declined", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.policy, func(t *testing.T) {
+			r, c := examRig(t, 3, func(e *Edit) { e.FlagPolicy = tc.policy })
+			r.flag(t, c, 2, FlagInput{
+				Kind: "side_panel", ClientID: "f1", WindowID: "w1",
+				PageW: 1600, PageH: 1080, ScreenW: 1920, ScreenH: 1080,
+			})
+			flags, total, err := r.svc.ExamFlags(context.Background(), c.ID)
+			if err != nil || total != 1 || len(flags) != 1 {
+				t.Fatalf("ExamFlags: err=%v total=%d len=%d", err, total, len(flags))
+			}
+			got := flags[0]
+			if got.State != tc.wantState || got.Auto != tc.wantAuto || got.Reason != "" {
+				t.Errorf("got state=%q auto=%v reason=%q, want state=%q auto=%v reason=''", got.State, got.Auto, got.Reason, tc.wantState, tc.wantAuto)
+			}
+			if tc.wantAuto && got.ReviewedAt == nil {
+				t.Error("auto-triaged flag missing reviewed_at")
+			}
+			if !tc.wantAuto && got.ReviewedAt != nil {
+				t.Error("pending flag has reviewed_at")
+			}
+			if got.ReviewedBy != nil {
+				t.Errorf("newly inserted flag has reviewed_by=%v", *got.ReviewedBy)
+			}
+		})
+	}
+}
+
+func TestRecordFlagIdempotentAndDoesNotClobberReview(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	in := FlagInput{
+		Kind: "side_panel", ClientID: "same-id", WindowID: "w1",
+		PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080,
+	}
+	r.flag(t, c, 2, in)
+	flags, _, err := r.svc.ExamFlags(context.Background(), c.ID)
+	if err != nil || len(flags) != 1 {
+		t.Fatalf("initial flag: %v %+v", err, flags)
+	}
+	reviewed, err := r.svc.ReviewFlag(context.Background(), c, flags[0].ID, "approved", "Confirmed side panel visible on screen", staff)
+	if err != nil || reviewed.State != "approved" {
+		t.Fatalf("review: %v %+v", err, reviewed)
+	}
+	// Retry the exact same client_id inside 10 s: ignored, never clobbers review.
+	r.flag(t, c, 2, in)
+	flags, total, err := r.svc.ExamFlags(context.Background(), c.ID)
+	if err != nil || total != 1 || len(flags) != 1 {
+		t.Fatalf("after retry: err=%v total=%d len=%d", err, total, len(flags))
+	}
+	if flags[0].State != "approved" || flags[0].Reason != "Confirmed side panel visible on screen" {
+		t.Errorf("retry clobbered review: %+v", flags[0])
+	}
+}
+
+func TestRecordFlagWindowCapRateLimitAndValidation(t *testing.T) {
+	r, c := examRig(t, 3, nil)
+	ctx := context.Background()
+
+	// Validation checks.
+	if ValidFlagInput(FlagInput{Kind: "unknown", ClientID: "a", WindowID: "w1", PageW: 100, PageH: 100, ScreenW: 100, ScreenH: 100}) {
+		t.Error("unknown kind passed validation")
+	}
+	if ValidFlagInput(FlagInput{Kind: "side_panel", ClientID: "", WindowID: "w1", PageW: 100, PageH: 100, ScreenW: 100, ScreenH: 100}) {
+		t.Error("empty client_id passed validation")
+	}
+	if ValidFlagInput(FlagInput{Kind: "side_panel", ClientID: "a", WindowID: "w1", PageW: -1, PageH: 100, ScreenW: 100, ScreenH: 100}) {
+		t.Error("negative width passed validation")
+	}
+
+	// Stale window_id stores nothing and does not burn the rate limit.
+	r.flag(t, c, 2, FlagInput{Kind: "side_panel", ClientID: "stale", WindowID: "old", PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080})
+	if r.flagCount(c, 2) != 0 {
+		t.Fatalf("stale window stored a flag")
+	}
+	r.flag(t, c, 2, FlagInput{Kind: "side_panel", ClientID: "c1", WindowID: "w1", PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080})
+	if r.flagCount(c, 2) != 1 {
+		t.Fatalf("first valid flag not stored")
+	}
+
+	// Rate limit within 10 s skips a new client_id; retry of existing client_id is fine.
+	*r.now = r.now.Add(5 * time.Second)
+	r.flag(t, c, 2, FlagInput{Kind: "side_panel", ClientID: "c1", WindowID: "w1", PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080})
+	r.flag(t, c, 2, FlagInput{Kind: "side_panel", ClientID: "c2-early", WindowID: "w1", PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080})
+	if r.flagCount(c, 2) != 1 {
+		t.Fatalf("rate limit failed: count=%d, want 1", r.flagCount(c, 2))
+	}
+
+	// Reconnect with a new window_id follows curWindow.
+	if ok, err := r.svc.ClaimWindow(ctx, c, 2, "w2", true); err != nil || !ok {
+		t.Fatalf("claim w2: %v %v", ok, err)
+	}
+	*r.now = r.now.Add(11 * time.Second)
+	r.flag(t, c, 2, FlagInput{Kind: "side_panel", ClientID: "c-oldwin", WindowID: "w1", PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080})
+	if r.flagCount(c, 2) != 1 {
+		t.Fatalf("old window after takeover stored a flag")
+	}
+
+	// Fill up to MaxFlagRows (5), then verify 6th is capped.
+	for i := 2; i <= MaxFlagRows+2; i++ {
+		*r.now = r.now.Add(11 * time.Second)
+		r.flag(t, c, 2, FlagInput{
+			Kind: "side_panel", ClientID: fmt.Sprintf("c%d", i), WindowID: "w2",
+			PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080,
+		})
+	}
+	if n := r.flagCount(c, 2); n != MaxFlagRows {
+		t.Fatalf("cap failed: got %d flags, want %d", n, MaxFlagRows)
+	}
+}
+
+func TestRecordFlagIgnoredWhenExemptOffNonExamOrEnded(t *testing.T) {
+	in := FlagInput{Kind: "side_panel", ClientID: "f1", WindowID: "w1", PageW: 1500, PageH: 1080, ScreenW: 1920, ScreenH: 1080}
+
+	// Exempt student.
+	r1, c1 := examRig(t, 3, nil)
+	if _, err := r1.svc.DB.Exec(`UPDATE contest_starts SET exempt = 1 WHERE contest_id = ? AND user_id = 2`, c1.ID); err != nil {
+		t.Fatal(err)
+	}
+	r1.flag(t, c1, 2, in)
+	if r1.flagCount(c1, 2) != 0 {
+		t.Error("exempt student stored a flag")
+	}
+
+	// panel_mode == off.
+	r2, c2 := examRig(t, 3, func(e *Edit) { e.PanelMode = PanelModeOff })
+	r2.flag(t, c2, 2, in)
+	if r2.flagCount(c2, 2) != 0 {
+		t.Error("panel_mode=off stored a flag")
+	}
+
+	// Non-exam contest.
+	r3, c3 := examRig(t, 0, func(e *Edit) { e.Exam = ExamOptions{} })
+	r3.flag(t, c3, 2, in)
+	if r3.flagCount(c3, 2) != 0 {
+		t.Error("non-exam contest stored a flag")
+	}
+
+	// Ended attempt (and unstarted student 3).
+	r4, c4 := examRig(t, 0, nil)
+	r4.exit(t, c4, "e1", "w1", 0)
+	r4.flag(t, c4, 2, in)
+	r4.flag(t, c4, 3, in)
+	if r4.flagCount(c4, 2) != 0 || r4.flagCount(c4, 3) != 0 {
+		t.Error("ended or unstarted student stored a flag")
+	}
+}

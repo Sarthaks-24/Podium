@@ -98,7 +98,13 @@ type Contest struct {
 	// Graded makes the contest's results earn contest points (v2.2.0). It
 	// is chosen at creation, can change until the contest starts, and is
 	// locked from then on. Every contest older than the upgrade is ungraded.
-	Graded    bool
+	Graded bool
+	// FlagPolicy is how incoming suspicious flags arrive: FlagPolicyReview,
+	// FlagPolicyApprove or FlagPolicyDecline (v2.2.7, stage I). Staff only.
+	FlagPolicy string
+	// PanelMode controls how the exam page handles a narrowed full-screen
+	// viewport: PanelModeOff, PanelModeFlag or PanelModeCover (v2.2.7, stage I).
+	PanelMode string
 	CreatedBy int64
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -212,6 +218,49 @@ type Edit struct {
 	// Graded makes the results earn contest points. On an update it may
 	// change only before the contest starts.
 	Graded bool
+	// FlagPolicy and PanelMode control exam suspicious flags and side panel
+	// handling (v2.2.7, stage I). Blank on update preserves the stored value;
+	// both may change after start.
+	FlagPolicy string
+	PanelMode  string
+}
+
+// Incoming suspicious flag policies (v2.2.7, stage I).
+const (
+	FlagPolicyReview  = "review"
+	FlagPolicyApprove = "approve"
+	FlagPolicyDecline = "decline"
+)
+
+// ValidFlagPolicy reports whether s is one of the three flag policy values.
+func ValidFlagPolicy(s string) bool {
+	return s == FlagPolicyReview || s == FlagPolicyApprove || s == FlagPolicyDecline
+}
+
+func flagPolicyOrDefault(s string) string {
+	if s == "" {
+		return FlagPolicyReview
+	}
+	return s
+}
+
+// Side panel handling modes in exam mode (v2.2.7, stage I).
+const (
+	PanelModeOff   = "off"
+	PanelModeFlag  = "flag"
+	PanelModeCover = "cover"
+)
+
+// ValidPanelMode reports whether s is one of the three panel mode values.
+func ValidPanelMode(s string) bool {
+	return s == PanelModeOff || s == PanelModeFlag || s == PanelModeCover
+}
+
+func panelModeOrDefault(s string) string {
+	if s == "" {
+		return PanelModeFlag
+	}
+	return s
 }
 
 // The three ways a contest can show a function problem's locked code to
@@ -356,6 +405,12 @@ func (e *Edit) check() FieldErrors {
 	if e.LockedCode != "" && !ValidLockedCode(e.LockedCode) {
 		errs["locked_code"] = "Choose shown, folded or hidden."
 	}
+	if e.FlagPolicy != "" && !ValidFlagPolicy(e.FlagPolicy) {
+		errs["flag_policy"] = "Choose review, approve or decline."
+	}
+	if e.PanelMode != "" && !ValidPanelMode(e.PanelMode) {
+		errs["panel_mode"] = "Choose off, flag or cover."
+	}
 	e.ContactEmail = strings.ToLower(strings.TrimSpace(e.ContactEmail))
 	if !auth.ValidContactEmail(e.ContactEmail) {
 		errs["contact_email"] = "Enter a single email address, such as contest@college.edu."
@@ -404,12 +459,12 @@ func (s *Service) Create(ctx context.Context, e Edit, by int64, key string) (*Co
 		var id int64
 		err = tx.QueryRowContext(ctx, `INSERT INTO contests (slug, title, description_md, starts_at, ends_at,
 			freeze_minutes, published, practice_after_end, min_gap_s, max_per_problem, unlimited_submissions, languages, honour_text, hold_reveal,
-			full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded, flag_policy, panel_mode)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 			slug, e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 			e.FreezeMinutes, e.PracticeAfterEnd, e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
 			e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit,
-			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded).Scan(&id)
+			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded, flagPolicyOrDefault(e.FlagPolicy), panelModeOrDefault(e.PanelMode)).Scan(&id)
 		if db.IsUnique(err) {
 			tx.Rollback()
 			// Either the slug is taken or an earlier copy of this request
@@ -509,14 +564,20 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 	if e.LockedCode == "" {
 		e.LockedCode = c.LockedCode
 	}
+	if e.FlagPolicy == "" {
+		e.FlagPolicy = c.FlagPolicy
+	}
+	if e.PanelMode == "" {
+		e.PanelMode = c.PanelMode
+	}
 	langs, _ := json.Marshal(e.Languages)
 	_, err = tx.ExecContext(ctx, `UPDATE contests SET title = ?, description_md = ?, starts_at = ?, ends_at = ?,
 		freeze_minutes = ?, published = ?, practice_after_end = ?, min_gap_s = ?, max_per_problem = ?, unlimited_submissions = ?, languages = ?, honour_text = ?,
-		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, exam_mode = ?, exam_exit_limit = ?, exam_on_limit = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, updated_at = ? WHERE id = ?`,
+		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, exam_mode = ?, exam_exit_limit = ?, exam_on_limit = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, flag_policy = ?, panel_mode = ?, updated_at = ? WHERE id = ?`,
 		e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 		e.FreezeMinutes, e.Published, e.PracticeAfterEnd,
 		e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
-		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, s.now().UnixMilli(), id)
+		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, e.FlagPolicy, e.PanelMode, s.now().UnixMilli(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -571,7 +632,7 @@ const contestColumns = `id, slug, title, description_md, starts_at, ends_at, fre
 	languages, honour_text, editorial_md, editorial_published, paused, extended_minutes, hold_reveal, coalesce(revealed_at, 0),
 	full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, archived,
 	coalesce(created_by, 0), created_at, updated_at,
-	(SELECT coalesce(max(minutes), 0) FROM contest_extensions e WHERE e.contest_id = contests.id), audience, archived_slug, contact_email, locked_code, graded`
+	(SELECT coalesce(max(minutes), 0) FROM contest_extensions e WHERE e.contest_id = contests.id), audience, archived_slug, contact_email, locked_code, graded, flag_policy, panel_mode`
 
 func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	var c Contest
@@ -581,7 +642,7 @@ func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	err := sc.Scan(&c.ID, &c.Slug, &c.Title, &c.Description, &starts, &ends, &freeze,
 		&c.Published, &c.PracticeAfterEnd, &gap,
 		&c.MaxPerProblem, &c.UnlimitedSubmissions, &langs, &c.HonourText, &c.Editorial, &c.EditorialPublished, &c.Paused, &extended, &c.HoldReveal, &revealed,
-		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Exam.ExamMode, &c.Exam.ExamExitLimit, &c.Exam.ExamOnLimit, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded)
+		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Exam.ExamMode, &c.Exam.ExamExitLimit, &c.Exam.ExamOnLimit, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded, &c.FlagPolicy, &c.PanelMode)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

@@ -59,6 +59,8 @@ type adminContestJSON struct {
 	ContactEmail         string   `json:"contact_email"`
 	LockedCode           string   `json:"locked_code"`
 	Graded               bool     `json:"graded"`
+	FlagPolicy           string   `json:"flag_policy"`
+	PanelMode            string   `json:"panel_mode"`
 	MinGapS              int      `json:"min_gap_s"`
 	MaxPerProblem        int      `json:"max_per_problem"`
 	UnlimitedSubmissions bool     `json:"unlimited_submissions"`
@@ -103,7 +105,7 @@ func (d *Handlers) adminContestBase(c *Contest) *adminContestJSON {
 	out := &adminContestJSON{ID: c.ID, Slug: c.Slug, Title: c.Title, DescriptionMD: c.Description,
 		StartsAt: c.Schedule.StartsAt.UnixMilli(), EndsAt: c.Schedule.EndsAt.UnixMilli(), CloseAt: c.Schedule.Close().UnixMilli(),
 		FreezeMinutes: int(c.Schedule.Freeze / time.Minute), Published: c.Published,
-		PracticeAfterEnd: c.PracticeAfterEnd, Audience: c.Audience, ContactEmail: c.ContactEmail, LockedCode: c.LockedCode, Graded: c.Graded, MinGapS: int(c.MinGap / time.Second),
+		PracticeAfterEnd: c.PracticeAfterEnd, Audience: c.Audience, ContactEmail: c.ContactEmail, LockedCode: c.LockedCode, Graded: c.Graded, FlagPolicy: c.FlagPolicy, PanelMode: c.PanelMode, MinGapS: int(c.MinGap / time.Second),
 		MaxPerProblem: c.MaxPerProblem, UnlimitedSubmissions: c.UnlimitedSubmissions,
 		Languages: c.Languages, HonourText: c.HonourText, DefaultHonourText: DefaultHonour,
 		HoldReveal: c.HoldReveal, ExamOptions: c.Exam, EditorialMD: c.Editorial, EditorialPublished: c.EditorialPublished, Paused: c.Paused,
@@ -234,6 +236,8 @@ type contestEdit struct {
 	ContactEmail         string   `json:"contact_email"`
 	LockedCode           string   `json:"locked_code"`
 	Graded               bool     `json:"graded"`
+	FlagPolicy           string   `json:"flag_policy"`
+	PanelMode            string   `json:"panel_mode"`
 	ExamOptions
 }
 
@@ -242,7 +246,7 @@ func (e contestEdit) edit() Edit {
 		StartsAt: time.UnixMilli(e.StartsAt), EndsAt: time.UnixMilli(e.EndsAt),
 		FreezeMinutes: e.FreezeMinutes, Published: e.Published, PracticeAfterEnd: e.PracticeAfterEnd, MinGapS: e.MinGapS, MaxPerProblem: e.MaxPerProblem,
 		UnlimitedSubmissions: e.UnlimitedSubmissions, Languages: e.Languages,
-		HonourText: e.HonourText, HoldReveal: e.HoldReveal, Exam: e.ExamOptions, Audience: e.Audience, ContactEmail: e.ContactEmail, LockedCode: e.LockedCode, Graded: e.Graded}
+		HonourText: e.HonourText, HoldReveal: e.HoldReveal, Exam: e.ExamOptions, Audience: e.Audience, ContactEmail: e.ContactEmail, LockedCode: e.LockedCode, Graded: e.Graded, FlagPolicy: e.FlagPolicy, PanelMode: e.PanelMode}
 }
 
 func editOf(c *Contest) contestEdit {
@@ -251,7 +255,7 @@ func editOf(c *Contest) contestEdit {
 		Published: c.Published, PracticeAfterEnd: c.PracticeAfterEnd,
 		MinGapS: int(c.MinGap / time.Second), MaxPerProblem: c.MaxPerProblem, UnlimitedSubmissions: c.UnlimitedSubmissions,
 		Languages: c.Languages, HonourText: c.HonourText,
-		HoldReveal: c.HoldReveal, ExamOptions: c.Exam, Audience: c.Audience, ContactEmail: c.ContactEmail, LockedCode: c.LockedCode, Graded: c.Graded}
+		HoldReveal: c.HoldReveal, ExamOptions: c.Exam, Audience: c.Audience, ContactEmail: c.ContactEmail, LockedCode: c.LockedCode, Graded: c.Graded, FlagPolicy: c.FlagPolicy, PanelMode: c.PanelMode}
 }
 
 func (d *Handlers) CreateContest(w http.ResponseWriter, r *http.Request) {
@@ -291,9 +295,13 @@ func (d *Handlers) UpdateContest(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	if _, err := d.Contests.Update(r.Context(), c.ID, req.edit(), actor(r)); err != nil {
+	u, err := d.Contests.Update(r.Context(), c.ID, req.edit(), actor(r))
+	if err != nil {
 		d.contestEditError(w, r, req, err)
 		return
+	}
+	if u.PanelMode != c.PanelMode {
+		d.Contests.publish(r.Context(), u, false, EventContest, map[string]any{"contest": u.Slug, "contest_id": u.ID})
 	}
 	d.writeAdminContest(w, r, c.ID, http.StatusOK)
 }

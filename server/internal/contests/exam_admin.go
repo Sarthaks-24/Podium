@@ -36,6 +36,37 @@ var ErrAttemptEnded = errors.New("This attempt has ended. Use Let back in to ope
 // ErrExempt refuses changing exits allowed on a student exempt from full screen.
 var ErrExempt = errors.New("This student is exempt from full screen, so exits are not counted.")
 
+// ErrAlreadyReviewed refuses a first review on a flag that is no longer pending.
+var ErrAlreadyReviewed = errors.New("This flag was already reviewed. Reload the page to see the current state.")
+
+// ErrNotReviewed refuses editing a flag that is still pending.
+var ErrNotReviewed = errors.New("This flag has not been reviewed yet. Review it instead of editing.")
+
+// ErrNotExam refuses changing exam-only settings on a non-exam contest.
+var ErrNotExam = errors.New("Exam mode is off for this contest.")
+
+// ExamFlag is one suspicious flag row returned on the staff Exam page.
+type ExamFlag struct {
+	ID            int64  `json:"id"`
+	UserID        int64  `json:"user_id"`
+	Name          string `json:"name"`
+	Email         string `json:"email"`
+	Kind          string `json:"kind"`
+	PageW         int    `json:"page_w"`
+	PageH         int    `json:"page_h"`
+	ScreenW       int    `json:"screen_w"`
+	ScreenH       int    `json:"screen_h"`
+	At            int64  `json:"at"`
+	ClientAt      *int64 `json:"client_at"`
+	State         string `json:"state"`
+	Auto          bool   `json:"auto"`
+	ReviewedBy    *int64 `json:"reviewed_by"`
+	ReviewerName  string `json:"reviewer_name"`
+	ReviewerEmail string `json:"reviewer_email"`
+	ReviewedAt    *int64 `json:"reviewed_at"`
+	Reason        string `json:"reason"`
+}
+
 // ExamRow is one student's line on the Exam page.
 type ExamRow struct {
 	UserID     int64  `json:"user_id"`
@@ -326,7 +357,7 @@ func (d *Handlers) ExamPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"exam_mode": c.Exam.ExamMode, "limit": c.Exam.ExamExitLimit,
-		"on_limit": c.Exam.ExamOnLimit, "students": rows})
+		"on_limit": c.Exam.ExamOnLimit, "panel_mode": c.PanelMode, "flag_policy": c.FlagPolicy, "max_flags": MaxFlagRows, "students": rows})
 }
 
 // LetBackExam is POST admin/contests/{id}/exam/{user}/let-back.
@@ -436,4 +467,297 @@ func (d *Handlers) SetExamOnLimit(w http.ResponseWriter, r *http.Request) {
 		d.Contests.publish(r.Context(), c, false, EventContest, map[string]any{"contest": c.Slug, "contest_id": c.ID})
 	}
 	d.examDone(w, r, c, 0, AuditExamOnLimit, err)
+}
+
+const examFlagSelect = `SELECT f.id, f.user_id, u.name, u.email, f.kind, f.page_w, f.page_h, f.screen_w, f.screen_h,
+	f.at, f.client_at, f.state, f.auto, f.reviewed_by, coalesce(r.name, ''), coalesce(r.email, ''), f.reviewed_at, f.reason
+	FROM exam_flags f
+	JOIN users u ON u.id = f.user_id
+	LEFT JOIN users r ON r.id = f.reviewed_by`
+
+func scanExamFlag(sc interface{ Scan(...any) error }) (ExamFlag, error) {
+	var f ExamFlag
+	var clientAt, revBy, revAt sql.NullInt64
+	var auto int
+	if err := sc.Scan(&f.ID, &f.UserID, &f.Name, &f.Email, &f.Kind, &f.PageW, &f.PageH, &f.ScreenW, &f.ScreenH,
+		&f.At, &clientAt, &f.State, &auto, &revBy, &f.ReviewerName, &f.ReviewerEmail, &revAt, &f.Reason); err != nil {
+		return ExamFlag{}, err
+	}
+	f.Auto = auto != 0
+	if clientAt.Valid {
+		v := clientAt.Int64
+		f.ClientAt = &v
+	}
+	if revBy.Valid {
+		v := revBy.Int64
+		f.ReviewedBy = &v
+	}
+	if revAt.Valid {
+		v := revAt.Int64
+		f.ReviewedAt = &v
+	}
+	return f, nil
+}
+
+// ExamFlags returns every pending flag and the newest 200 reviewed flags for c,
+// pending first then newest first, plus the total stored flag count.
+func (s *Service) ExamFlags(ctx context.Context, contestID int64) ([]ExamFlag, int, error) {
+	var total int
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM exam_flags WHERE contest_id = ?`, contestID).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("exam flags total: %w", err)
+	}
+	out := []ExamFlag{}
+	appendQuery := func(q string, args ...any) error {
+		rows, err := s.DB.QueryContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			f, err := scanExamFlag(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, f)
+		}
+		return rows.Err()
+	}
+	if err := appendQuery(examFlagSelect+` WHERE f.contest_id = ? AND f.state = 'pending' ORDER BY f.at DESC, f.id DESC`, contestID); err != nil {
+		return nil, 0, fmt.Errorf("exam flags pending: %w", err)
+	}
+	if err := appendQuery(examFlagSelect+` WHERE f.contest_id = ? AND f.state <> 'pending' ORDER BY f.at DESC, f.id DESC LIMIT 200`, contestID); err != nil {
+		return nil, 0, fmt.Errorf("exam flags reviewed: %w", err)
+	}
+	return out, total, nil
+}
+
+func (s *Service) getExamFlag(ctx context.Context, contestID, flagID int64) (ExamFlag, error) {
+	f, err := scanExamFlag(s.DB.QueryRowContext(ctx, examFlagSelect+` WHERE f.contest_id = ? AND f.id = ?`, contestID, flagID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ExamFlag{}, ErrNotFound
+	}
+	return f, err
+}
+
+// ReviewFlag records the first human review of a pending flag (V227-62, Q23
+// default: organisers review state = 'pending' only; admins/owners edit
+// reviewed or auto-triaged rows through EditFlagReview).
+func (s *Service) ReviewFlag(ctx context.Context, c *Contest, flagID int64, state, reason string, by Actor) (ExamFlag, error) {
+	reason, err := examReason(reason)
+	if err != nil {
+		return ExamFlag{}, err
+	}
+	nowMS := s.now().UnixMilli()
+	err = s.audited(ctx, c.ID, by, AuditExamFlagReviewed, func(tx *sql.Tx) (any, bool, error) {
+		var userID int64
+		var kind, curState string
+		if err := tx.QueryRowContext(ctx, `SELECT user_id, kind, state FROM exam_flags WHERE id = ? AND contest_id = ?`,
+			flagID, c.ID).Scan(&userID, &kind, &curState); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, false, ErrNotFound
+			}
+			return nil, false, err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE exam_flags SET state = ?, auto = 0, reviewed_by = ?, reviewed_at = ?, reason = ?
+			WHERE id = ? AND contest_id = ? AND state = 'pending'`,
+			state, by.ID, nowMS, reason, flagID, c.ID)
+		if err != nil {
+			return nil, false, err
+		}
+		n, _ := res.RowsAffected()
+		if n == 0 {
+			return nil, false, ErrAlreadyReviewed
+		}
+		return map[string]any{"flag_id": flagID, "user_id": userID, "kind": kind, "state": state, "reason": reason}, true, nil
+	})
+	if err != nil {
+		return ExamFlag{}, err
+	}
+	return s.getExamFlag(ctx, c.ID, flagID)
+}
+
+// EditFlagReview lets an admin or the owner change a reviewed flag (human
+// auto = 0 or automatic auto = 1, V227-100). Pending flags return ErrNotReviewed.
+func (s *Service) EditFlagReview(ctx context.Context, c *Contest, flagID int64, state, reason string, by Actor) (ExamFlag, error) {
+	reason, err := examReason(reason)
+	if err != nil {
+		return ExamFlag{}, err
+	}
+	nowMS := s.now().UnixMilli()
+	err = s.audited(ctx, c.ID, by, AuditExamFlagEdited, func(tx *sql.Tx) (any, bool, error) {
+		var userID int64
+		var kind, fromState string
+		var auto int
+		if err := tx.QueryRowContext(ctx, `SELECT user_id, kind, state, auto FROM exam_flags WHERE id = ? AND contest_id = ?`,
+			flagID, c.ID).Scan(&userID, &kind, &fromState, &auto); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, false, ErrNotFound
+			}
+			return nil, false, err
+		}
+		if fromState == "pending" {
+			return nil, false, ErrNotReviewed
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE exam_flags SET state = ?, auto = 0, reviewed_by = ?, reviewed_at = ?, reason = ?
+			WHERE id = ? AND contest_id = ?`,
+			state, by.ID, nowMS, reason, flagID, c.ID); err != nil {
+			return nil, false, err
+		}
+		return map[string]any{
+			"flag_id":  flagID,
+			"user_id":  userID,
+			"kind":     kind,
+			"from":     fromState,
+			"to":       state,
+			"was_auto": auto != 0,
+			"reason":   reason,
+		}, true, nil
+	})
+	if err != nil {
+		return ExamFlag{}, err
+	}
+	return s.getExamFlag(ctx, c.ID, flagID)
+}
+
+// SetPanelMode switches a contest's live side-panel mode (off, flag or cover)
+// and writes an AuditExamPanelMode row. Refuses non-exam contests with ErrNotExam.
+func (s *Service) SetPanelMode(ctx context.Context, c *Contest, mode, reason string, by Actor) error {
+	if !ValidPanelMode(mode) {
+		return FieldErrors{"panel_mode": "Choose off, flag or cover."}
+	}
+	reason, err := examReason(reason)
+	if err != nil {
+		return err
+	}
+	err = s.audited(ctx, c.ID, by, AuditExamPanelMode, func(tx *sql.Tx) (any, bool, error) {
+		var examMode int
+		var from string
+		if err := tx.QueryRowContext(ctx, `SELECT exam_mode, panel_mode FROM contests WHERE id = ?`, c.ID).Scan(&examMode, &from); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, false, ErrNotFound
+			}
+			return nil, false, err
+		}
+		if examMode == 0 {
+			return nil, false, ErrNotExam
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE contests SET panel_mode = ?, updated_at = ? WHERE id = ?`, mode, s.now().UnixMilli(), c.ID); err != nil {
+			return nil, false, err
+		}
+		return map[string]any{"from": from, "to": mode, "reason": reason}, true, nil
+	})
+	if err == nil {
+		s.changed(c.ID)
+	}
+	return err
+}
+
+// ListExamFlags is GET /api/admin/contests/{id}/exam/flags.
+func (d *Handlers) ListExamFlags(w http.ResponseWriter, r *http.Request) {
+	c, ok := d.OrganisedContest(w, r)
+	if !ok {
+		return
+	}
+	flags, total, err := d.Contests.ExamFlags(r.Context(), c.ID)
+	if err != nil {
+		d.contestError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"flags": flags, "total": total})
+}
+
+// ReviewExamFlag is POST /api/admin/contests/{id}/exam/flags/{flag}/review.
+func (d *Handlers) ReviewExamFlag(w http.ResponseWriter, r *http.Request) {
+	c, ok := d.OrganisedContest(w, r)
+	if !ok {
+		return
+	}
+	flagID, ok := httpx.ParseID(r.PathValue("flag"))
+	if !ok {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "There is no such suspicious flag in this contest.")
+		return
+	}
+	var req struct {
+		State  string `json:"state"`
+		Reason string `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.State != "approved" && req.State != "declined" {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_flag", "Choose approved or declined.")
+		return
+	}
+	out, err := d.Contests.ReviewFlag(r.Context(), c, flagID, req.State, req.Reason, actor(r))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "There is no such suspicious flag in this contest.")
+	case errors.Is(err, ErrAlreadyReviewed):
+		httpx.WriteError(w, http.StatusConflict, "already_reviewed", err.Error())
+	case err != nil:
+		d.contestError(w, r, err)
+	default:
+		d.Log.Info("exam flag reviewed", "by", auth.UserFrom(r.Context()).ID, "contest_id", c.ID, "flag_id", flagID, "state", req.State)
+		httpx.WriteJSON(w, http.StatusOK, out)
+	}
+}
+
+// EditExamFlagReview is PUT /api/admin/contests/{id}/exam/flags/{flag}/edit.
+func (d *Handlers) EditExamFlagReview(w http.ResponseWriter, r *http.Request) {
+	c, ok := d.OrganisedContest(w, r)
+	if !ok {
+		return
+	}
+	flagID, ok := httpx.ParseID(r.PathValue("flag"))
+	if !ok {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "There is no such suspicious flag in this contest.")
+		return
+	}
+	var req struct {
+		State  string `json:"state"`
+		Reason string `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.State != "approved" && req.State != "declined" {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_flag", "Choose approved or declined.")
+		return
+	}
+	out, err := d.Contests.EditFlagReview(r.Context(), c, flagID, req.State, req.Reason, actor(r))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "There is no such suspicious flag in this contest.")
+	case errors.Is(err, ErrNotReviewed):
+		httpx.WriteError(w, http.StatusConflict, "not_reviewed", err.Error())
+	case err != nil:
+		d.contestError(w, r, err)
+	default:
+		d.Log.Info("exam flag edited", "by", auth.UserFrom(r.Context()).ID, "contest_id", c.ID, "flag_id", flagID, "state", req.State)
+		httpx.WriteJSON(w, http.StatusOK, out)
+	}
+}
+
+// SetExamPanelMode is PUT /api/admin/contests/{id}/exam/panel-mode.
+func (d *Handlers) SetExamPanelMode(w http.ResponseWriter, r *http.Request) {
+	c, ok := d.OrganisedContest(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		PanelMode string `json:"panel_mode"`
+		Reason    string `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	err := d.Contests.SetPanelMode(r.Context(), c, req.PanelMode, req.Reason, actor(r))
+	if errors.Is(err, ErrNotExam) {
+		httpx.WriteError(w, http.StatusConflict, "not_exam", err.Error())
+		return
+	}
+	if err == nil {
+		d.Contests.publish(r.Context(), c, false, EventContest, map[string]any{"contest": c.Slug, "contest_id": c.ID})
+	}
+	d.examDone(w, r, c, 0, AuditExamPanelMode, err)
 }

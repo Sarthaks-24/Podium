@@ -78,6 +78,7 @@ func TestContestAuthorizationMatrix(t *testing.T) {
 		{"standings", "GET", "/api/contests/matrix-contest/standings", "view"},
 		{"console", "GET", fmt.Sprintf("/api/admin/contests/%d", contestID), "manage"},
 		{"export", "GET", fmt.Sprintf("/api/admin/contests/%d/export.csv", contestID), "manage"},
+		{"edit flag review", "PUT", fmt.Sprintf("/api/admin/contests/%d/exam/flags/999/edit", contestID), "admin_flag_edit"},
 		{"source", "GET", fmt.Sprintf("/api/submissions/%d", submissionID), "source"},
 		{"per-person submissions", "GET", fmt.Sprintf("/api/admin/people/%d/submissions", otherStudent.userID()), "people"},
 		{"start", "POST", "/api/contests/matrix-contest/start", "participate"},
@@ -105,6 +106,11 @@ func TestContestAuthorizationMatrix(t *testing.T) {
 				if actor.name == "admin" || actor.name == "owner" {
 					want = http.StatusOK
 				}
+			case "admin_flag_edit":
+				want = http.StatusForbidden
+				if actor.name == "admin" || actor.name == "owner" {
+					want = http.StatusNotFound
+				}
 			case "participate":
 				if actor.name != "student" {
 					want = http.StatusNotFound
@@ -115,6 +121,10 @@ func TestContestAuthorizationMatrix(t *testing.T) {
 			body := map[string]any{}
 			if route.name == "start" {
 				body["accept_honour"] = true
+			}
+			if route.class == "admin_flag_edit" {
+				body["state"] = "approved"
+				body["reason"] = "Admin flag review edit authorization check"
 			}
 			code, _ := actor.user.do(route.method, route.path, body, s.srv.URL)
 			if code != want {
