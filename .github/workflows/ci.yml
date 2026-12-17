@@ -132,6 +132,9 @@ jobs:
       # The browser is cached per Playwright version; its system libraries are not.
       - id: pw
         run: echo "version=$(cd web && node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      # The runner image lists Microsoft's apt repository, which nothing here
+      # needs; when it answers 403 every apt update fails (2026-12-17).
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
       - id: pw-cache
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
