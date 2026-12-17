@@ -48,16 +48,18 @@ async function open(page: Page, width = 1440, workspace: Json = fn(), extra: { s
 }
 
 /**
- * Types at the end of the code. The first key edits the starting form, so the
- * choice unmounts and the editor moves up; keys sent back to back during that
- * shift can land one character early in CI ("/ mine/"), so the rest waits for it.
+ * Types at the end of the code. The first visible character edits the starting
+ * form (blank lines do not), so the choice unmounts and the editor moves up;
+ * keys sent back to back during that shift can land one character early in CI
+ * ("/ mine/"), so the rest waits for it.
  */
 async function typeInCode(page: Page, text: string) {
   await codeEditor(page).click();
   await page.keyboard.press('Control+End');
-  await page.keyboard.type(text.slice(0, 1));
+  const first = text.search(/\S/) + 1;
+  await page.keyboard.type(text.slice(0, first));
   await expect(choice(page)).toHaveCount(0);
-  await page.keyboard.type(text.slice(1));
+  await page.keyboard.type(text.slice(first));
 }
 
 test('no markers means no choice and the same Reset confirm', async ({ page }) => {
