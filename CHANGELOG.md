@@ -4,7 +4,7 @@ Dated entries per release. Unreleased work is listed at the top.
 
 Releases are numbered from `v2.0.0`. The builds before it were never released; these entries call them v1.0 (first called v1), v1.1 (v2), v1.2 (v3), v1.3 (v4) and v1.4 (v4.01). Decision ids (`V3-n`, `V4-n`) and migration file names keep the old names.
 
-## v2.2.7 (unreleased)
+## v2.2.7 (2026-12-17)
 
 v2.2.7 hardens exam integrity (unselectable statement text, statement unmounting under exam covers, side-panel suspicious flags with staff review and live `panel_mode`), applies internal security audit fixes, adds a `javac` AppCDS class archive, and fixes false Litestream bucket-unreachable alerts. It adds additive migration `0024_v227_flags` and keeps judge protocol 4: see "Upgrading to v2.2.7" in `docs/OPERATIONS.md`. Because the previous release refuses a database that records `0024_v227_flags`, rolling back past the upgrade restores the pre-upgrade database backup and loses data written since.
 
@@ -28,7 +28,7 @@ v2.2.7 hardens exam integrity (unselectable statement text, statement unmounting
 
 Fixes found by an internal security audit:
 
-- Updated Go toolchain to `1.27.5` and updated dev npm dependencies (`minimatch`) so `govulncheck` and `npm audit` report zero findings.
+- Updated Go toolchain to `1.27.5` and updated dev npm dependencies (`minimatch`, and `vite` to 8.3.8 for a critical dev-server advisory, GHSA-p4f5-76q4-ffq7) so `govulncheck` and `npm audit` report zero findings.
 - Raised `podium-judge.service` `LimitNOFILE` to `65536` and added a 1,500-nested-directory case to the hostile suite.
 - Disabled `io_uring` via `/etc/sysctl.d/91-podium-isolate.conf` (`kernel.io_uring_disabled = 2`, applied on install and upgrade), reported `io_uring_disabled` and `apparmor_restrict_unprivileged_userns` in `install.sh verify`, and added `io_uring_setup` and `unshare(CLONE_NEWUSER)` hostile cases.
 - Verified isolate mounts a private per-run `/dev/shm` tmpfs and added a two-run `/dev/shm` isolation check to the hostile suite.
