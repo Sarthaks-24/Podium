@@ -2,7 +2,7 @@
 
 What to check before a contest, what to watch and do during it, and what to finish afterwards, with the commands. Installation, configuration and backups are in `docs/OPERATIONS.md`; the routes behind every button are in `docs/API.md`. The last two sections are the restore procedure and the dry run with real students that should come before the first large contest.
 
-Status (2026-11-15): releases `v2.0.0` to `v2.0.2` have run on the production VM; no real contest has run on it yet, and the drills in "Proving the safety net" are marked "not yet proven on the VM" where they have not run. The checklists come from the code, the WSL2 tests and the load test on a desktop. Sections that depend on a drill are marked "not yet proven on the VM"; tick a box here only from a real contest or a drill note.
+Status (2026-12-17): releases up to `v2.2.6` have run on the production VM; `v2.2.7` is built on `main`. Sections in "Proving the safety net" that depend on a VM drill are marked "not yet proven on the VM"; tick a box here only from a real contest or a drill note.
 
 Two people make contest day easy: one on the contest's Live tab in the browser (clarifications, announcements, the board), one with an SSH session on the VM (the metrics, the logs, the services). One person can do both for a small class. Organisers, admins and owners run contests; students never see an organiser screen.
 
@@ -35,7 +35,7 @@ Security checks (security council, 2026-10-18):
 
 - Check the server's mode and organisers: `systemctl show podium-server -p Environment` (no `PODIUM_MODE=testing`) and `sqlite3 /var/lib/podium/db/podium.db "SELECT email, role, google_sub IS NOT NULL AS linked FROM users WHERE role <> 'student'"`.
 - Setter checklist (`docs/AUTHORING.md`, "Before a contest"): reference and a known-wrong solution judged live for every problem, at least half the tests cross-checked, a person's solution for every AI problem.
-- Do not give students the organiser role to help run a contest: an organiser sees every problem and every result. An admin can also manage students and organisers on the Dashboard. Per-contest organiser roles were removed in v1.2 (V3-4).
+- Do not give students the organiser role to help run a contest: an organiser sees every problem in the bank. Contest management is scoped to the organisers listed on that contest (plus admins and the owner), and only the contest's creator, admins and the owner may change who is listed on a contest.
 - After the contest, store the JSON export (it carries the audit log) and its SHA-256 off the server.
 
 ## One hour before
@@ -62,6 +62,8 @@ Every 10 minutes, or whenever something feels slow: the metrics watch loop (`doc
 | `heap_mb` | under 100 | over 200 (the server unit is capped at 300 MB): note it and tell the developer after the contest |
 
 The feed on Live shows submissions as they arrive and their verdicts; the board header shows `judging_remaining`.
+
+When exam mode is on, keep the **Exam** tab (`/admin/contests/{id}/exam`) open alongside Live to watch student states, exit counts, signs, and **Suspicious flags** (from browser side panels opened in full screen). Use **Let back in**, **Change exits allowed**, **Reset exits**, **Exempt from full screen**, **Switch to record only**, or **Side panel check** (`Off`, `Flag for review`, `Block and flag`) as needed with a 10 to 500 character reason; review pending flags with **Approve flag** or **Disagree with flag** (only admins and the owner can **Edit review** on reviewed or auto-triaged rows). See `docs/OPERATIONS.md`, "Exam mode" for the full exam playbook.
 
 Live's top line says how it is going in one sentence, for example "Live, 31 started, 2 questions waiting, judge fine." Trouble comes first: "Judge not seen for 3 minutes." when no judge has asked for work for over a minute, or "The oldest submission has waited 2 minutes for the judge." Banners under it appear only when something needs action (a problem edited since students got it, judge errors, a judge not taking work). Unanswered questions sit at the top of the Questions column and their count is in the browser tab's title, "(2) Live".
 

@@ -16,7 +16,7 @@ students and admins (browser)
 
 The design floor is a VM with 2 GB of RAM: every dependency has to fit there, and that constraint drives most choices below. The production machine is a Google Cloud e2-standard-2 with 2 vCPUs and 8 GB (see "Safe to run: deploys, backups and alerts"), and the target on it is 700+ students in one contest.
 
-This file describes the code on `main` (2026-11-05): v1.2 plus the v1.3 and v1.4 changes, which name their decision (V4-n) where they change a choice. The first release, `v2.0.0` codename Billota (V4-27, which settles D236; `UPGRADES_FROM` in the `Makefile` is set to it), was installed on a fresh VM on 2026-11-04; nothing earlier was ever installed, so there is no upgrade from v1.1 (V3-12). Builds before `v2.0.0` are named v1.0 to v1.4 (README, "Version names"); decision ids keep their old `V3-n` and `V4-n` prefixes. "The v1.2 choices" near the end says what was cut from v1.1 and why.
+This file describes the code on `main` (2026-12-17): v1.2 through v2.2.7, naming decision ids (`V3-n`, `V4-n`, `V225-n`, `V226-n`, `V227-n`) where a choice changed. The first release, `v2.0.0` codename Billota (V4-27, which settles D236; `UPGRADES_FROM` in the `Makefile` is set to it), was installed on a fresh VM on 2026-11-04; nothing earlier was ever installed, so there is no upgrade from v1.1 (V3-12). Builds before `v2.0.0` are named v1.0 to v1.4 (README, "Version names"); decision ids keep their old `V3-n` and `V4-n` prefixes. "The v1.2 choices" near the end says what was cut from v1.1 and why.
 
 ## Services
 
@@ -47,9 +47,13 @@ Server packages (`server/internal`):
 | `judge` | sandbox driver, verdicts, built-in and testlib checkers |
 | `judge/calib` | host calibration and the hostile-program suite |
 | `worker` | the judge's claim loop, blob cache, compile cache, and the validate, run, submit, generate and generate_inputs jobs |
-| `contests` | schedules, access, standings, clarifications, export, integrity retention; the contest audit, pins by revision, queue health |
+| `contests` | schedules, access, standings, clarifications, export, exam mode and suspicious flags, integrity retention; the contest audit, pins by revision, queue health |
+| `battles` | head-to-head battle rooms, Elo ratings, battle names and leaderboards |
+| `points` | graded contest point awards, adjustments and leaderboards |
+| `export` | read-only personal data export (JSON and zip of formula-neutralized CSVs plus own code) |
 | `integrity` | the similarity check after a contest (lexers, winnowing, signals), the pairs export, one decision per student, and the retention of checks |
 | `retention` | how long each kind of data is kept (`periods.go`) and the run payload step of the retention pass |
+| `safego` | panic-recovering goroutine helper for background work |
 | `schedule` | the one scheduler that runs the server's background jobs (job sweep, session sweep, AI key sweep, retention) |
 | `ai` | the AI wizard's model side: the in-memory key store, the Anthropic, OpenAI and Gemini clients, one Chat Completions client for the fixed list of other hosts (OpenRouter, Groq), the problem schema and prompts, answer checks; the testing-mode fake is in `ai/fakeai`, built only with the tag `fakeai` |
 | `buildinfo` | what a build is: version, commit, date (set by `make release`), schema and judge protocol, for `-version` and the release `MANIFEST` |

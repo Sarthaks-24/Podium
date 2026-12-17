@@ -1,10 +1,10 @@
 # podium
 
-A self-hosted platform for weekly programming contests at a college. Students sign in with their college Google account, solve problems in C++, Java, Python or JavaScript, and get IOI-style partial scores from a sandboxed judge. A live leaderboard freezes near the end and is revealed afterwards. Contests support exam mode (full screen, exit limits, one window at a time, and a staff Exam page) and unlimited submissions with a minimum wait between submits. Organisers write problems by hand, from a problem pack, or with an AI assistant that uses a temporary key; admins and owners can accept validated AI drafts without review. Only people on the sign-in list get in; admins and the owner manage accounts, bans, and personal data exports on the Dashboard.
+A self-hosted platform for weekly programming contests at a college. Students sign in with their college Google account, solve problems in C++, Java, Python or JavaScript, and get IOI-style partial scores from a sandboxed judge. A live leaderboard freezes near the end and is revealed afterwards. Contests support exam mode (full screen, exit limits, unselectable statement text, statement hiding under covers, side-panel suspicious flags with staff review and live `panel_mode`, one window at a time, and a staff Exam page) and unlimited submissions with a minimum wait between submits. Organisers write problems by hand, from a problem pack, or with an AI assistant that uses a temporary key; admins and owners can accept validated AI drafts without review. Only people on the sign-in list get in; admins and the owner manage accounts, bans, and personal data exports on the Dashboard.
 
 Everything runs on one small Linux VM (Ubuntu 24.04, amd64 or arm64). The design floor is 2 GB of RAM, so every dependency has to fit there; production is a Google Cloud e2-standard-2 with 2 vCPUs and 8 GB. A 700 student k6 load test on a 2 vCPU, 8 GB test VM (2026-11-14) gave a p95 of 276 ms with no failed requests (`docs/OPERATIONS.md`, "Replay corpus and speed comparison").
 
-Status (2026-12-03): `v2.1.1` Billota is live on a Google Cloud VM at podium-sst.tech (V4-26, see `docs/OPERATIONS.md`, "Google Cloud"). `v2.2.5` (AI draft acceptance without review, bulk tag removal, unlimited submissions, staff in battles, unified bans, exam mode and personal data export) is built on `main` and ready for the VM drill. `CHANGELOG.md` lists what changed in each release, and `docs/` describes the code on `main`.
+Status (2026-12-17): `v2.2.6` Billota is live on a Google Cloud VM at [podium-sst.tech](https://podium-sst.tech) (V4-26, see `docs/OPERATIONS.md`, "Google Cloud"). `v2.2.7` (unselectable statement text, exam cover statement hiding, side-panel suspicious flags with staff review and live `panel_mode`, `javac` AppCDS class archive, Litestream B2 list-v2 fix, and internal security audit fixes) is built on `main` and ready for the owner's release ship. `CHANGELOG.md` lists what changed in each release, and `docs/` describes the code on `main`.
 
 **Version names.** Releases are numbered from `v2.0.0`. The builds before it were never released, and the docs give them `v1.x` names:
 
@@ -21,14 +21,38 @@ Decision ids keep their old prefixes (`V3-12`, `V4-27`), and so do migration fil
 
 ## How it fits together
 
+```mermaid
+flowchart LR
+  Browser["Browser (students and staff)"] -->|HTTPS| Caddy["Caddy (TLS, timeouts, body limits)"]
+  Caddy -->|"127.0.0.1:8080"| Server["podium-server (API, SSE, embedded web app, queue)"]
+  Server --> SQLite["SQLite (WAL)"]
+  SQLite --> Litestream["Litestream (continuous replica)"]
+  Litestream --> B2["Backblaze B2"]
+  Judge["podium-judge (judge user, no DB access)"] -->|"127.0.0.1:8081 HTTP + token"| Server
+  Judge --> Isolate["isolate (fresh sandbox per compile and test)"]
+```
+
+### Tech stack
+
+| Layer | Choice | Why |
+|---|---|---|
+| Server | Go (`net/http` standard library, static binary) | Fits comfortably inside the 2 GB RAM floor, embeds the built web app, and deploys as one binary with no runtime dependencies. |
+| Judge sandbox | `podium-judge` + [isolate](https://github.com/ioi/isolate) | Separates untrusted code execution under a dedicated `judge` user with no database access, using namespaces, cgroups and rlimits per compile and per test. |
+| Database and backups | SQLite in WAL mode + Litestream + nightly backup | Single-file ACID storage with no database daemon on a small VM, continuous streaming replication to Backblaze B2, and a local plus offsite nightly copy. |
+| Web app | Svelte 5 + Vite | Compiles to small static assets embedded in `podium-server` within a 120 kB gzip student first-load JS budget, with exam and staff screens lazy-loaded. |
+| Reverse proxy | Caddy | Automatic HTTPS certificates, compression, header and body timeouts, and per-route request body size limits in front of loopback `podium-server`. |
+| Process management | systemd | Dedicated units (`podium-server`, `podium-judge`, `podium-litestream`, `podium-backup`, `podium-check`) with cgroup memory caps, `LimitNOFILE=65536`, and ordered restarts. |
+
+### Repository layout
+
 | Part | What it is |
 |---|---|
 | `server/cmd/podium-server` | Go web server: JSON API, live updates, the embedded web app, the judge queue. SQLite in WAL mode. |
 | `server/cmd/podium-judge` | Go judge worker. Pulls jobs from the server's loopback judge API and runs every compile and run inside [isolate](https://github.com/ioi/isolate). Never touches the database. |
 | `web/` | Svelte 5 single-page app, built to static files and embedded in the server binary. |
-| `deploy/` | `install.sh`, systemd units, Caddyfile for the VM. |
+| `deploy/` | `install.sh`, systemd units, Caddyfile, backup/restore/check scripts for the VM. |
 | `problems/` | Example problem packs that pass validation. |
-| `tools/` | Scripts behind `make dev-test`, `make sandbox-test` and `make calibrate`. |
+| `tools/` | Scripts behind `make dev-test`, `make sandbox-test`, `make calibrate` and `make check`. |
 
 Details and the reasoning behind each choice: `docs/ARCHITECTURE.md`.
 

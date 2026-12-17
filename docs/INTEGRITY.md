@@ -20,16 +20,17 @@ Students are told all of this on the honour-code screen before they start.
 | Paste sizes, and when the page lost and regained focus | Webcam, microphone, screen |
 | A second browser opening the same contest at the same time | Other tabs or applications (unless the exam option counts tab switches) |
 | With the exam option "full screen on start", each time the student left full screen | |
+| In exam mode with side panel check on (`flag` or `cover`), viewport and screen dimensions when a side panel is open in full screen (up to 5 flags per student per contest) | Screen contents, webcam, microphone |
 | A keyed hash of IP address and browser (never the address itself) | The IP address in readable form |
 
-Integrity records are deleted 180 days after the contest ends. The checks' results (runs and signals) go at the same time. Decisions and their reasons are kept.
+Integrity records (including exam exits, exam signs and suspicious flags) are deleted 180 days after the contest ends. The checks' results (runs and signals) go at the same time. Decisions and their reasons are kept.
 
 ## Organisers and the record
 
 Integrity is also about the people running the contest. A dispute about a grade has to be settled from facts, so:
 
 - **The audit log.** Every organiser action that can change results is written to the contest's audit log with who did it and when: settings (each field, from and to), problems, "Update students now", extra time, extend, pause and resume, rejudges, the reveal, the editorial, archiving, integrity decisions, and an admin's reason to use an AI problem as written. Nothing can edit or delete a row, not even the server (database triggers refuse it). Live shows the log under History of changes, and the JSON export carries it. Store the export, and its SHA-256, off the server after each contest.
-- **Only organisers and above organise.** Every organiser screen and route needs the organiser role or above (organiser, admin, owner); there are no per-contest organisers or student assistants. A student gets 403 on an organiser route before any contest is read, so a student who helps run a contest has no window onto hidden tests or classmates' results. Extra time can only go to a student who took part.
+- **Only organisers and above organise.** Every organiser screen and route needs the organiser role or above (organiser, admin, owner); there are no student assistants. Contest management is scoped to the organisers listed on that contest (plus admins and the owner), and only the contest's creator, admins and the owner can change who is listed. A student gets 403 on an organiser route before any contest is read, so a student who helps run a contest has no window onto hidden tests or classmates' results. Extra time can only go to a student who took part.
 - **Shared lab PCs.** Sign-in accepts only a Google sign-in from the last 5 minutes, Podium's cookie ends when the browser closes, and every session ends 12 hours after sign-in at the latest. Still: give each lab slot a browser guest profile (or a kiosk profile that is wiped on exit), and ask students to sign out of Podium and of Google before they leave. An admin or an owner can end a student's or an organiser's sessions, or disable the account, on the Dashboard (Sign-in tab); only an owner can do it to an admin or an owner; a disabled student's next request is refused and their open contest page loses its live updates within 25 seconds.
 
 ## The checks
@@ -97,6 +98,7 @@ No tool reliably tells AI-written code from a student's own: detectors are wrong
 
 - **Prevention:** every contest starts at one time for everyone; run it in a lab with an invigilator for anything that matters. The honour code states the rule, and the exam options (full screen on start, counting tab switches, blocking paste into the editor and copy out of the statement) are there when an examination wants them. All are off by default; Setup has them under Advanced.
 - **Indirect evidence:** large pastes, a full score far faster than the class, and clusters of near-identical code (students who asked the same model often submit the same program).
+- **Side panel flags (exam mode, v2.2.7):** when a student stays in full screen with a browser side panel open for 1 s, Podium records a suspicious flag with viewport and screen dimensions on the **Exam** tab (never counting an exit or changing scores). A flag is evidence to check with the student, never a verdict. Organisers, admins and the owner review pending flags (`Approve flag` or `Disagree with flag` with a 10 to 500 character reason); only admins and the owner can edit a submitted or automatic review. Students never see flags, states or review reasons in the product UI (their personal data export separately lists their own stored flags with dimensions and state, without staff reasons or reviewer ids).
 - **Verification:** the reliable check is a conversation. Ask the student to explain their program, or to change it in front of you.
 
 ## Policy template
