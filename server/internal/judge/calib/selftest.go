@@ -133,7 +133,7 @@ func JavaCDSSelfTest(ctx context.Context, r *judge.Runner, dir string, uid, box 
 	case err != nil:
 		fmt.Fprintf(w, "FAIL Java class archive: %v\n", err)
 	case !used:
-		fmt.Fprintf(w, "FAIL Java class archive: javac -Xshare:on did not use it: %s\n", why)
+		fmt.Fprintf(w, "FAIL Java class archive: javac -J-Xshare:on did not use it: %s\n", why)
 	default:
 		fmt.Fprintln(w, "PASS Java class archive: javac loads it with the student compile command")
 		return 0

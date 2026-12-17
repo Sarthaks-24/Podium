@@ -64,7 +64,7 @@ cleanup() {
   wait 2>/dev/null || true
   rm -rf "$state"
 }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
 
 listen="127.0.0.1:18090"
 judge_listen="127.0.0.1:18091"

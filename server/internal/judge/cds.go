@@ -76,7 +76,7 @@ func javaCDSProbeArgs(compileArgs []string) []string {
 		if slices.Contains(javaCDSLogOffFlags, a) {
 			continue
 		}
-		if a == "-encoding" {
+		if a == Languages["java21"].Source {
 			out = append(out, "-J-Xshare:on")
 		}
 		out = append(out, a)
@@ -88,6 +88,7 @@ func javaCDSProbeArgs(compileArgs []string) []string {
 // as root so the directory and archive are root-owned and read-only to
 // everyone else. The archive appears atomically via rename.
 func BuildJavaCDS(ctx context.Context, dir string) error {
+	dir = filepath.Clean(dir)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
@@ -136,6 +137,7 @@ func BuildJavaCDS(ctx context.Context, dir string) error {
 // a symbolic link, neither is writable by the group or others, and javac.jsa
 // is a regular file.
 func CheckJavaCDSFiles(dir string, uid int) error {
+	dir = filepath.Clean(dir)
 	jsa := filepath.Join(dir, javaCDSFile)
 	for _, p := range []string{dir, jsa} {
 		fi, err := os.Lstat(p)
@@ -144,6 +146,9 @@ func CheckJavaCDSFiles(dir string, uid int) error {
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("Java class archive: %s is a symbolic link", p)
+		}
+		if p == dir && !fi.IsDir() {
+			return fmt.Errorf("Java class archive: %s is not a directory", p)
 		}
 		if p == jsa && !fi.Mode().IsRegular() {
 			return fmt.Errorf("Java class archive: %s is not a regular file", p)
