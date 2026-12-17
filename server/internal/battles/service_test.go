@@ -12,6 +12,7 @@ import (
 
 	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 	"github.com/Sarthaks-24/podium/internal/db/migrations"
 	"github.com/Sarthaks-24/podium/internal/problems"
 )
@@ -24,15 +25,7 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "b.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "b.db"))
 	if _, err := d.Exec(`INSERT INTO users (id, email, name, role, created_at) VALUES (1, 'a@college.edu', 'Asha', 'student', 0)`); err != nil {
 		t.Fatal(err)
 	}

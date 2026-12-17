@@ -14,19 +14,11 @@ import (
 
 	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/auth/authtest"
-	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 )
 
 func TestForgedCookiesAreRateLimited(t *testing.T) {
-	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "f.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "f.db"))
 	svc := &auth.Service{DB: d, OwnerEmail: "owner@college.edu"}
 	h := New(Deps{DB: d, Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), WebApp: http.NotFoundHandler(), Auth: svc,
 		BaseURL: "https://podium.example", authFailLimit: newIPLimiter(20, 0.01, nil)})
@@ -51,14 +43,7 @@ func TestForgedCookiesAreRateLimited(t *testing.T) {
 // script lock every student out (V3-19, security audit 2026-10-28 H1).
 func TestValidSessionSurvivesAnExhaustedAddress(t *testing.T) {
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "v.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "v.db"))
 	svc := &auth.Service{DB: d, OwnerEmail: "owner@college.edu"}
 	if err := svc.Bootstrap(ctx); err != nil {
 		t.Fatal(err)
@@ -125,14 +110,7 @@ func TestKnownSessionsExpire(t *testing.T) {
 
 func TestPreAuthLimitPerAddress(t *testing.T) {
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "p.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "p.db"))
 	svc := &auth.Service{DB: d, OwnerEmail: "owner@college.edu"}
 	svc.Bootstrap(ctx)
 	h := New(Deps{DB: d, Log: slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), WebApp: http.NotFoundHandler(), Auth: svc,
@@ -356,14 +334,7 @@ func TestPreAuthIgnoresForwardedForFromOtherPeers(t *testing.T) {
 // one address behind a campus NAT never block a valid sign-in from that address.
 func TestGoogleSignInSurvivesCampusNATFlood(t *testing.T) {
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "nat.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "nat.db"))
 	svc := &auth.Service{DB: d, OwnerEmail: "owner@college.edu"}
 	if err := svc.Bootstrap(ctx); err != nil {
 		t.Fatal(err)

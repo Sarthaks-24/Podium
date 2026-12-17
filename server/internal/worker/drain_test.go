@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 	"github.com/Sarthaks-24/podium/internal/jobs"
 	"github.com/Sarthaks-24/podium/internal/jobs/judgeserver"
 	"github.com/Sarthaks-24/podium/internal/judge"
@@ -75,15 +75,7 @@ type drainRig struct {
 
 func newDrainRig(t *testing.T) *drainRig {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "podium.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "podium.db"))
 	r := &drainRig{started: make(chan int64, 4), release: make(chan struct{}), jobCtx: make(chan context.Context, 4)}
 	r.now.Store(time.Now().UnixMilli())
 	r.jobs = &jobs.Service{DB: d, Kinds: map[string]jobs.Kind{judgeapi.KindValidate: drainKind{}},

@@ -13,7 +13,7 @@ import (
 
 	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/auth/authtest"
-	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 )
 
 const ownerEmail = "owner@college.edu"
@@ -27,14 +27,7 @@ func (c *clock) now() time.Time { return c.t }
 func newService(t *testing.T, listed ...string) (*auth.Service, *clock) {
 	t.Helper()
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "a.db"))
 	c := &clock{t: time.Date(2026, 10, 17, 9, 0, 0, 0, time.UTC)}
 	s := &auth.Service{DB: d, OwnerEmail: ownerEmail, Now: c.now}
 	if err := s.Bootstrap(ctx); err != nil {

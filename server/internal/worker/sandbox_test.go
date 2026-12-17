@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 	"github.com/Sarthaks-24/podium/internal/jobs"
 	"github.com/Sarthaks-24/podium/internal/jobs/judgeserver"
 	"github.com/Sarthaks-24/podium/internal/judge"
@@ -72,14 +72,7 @@ func newRig(t *testing.T) *rig {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "podium.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "podium.db"))
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	blobs := problems.Blobs{Dir: filepath.Join(t.TempDir(), "tests")}
 	jobSvc := &jobs.Service{DB: d}

@@ -9,20 +9,13 @@ import (
 	"testing"
 
 	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 )
 
 func historyDB(t *testing.T) (string, *sql.DB) {
 	t.Helper()
-	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "podium.db")
-	d, err := db.Open(ctx, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, path)
 	return path, d
 }
 

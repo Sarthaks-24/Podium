@@ -46,14 +46,20 @@ jobs:
           bash tools/b2-calls-test.sh
           bash tools/sandbox-wrapper-test.sh
           bash tools/deploy-test.sh
-      - name: Go unit tests
-        run: cd server && go test -count=1 ./...
       - name: Go vulnerability scan
         run: cd server && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
+  # The race detector also instruments the SQLite engine (pure Go), so these
+  # tests run several times slower than plain `go test`. The heaviest packages
+  # get a runner each; "rest" is every other package, so a new package is never
+  # skipped. This job runs every Go unit test, so check-go does not repeat them.
   check-race:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [httpapi, problems, contests-auth-battles, rest]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -63,7 +69,19 @@ jobs:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
       # The race detector needs cgo, which the Ubuntu runner has (gcc).
-      - run: cd server && go test -race ./...
+      - name: go test -race (${{ matrix.part }})
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          cd server
+          heavy='/internal/(httpapi|problems|contests|auth|battles)$'
+          case "$PART" in
+            httpapi) pkgs=./internal/httpapi ;;
+            problems) pkgs=./internal/problems ;;
+            contests-auth-battles) pkgs="./internal/contests ./internal/auth ./internal/battles" ;;
+            rest) pkgs=$(go list ./... | grep -vE "$heavy") ;;
+          esac
+          go test -race -timeout 25m $pkgs
 
   check-web:
     runs-on: ubuntu-24.04

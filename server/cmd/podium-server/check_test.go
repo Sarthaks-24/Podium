@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/Sarthaks-24/podium/internal/auth"
-	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 	"github.com/Sarthaks-24/podium/internal/jobs"
 	"github.com/Sarthaks-24/podium/internal/problems"
 )
@@ -18,13 +18,7 @@ func TestCheckCommand(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath, tests := filepath.Join(dir, "podium.db"), filepath.Join(dir, "tests")
-	d, err := db.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, dbPath)
 	blobs := problems.Blobs{Dir: tests}
 	tx, _ := d.BeginTx(ctx, nil)
 	sha, err := blobs.Put(ctx, tx, []byte("2\n1 2\n3 4\n"))
@@ -64,13 +58,7 @@ func TestCheckCommandPassesWithADeletedProblem(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath, tests := filepath.Join(dir, "podium.db"), filepath.Join(dir, "tests")
-	d, err := db.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, dbPath)
 	if _, err := d.Exec(`INSERT INTO users (id, email, role, created_at) VALUES (2, 'admin@college.edu', 'admin', 0)`); err != nil {
 		t.Fatal(err)
 	}

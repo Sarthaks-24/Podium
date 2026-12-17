@@ -27,6 +27,7 @@ import (
 	"github.com/Sarthaks-24/podium/internal/auth/authtest"
 	"github.com/Sarthaks-24/podium/internal/contests"
 	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 	"github.com/Sarthaks-24/podium/internal/events"
 	"github.com/Sarthaks-24/podium/internal/export"
 	"github.com/Sarthaks-24/podium/internal/integrity"
@@ -117,14 +118,7 @@ func newSiteMode(t *testing.T, mode string) *site {
 	t.Helper()
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "e2e.db")
-	d, err := db.Open(ctx, dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, dbPath)
 	svc := &auth.Service{DB: d, OwnerEmail: "owner@college.edu"}
 	if err := svc.Bootstrap(ctx); err != nil {
 		t.Fatal(err)

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Sarthaks-24/podium/internal/contests"
-	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 )
 
 var t0 = time.Date(2026, 10, 24, 18, 0, 0, 0, time.UTC)
@@ -31,15 +31,7 @@ type rig struct {
 
 func newRig(t testing.TB) *rig {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "p.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "p.db"))
 	if _, err := d.Exec(`INSERT INTO users (id, email, name, role, created_at) VALUES (1, 'owner@college.edu', 'Owner', 'owner', 0)`); err != nil {
 		t.Fatal(err)
 	}

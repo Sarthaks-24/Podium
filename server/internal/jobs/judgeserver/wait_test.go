@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 	"github.com/Sarthaks-24/podium/internal/jobs"
 	"github.com/Sarthaks-24/podium/internal/judgeapi"
 	"github.com/Sarthaks-24/podium/internal/problems"
@@ -35,15 +35,7 @@ type waitRig struct {
 
 func newWaitRig(t *testing.T, stop context.Context) *waitRig {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "w.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "w.db"))
 	j := &jobs.Service{DB: d, Kinds: map[string]jobs.Kind{judgeapi.KindValidate: waitKind{}}, LookEvery: time.Hour}
 	api := New(Deps{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Jobs: j, Blobs: problems.Blobs{Dir: t.TempDir()}, Token: waitToken, Stop: stop})
 	srv := httptest.NewServer(api)

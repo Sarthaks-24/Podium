@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 	"github.com/Sarthaks-24/podium/internal/retention"
 )
 
@@ -78,14 +78,7 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "r.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "r.db"))
 	// A fixed clock a little behind the database's own, so every cutoff is
 	// one the triggers accept.
 	f := &fixture{t: t, ctx: ctx, db: d, now: time.Now().Add(-time.Minute).Truncate(time.Second)}

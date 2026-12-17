@@ -56,6 +56,7 @@ Fixes found by an internal security audit:
 
 - Fixed: `podium-check` raised a false "bucket unreachable" alert about every other night, resolved 15 minutes later. B2 answered its S3 list v1 call with an empty truncated page, because the Litestream folder holds thousands of hidden (deleted, kept 7 days) files, and rclone stops on such a page. The check now lists the Litestream bucket with list v2. `tools/b2-calls-test.sh` covers it with the fake S3 answering v1 the way B2 does.
 - Known limit: the offsite bucket listing still uses v1; it has few deleted files.
+- CI: the race-detector job hit Go's 10-minute per-package limit on GitHub's 2-core runner. Go tests now copy a database migrated once per test binary (`internal/db/dbtest`) instead of running all migrations for every test, the race job is split over four runners, and check-go no longer repeats the plain test run.
 
 ## v2.2.6 (unreleased)
 

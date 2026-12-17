@@ -12,22 +12,14 @@ import (
 	"time"
 
 	"github.com/Sarthaks-24/podium/internal/auth"
-	"github.com/Sarthaks-24/podium/internal/db"
+	"github.com/Sarthaks-24/podium/internal/db/dbtest"
 )
 
 var owner = auth.Actor{ID: 1, Email: "owner@college.edu", Role: auth.Owner}
 
 func newPrompts(t *testing.T) (*Prompts, *sql.DB) {
 	t.Helper()
-	ctx := context.Background()
-	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "p.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := db.Migrate(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t, filepath.Join(t.TempDir(), "p.db"))
 	if _, err := d.Exec(`INSERT INTO users (id, email, role, created_at) VALUES (1, 'owner@college.edu', 'owner', 1)`); err != nil {
 		t.Fatal(err)
 	}
