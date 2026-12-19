@@ -60,44 +60,60 @@ func (s *Service) RecordSecondSession(ctx context.Context, userID int64) error {
 	return nil
 }
 
-// Retain deletes integrity events and clears the per-submission integrity
-// counts (client hash, typed and pasted characters, focus losses,
-// full-screen exits) of every contest that ended for everyone more than
-// RetentionPeriod ago. It is idempotent and returns how many events and
-// submissions it changed.
+// Retain deletes integrity and Safe Exam Browser records and clears the
+// per-submission integrity counts (client hash, typed and pasted characters,
+// focus losses, full-screen exits) of every contest that ended for everyone
+// more than RetentionPeriod ago. It also clears SEB secrets (master codes,
+// quit paths, unused run passwords, file tokens and exit PINs) as soon as a
+// contest ends for everyone (V300-65). It is idempotent and returns how many
+// records and submissions it changed.
 func (s *Service) Retain(ctx context.Context) (events, subs int64, err error) {
-	cutoff := s.now().Add(-RetentionPeriod).UnixMilli()
+	now := s.now()
+	nowMS := now.UnixMilli()
+	cutoff := now.Add(-RetentionPeriod).UnixMilli()
 	const old = `SELECT contest_id FROM contest_final WHERE final_at < ?`
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "DELETE FROM integrity_events WHERE contest_id IN ("+old+")", cutoff)
-	if err != nil {
-		return 0, 0, err
+	for _, q := range []string{
+		"DELETE FROM integrity_events WHERE contest_id IN (" + old + ")",
+		"DELETE FROM exam_exits WHERE contest_id IN (" + old + ")",
+		"DELETE FROM exam_signals WHERE contest_id IN (" + old + ")",
+		"DELETE FROM exam_flags WHERE contest_id IN (" + old + ")",
+		"DELETE FROM seb_flags WHERE contest_id IN (" + old + ")",
+		"DELETE FROM seb_runs WHERE contest_id IN (" + old + ")",
+		"DELETE FROM seb_students WHERE contest_id IN (" + old + ")",
+		"DELETE FROM seb_waivers WHERE contest_id IN (" + old + ")",
+	} {
+		res, err := tx.ExecContext(ctx, q, cutoff)
+		if err != nil {
+			return 0, 0, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			events += n
+		}
 	}
-	events, _ = res.RowsAffected()
-	if res, err = tx.ExecContext(ctx, "DELETE FROM exam_exits WHERE contest_id IN ("+old+")", cutoff); err != nil {
-		return 0, 0, err
-	} else if n, _ := res.RowsAffected(); n > 0 {
-		events += n
-	}
-	if res, err = tx.ExecContext(ctx, "DELETE FROM exam_signals WHERE contest_id IN ("+old+")", cutoff); err != nil {
-		return 0, 0, err
-	} else if n, _ := res.RowsAffected(); n > 0 {
-		events += n
-	}
-	if res, err = tx.ExecContext(ctx, "DELETE FROM exam_flags WHERE contest_id IN ("+old+")", cutoff); err != nil {
-		return 0, 0, err
-	} else if n, _ := res.RowsAffected(); n > 0 {
-		events += n
-	}
-	res, err = tx.ExecContext(ctx, `UPDATE submissions SET client_hash = '', typed_chars = 0, pasted_chars = 0, focus_losses = 0, fullscreen_exits = 0
+	res, err := tx.ExecContext(ctx, `UPDATE submissions SET client_hash = '', typed_chars = 0, pasted_chars = 0, focus_losses = 0, fullscreen_exits = 0
 		WHERE contest_id IN (`+old+`) AND (client_hash <> '' OR typed_chars <> 0 OR pasted_chars <> 0 OR focus_losses <> 0 OR fullscreen_exits <> 0)`, cutoff)
 	if err != nil {
 		return 0, 0, err
 	}
 	subs, _ = res.RowsAffected()
+	// Secrets follow contest end, not the 180-day integrity window (V300-65).
+	for _, q := range []string{
+		"UPDATE contests SET seb_master_code = NULL, seb_quit_path = NULL WHERE id IN (" + old + ") AND (seb_master_code IS NOT NULL OR seb_quit_path IS NOT NULL)",
+		"UPDATE seb_runs SET password = NULL, file_token = NULL WHERE contest_id IN (" + old + ") AND (password IS NOT NULL OR file_token IS NOT NULL)",
+		"UPDATE seb_students SET exit_pin = NULL WHERE contest_id IN (" + old + ") AND exit_pin IS NOT NULL",
+	} {
+		res, err := tx.ExecContext(ctx, q, nowMS)
+		if err != nil {
+			return 0, 0, err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			events += n
+		}
+	}
 	return events, subs, tx.Commit()
 }

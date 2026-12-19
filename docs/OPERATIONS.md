@@ -768,7 +768,7 @@ How long the server keeps each kind of data. The periods are constants in `serve
 | Id | Data | Kept | How it ends |
 |---|---|---|---|
 | `sessions` | Sign-in sessions | 12 hours after sign-in | hourly sweep (while any role is kept signed in, the privacy page adds the idle period of a kept session) |
-| `integrity_events` | Paste, focus and side panel events during contests, their counts and similar-code checks | 180 days after the contest | retention pass every 12 hours |
+| `integrity_events` | Paste, focus, side panel and Safe Exam Browser records and flags during contests, their counts and similar-code checks | 180 days after the contest | retention pass every 12 hours (SEB run passwords clear on use; SEB codes and exit PINs clear when the contest ends) |
 | `run_payloads` | Custom input and program output of a Run | 30 days | retention pass every 12 hours; the run's verdict row stays |
 | `backups` | Backups | 14 days | `podium-backup` (`PODIUM_BACKUP_KEEP_DAYS`) and the bucket's lifecycle rule |
 
