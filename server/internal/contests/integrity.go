@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Sarthaks-24/podium/internal/retention"
+	"github.com/Sarthaks-24/podium/internal/seb"
 )
 
 // RetentionPeriod is how long integrity evidence is kept after a contest
@@ -64,14 +65,17 @@ func (s *Service) RecordSecondSession(ctx context.Context, userID int64) error {
 // per-submission integrity counts (client hash, typed and pasted characters,
 // focus losses, full-screen exits) of every contest that ended for everyone
 // more than RetentionPeriod ago. It also clears SEB secrets (master codes,
-// quit paths, unused run passwords, file tokens and exit PINs) as soon as a
-// contest ends for everyone (V300-65). It is idempotent and returns how many
-// records and submissions it changed.
+// quit paths, unused run passwords, file tokens and exit PINs) once a contest
+// is archived or has been over for everyone for seb.SecretClearGrace, plus any
+// expired file tokens (V300-2, V300-65, V300-66). It is idempotent and returns
+// how many records and submissions it changed.
 func (s *Service) Retain(ctx context.Context) (events, subs int64, err error) {
 	now := s.now()
 	nowMS := now.UnixMilli()
 	cutoff := now.Add(-RetentionPeriod).UnixMilli()
+	secretCutoff := now.Add(-seb.SecretClearGrace).UnixMilli()
 	const old = `SELECT contest_id FROM contest_final WHERE final_at < ?`
+	const secretsDone = `SELECT id FROM contests WHERE archived = 1 OR id IN (SELECT contest_id FROM contest_final WHERE final_at < ?)`
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, err
@@ -101,19 +105,27 @@ func (s *Service) Retain(ctx context.Context) (events, subs int64, err error) {
 		return 0, 0, err
 	}
 	subs, _ = res.RowsAffected()
-	// Secrets follow contest end, not the 180-day integrity window (V300-65).
+	// Secrets clear after contest end plus SecretClearGrace, or once archived (V300-2, V300-65, V300-66).
 	for _, q := range []string{
-		"UPDATE contests SET seb_master_code = NULL, seb_quit_path = NULL WHERE id IN (" + old + ") AND (seb_master_code IS NOT NULL OR seb_quit_path IS NOT NULL)",
-		"UPDATE seb_runs SET password = NULL, file_token = NULL WHERE contest_id IN (" + old + ") AND (password IS NOT NULL OR file_token IS NOT NULL)",
-		"UPDATE seb_students SET exit_pin = NULL WHERE contest_id IN (" + old + ") AND exit_pin IS NOT NULL",
+		"UPDATE contests SET seb_master_code = NULL, seb_quit_path = NULL WHERE id IN (" + secretsDone + ") AND (seb_master_code IS NOT NULL OR seb_quit_path IS NOT NULL)",
+		"UPDATE seb_runs SET password = NULL, file_token = NULL WHERE contest_id IN (" + secretsDone + ") AND (password IS NOT NULL OR file_token IS NOT NULL)",
+		"UPDATE seb_students SET exit_pin = NULL WHERE contest_id IN (" + secretsDone + ") AND exit_pin IS NOT NULL",
 	} {
-		res, err := tx.ExecContext(ctx, q, nowMS)
+		res, err := tx.ExecContext(ctx, q, secretCutoff)
 		if err != nil {
 			return 0, 0, err
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
 			events += n
 		}
+	}
+	res, err = tx.ExecContext(ctx, `UPDATE seb_runs SET file_token = NULL
+		WHERE file_token IS NOT NULL AND file_token_expires_at IS NOT NULL AND file_token_expires_at < ?`, nowMS)
+	if err != nil {
+		return 0, 0, err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		events += n
 	}
 	return events, subs, tx.Commit()
 }

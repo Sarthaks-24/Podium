@@ -34,6 +34,10 @@ const (
 	// FileEndGrace keeps the contest file accepted past the end time.
 	FileEndGrace = 5 * time.Minute
 
+	// SecretClearGrace waits after a contest's final end before Retain nulls
+	// contest SEB secrets, keeping FileEndGrace and post-end plain exits working.
+	SecretClearGrace = time.Hour
+
 	// LoginDelayCap is the longest per-account delay after repeated wrong logins.
 	LoginDelayCap = 30 * time.Second
 

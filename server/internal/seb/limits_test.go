@@ -35,4 +35,7 @@ func TestLimitsInvariants(t *testing.T) {
 	if ValidFlagKind("seb_invigilator_code") || ValidFlagKind("side_panel") || ValidFlagKind("") {
 		t.Error("unregistered flag kind accepted")
 	}
+	if SecretClearGrace < FileEndGrace {
+		t.Errorf("SecretClearGrace (%v) < FileEndGrace (%v)", SecretClearGrace, FileEndGrace)
+	}
 }

@@ -275,15 +275,16 @@ func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
 	endedRecently := r.contest(t, func(e *Edit) { e.Title = "Ended Recent"; e.SEBRequired = true })
 	endedOld := r.contest(t, func(e *Edit) { e.Title = "Ended Old"; e.SEBRequired = true })
 	live := r.contest(t, func(e *Edit) { e.Title = "Still Live"; e.SEBRequired = true })
+	archivedFuture := r.contest(t, func(e *Edit) { e.Title = "Archived Future"; e.SEBRequired = true })
 
 	// Set contest times relative to t0.
-	setTimes := func(cid int64, end time.Time) {
+	setTimes := func(cid int64, end time.Time, tokenExp time.Time) {
 		if _, err := r.svc.DB.Exec(`UPDATE contests SET starts_at = ?, ends_at = ?, seb_master_code = ?, seb_quit_path = ? WHERE id = ?`,
 			end.Add(-time.Hour).UnixMilli(), end.UnixMilli(), "MASTER1234567890", "quit-"+string(rune('a'+cid)), cid); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.svc.DB.Exec(`INSERT INTO seb_runs (contest_id, user_id, password, file_token, made_at) VALUES (?, 2, 'runpass123', ?, 100)`,
-			cid, "tok-"+string(rune('a'+cid))); err != nil {
+		if _, err := r.svc.DB.Exec(`INSERT INTO seb_runs (contest_id, user_id, password, file_token, file_token_expires_at, made_at) VALUES (?, 2, 'runpass123', ?, ?, 100)`,
+			cid, "tok-"+string(rune('a'+cid)), tokenExp.UnixMilli()); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := r.svc.DB.Exec(`INSERT INTO seb_students (contest_id, user_id, exit_pin) VALUES (?, 2, '482913')`, cid); err != nil {
@@ -297,9 +298,19 @@ func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
 		}
 	}
 
-	setTimes(endedRecently.ID, t0.Add(-time.Hour))
-	setTimes(endedOld.ID, t0.Add(-RetentionPeriod-time.Hour))
-	setTimes(live.ID, t0.Add(time.Hour))
+	setTimes(endedRecently.ID, t0.Add(-time.Hour), t0.Add(2*time.Hour))
+	setTimes(endedOld.ID, t0.Add(-RetentionPeriod-time.Hour), t0.Add(-RetentionPeriod))
+	setTimes(live.ID, t0.Add(4*time.Hour), t0.Add(2*time.Hour))
+	setTimes(archivedFuture.ID, t0.Add(4*time.Hour), t0.Add(2*time.Hour))
+	// Add an expired file token on the live contest (for another student) to verify per-token expiry.
+	if _, err := r.svc.DB.Exec(`INSERT INTO seb_runs (contest_id, user_id, password, file_token, file_token_expires_at, made_at) VALUES (?, 3, 'livepass456', 'expired-tok', ?, 100)`,
+		live.ID, t0.Add(-time.Minute).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	// Archive archivedFuture even though its scheduled end is still in the future.
+	if err := r.svc.Archive(ctx, archivedFuture.ID, owner); err != nil {
+		t.Fatal(err)
+	}
 	// Give endedRecently a 120-minute extension first to confirm contest_final is respected.
 	if err := r.svc.SetExtension(ctx, endedRecently.ID, 2, 120, "", owner); err != nil {
 		t.Fatal(err)
@@ -328,28 +339,57 @@ func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
 		t.Errorf("endedOld secrets not nulled: master=%v quit=%v", oldMaster, oldQuit)
 	}
 
+	// archivedFuture: secrets are nulled even though ends_at is still in the future (V300-65).
+	var archMaster, archQuit, archPass, archTok, archPin sql.NullString
+	r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, archivedFuture.ID).Scan(&archMaster, &archQuit)
+	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ?`, archivedFuture.ID).Scan(&archPass, &archTok)
+	r.svc.DB.QueryRow(`SELECT exit_pin FROM seb_students WHERE contest_id = ?`, archivedFuture.ID).Scan(&archPin)
+	if archMaster.Valid || archQuit.Valid || archPass.Valid || archTok.Valid || archPin.Valid {
+		t.Errorf("archivedFuture secrets not cleared: master=%v quit=%v pass=%v tok=%v pin=%v", archMaster, archQuit, archPass, archTok, archPin)
+	}
+
+	// live: expired file_token is nulled while its password stays; valid token stays.
+	var expPass, expTok sql.NullString
+	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 3`, live.ID).Scan(&expPass, &expTok)
+	if !expPass.Valid || expTok.Valid {
+		t.Errorf("live expired token row: pass=%v tok=%v, want pass valid and tok NULL", expPass, expTok)
+	}
+
 	// endedRecently (still inside student's extra time) and live keep secrets and rows.
 	for _, cid := range []int64{endedRecently.ID, live.ID} {
 		var master, quit, pass, tok, pin sql.NullString
 		r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, cid).Scan(&master, &quit)
-		r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ?`, cid).Scan(&pass, &tok)
+		r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 2`, cid).Scan(&pass, &tok)
 		r.svc.DB.QueryRow(`SELECT exit_pin FROM seb_students WHERE contest_id = ?`, cid).Scan(&pin)
 		if !master.Valid || !quit.Valid || !pass.Valid || !tok.Valid || !pin.Valid {
 			t.Errorf("contest %d secrets cleared too early: master=%v quit=%v pass=%v tok=%v pin=%v", cid, master, quit, pass, tok, pin)
 		}
 	}
 
-	// Advance past endedRecently's extension (still well inside 180 days): secrets clear, rows stay.
-	*r.now = t0.Add(61 * time.Minute)
+	// Just past endedRecently's final end (t0+60m), still inside SecretClearGrace: secrets must stay.
+	*r.now = t0.Add(time.Hour + seb.FileEndGrace)
+	if _, _, err := r.svc.Retain(ctx); err != nil {
+		t.Fatalf("Retain during grace: %v", err)
+	}
+	var graceMaster, graceQuit, gracePass, graceTok, gracePin sql.NullString
+	r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedRecently.ID).Scan(&graceMaster, &graceQuit)
+	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 2`, endedRecently.ID).Scan(&gracePass, &graceTok)
+	r.svc.DB.QueryRow(`SELECT exit_pin FROM seb_students WHERE contest_id = ?`, endedRecently.ID).Scan(&gracePin)
+	if !graceMaster.Valid || !graceQuit.Valid || !gracePass.Valid || !graceTok.Valid || !gracePin.Valid {
+		t.Errorf("endedRecently secrets cleared during grace: master=%v quit=%v pass=%v tok=%v pin=%v", graceMaster, graceQuit, gracePass, graceTok, gracePin)
+	}
+
+	// Advance past endedRecently's final end + SecretClearGrace (still well inside 180 days): secrets clear, rows stay.
+	*r.now = t0.Add(time.Hour + seb.SecretClearGrace + time.Minute)
 	if _, _, err := r.svc.Retain(ctx); err != nil {
 		t.Fatalf("Retain 2: %v", err)
 	}
 	var recMaster, recQuit, recPass, recTok, recPin sql.NullString
 	r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedRecently.ID).Scan(&recMaster, &recQuit)
-	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ?`, endedRecently.ID).Scan(&recPass, &recTok)
+	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 2`, endedRecently.ID).Scan(&recPass, &recTok)
 	r.svc.DB.QueryRow(`SELECT exit_pin FROM seb_students WHERE contest_id = ?`, endedRecently.ID).Scan(&recPin)
 	if recMaster.Valid || recQuit.Valid || recPass.Valid || recTok.Valid || recPin.Valid {
-		t.Errorf("endedRecently secrets not cleared after contest end: master=%v quit=%v pass=%v tok=%v pin=%v", recMaster, recQuit, recPass, recTok, recPin)
+		t.Errorf("endedRecently secrets not cleared after grace: master=%v quit=%v pass=%v tok=%v pin=%v", recMaster, recQuit, recPass, recTok, recPin)
 	}
 	for _, tbl := range []string{"seb_runs", "seb_students", "seb_waivers", "seb_flags"} {
 		var n int
