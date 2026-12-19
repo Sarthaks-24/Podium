@@ -42,6 +42,7 @@ CREATE TABLE seb_runs (
 
 CREATE INDEX seb_runs_user ON seb_runs (contest_id, user_id, used_at);
 CREATE UNIQUE INDEX seb_runs_active ON seb_runs (contest_id, user_id) WHERE used_at IS NOT NULL AND ended_at IS NULL;
+CREATE UNIQUE INDEX seb_runs_unused ON seb_runs (contest_id, user_id) WHERE used_at IS NULL AND ended_at IS NULL;
 CREATE UNIQUE INDEX seb_runs_file_token ON seb_runs (file_token) WHERE file_token IS NOT NULL;
 
 CREATE TABLE seb_students (

@@ -111,6 +111,20 @@ func TestV300SEBMigrationRehearsal(t *testing.T) {
 		t.Fatalf("new active seb_run after ending previous failed: %v", err)
 	}
 
+	// Partial unique index on seb_runs allows at most one unused run password per student.
+	if _, err := d.ExecContext(ctx, `INSERT INTO seb_runs (contest_id, user_id, password, made_at) VALUES (10, 1, 'unused-pass-1', 1500)`); err != nil {
+		t.Fatalf("first unused seb_run failed: %v", err)
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO seb_runs (contest_id, user_id, password, made_at) VALUES (10, 1, 'unused-pass-2', 1600)`); err == nil {
+		t.Error("second unused seb_run for the same student accepted")
+	}
+	if _, err := d.ExecContext(ctx, `UPDATE seb_runs SET password = NULL, ended_at = 1600, end_reason = 'replaced' WHERE contest_id = 10 AND user_id = 1 AND used_at IS NULL AND ended_at IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO seb_runs (contest_id, user_id, password, made_at) VALUES (10, 1, 'unused-pass-2', 1650)`); err != nil {
+		t.Fatalf("replacement unused seb_run failed: %v", err)
+	}
+
 	// seb_students exit_state CHECK constraint.
 	if _, err := d.ExecContext(ctx, `INSERT INTO seb_students (contest_id, user_id, exit_state) VALUES (10, 1, 'bogus')`); err == nil {
 		t.Error("invalid seb_students.exit_state accepted")
