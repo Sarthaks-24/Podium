@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -425,6 +426,40 @@ func TestRecordSEBFlagAnonymousCapAndEmptyHashQuietWindow(t *testing.T) {
 	r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id IS NULL AND kind = ?`, c.ID, seb.FlagEnvironment).Scan(&anonEnvCount)
 	if anonEnvCount != 1 {
 		t.Errorf("anonymous seb_environment count after full seb_not_in_seb = %d, want 1", anonEnvCount)
+	}
+}
+
+func TestRecordSEBFlagUsesNotInSEBPartialIndex(t *testing.T) {
+	ctx := context.Background()
+	r, c := sebRig(t, nil)
+	for _, tc := range []struct {
+		name  string
+		query string
+		args  []any
+	}{
+		{"recent", sebNotInSEBRecentQuery, []any{c.ID, seb.FlagNotInSEB, "h1", int64(0)}},
+		{"count", sebNotInSEBCountQuery, []any{c.ID, seb.FlagNotInSEB}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := r.svc.DB.QueryContext(ctx, "EXPLAIN QUERY PLAN "+tc.query, tc.args...)
+			if err != nil {
+				t.Fatalf("explain %s: %v", tc.name, err)
+			}
+			defer rows.Close()
+			var details []string
+			for rows.Next() {
+				var id, parent, notused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &notused, &detail); err != nil {
+					t.Fatal(err)
+				}
+				details = append(details, detail)
+			}
+			plan := strings.Join(details, "\n")
+			if !strings.Contains(plan, "seb_flags_not_in_seb") {
+				t.Errorf("%s query plan did not use partial index seb_flags_not_in_seb:\n%s", tc.name, plan)
+			}
+		})
 	}
 }
 

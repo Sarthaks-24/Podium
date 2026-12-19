@@ -235,6 +235,14 @@ func ValidSEBFlagInput(in SEBFlagInput) bool {
 	return true
 }
 
+const (
+	sebNotInSEBRecentQuery = `SELECT EXISTS (
+		SELECT 1 FROM seb_flags
+		WHERE contest_id = ? AND user_id IS NULL AND kind = ? AND client_hash = ? AND created_at > ?
+	)`
+	sebNotInSEBCountQuery = `SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id IS NULL AND kind = ?`
+)
+
 // RecordSEBFlag stores one Safe Exam Browser flag in seb_flags using the
 // contest's flag_policy (review, approve, decline) and SEB-specific caps
 // (V300-58). exam_flags and RecordFlag are untouched. On insert it notifies
@@ -278,17 +286,15 @@ func (s *Service) RecordSEBFlag(ctx context.Context, c *Contest, in SEBFlagInput
 	switch {
 	case in.Kind == seb.FlagNotInSEB:
 		var recent int
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM seb_flags
-			WHERE contest_id = ? AND kind = ? AND client_hash = ? AND created_at > ?
-		)`, c.ID, seb.FlagNotInSEB, clientHash, nowMS-seb.NotInSEBQuietWindow.Milliseconds()).Scan(&recent); err != nil {
+		if err := tx.QueryRowContext(ctx, sebNotInSEBRecentQuery,
+			c.ID, seb.FlagNotInSEB, clientHash, nowMS-seb.NotInSEBQuietWindow.Milliseconds()).Scan(&recent); err != nil {
 			return err
 		}
 		if recent != 0 {
 			return nil
 		}
 		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM seb_flags WHERE contest_id = ? AND kind = ?`,
+		if err := tx.QueryRowContext(ctx, sebNotInSEBCountQuery,
 			c.ID, seb.FlagNotInSEB).Scan(&count); err != nil {
 			return err
 		}
