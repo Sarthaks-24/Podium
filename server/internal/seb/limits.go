@@ -1,0 +1,114 @@
+// Package seb holds Safe Exam Browser mode defaults, flag kinds and helpers
+// shared across the server (v3.0.0 Sheru). Later stages build the .seb file
+// generator, run-password login and exit flows in this package.
+package seb
+
+import "time"
+
+// Default limits and timings for Safe Exam Browser mode (V300-59).
+// Every value is an initial assumption held here so stages A to E share one
+// source of truth and stage C can tune them in one place.
+const (
+	// ExitPINLength is the default number of characters in a per-student exit PIN.
+	ExitPINLength = 6
+
+	// MasterCodeLength is the number of characters in a contest's master quit code.
+	MasterCodeLength = 16
+
+	// MasterCodeAlphabet is a 32-character alphabet without the look-alikes 0, 1, I and O.
+	MasterCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+	// QuitPathBytes is the random byte length of a contest's base64url quit path.
+	QuitPathBytes = 32
+
+	// RunPasswordMinLen and RunPasswordMaxLen bound a student-made run password.
+	RunPasswordMinLen = 8
+	RunPasswordMaxLen = 128
+
+	// RunPasswordMaxPerHour caps how many run passwords one student can make per hour.
+	RunPasswordMaxPerHour = 5
+
+	// FileTokenTTL is how long a one-use file token stays valid after creation.
+	FileTokenTTL = 10 * time.Minute
+
+	// FileEndGrace keeps the contest file accepted past the end time.
+	FileEndGrace = 5 * time.Minute
+
+	// LoginDelayCap is the longest per-account delay after repeated wrong logins.
+	LoginDelayCap = 30 * time.Second
+
+	// LoginDelayReset clears an account's failed-login delay after this idle period.
+	LoginDelayReset = 15 * time.Minute
+
+	// LoginDelayMapMax bounds the in-memory login delay map, evicting the oldest entry.
+	LoginDelayMapMax = 5000
+
+	// MaxConcurrentPasswordChecks caps simultaneous password checks before returning 429.
+	MaxConcurrentPasswordChecks = 4
+
+	// PINGuessLimit, PINGuessWindow and PINGuessDelay throttle wrong exit PIN entries.
+	PINGuessLimit  = 5
+	PINGuessWindow = 5 * time.Minute
+	PINGuessDelay  = 60 * time.Second
+
+	// StreamGrace is how long a SEB-tagged SSE stream may be absent before counting as lost
+	// (3 clock ticks of 25 s).
+	StreamGrace = 75 * time.Second
+
+	// PendingExitTTL is how long a PIN-initiated exit stays pending before expiring.
+	PendingExitTTL = 90 * time.Second
+
+	// SecondLoginWindow is the active window within which a login from another
+	// client hash raises a seb_second_login flag.
+	SecondLoginWindow = 60 * time.Second
+
+	// DefaultReconnectLimit is the default number of PIN-exit reconnects per student.
+	DefaultReconnectLimit = 2
+
+	// RevealWindow is how long a staff reveal remains visible on screen.
+	RevealWindow = 60 * time.Second
+
+	// NotInSEBQuietWindow deduplicates seb_not_in_seb flags per client hash.
+	NotInSEBQuietWindow = 10 * time.Minute
+
+	// MaxNotInSEBFlags caps contest-level seb_not_in_seb rows stored per contest.
+	MaxNotInSEBFlags = 200
+
+	// MaxFlagsPerUser caps SEB flag rows stored per (contest, user).
+	MaxFlagsPerUser = 50
+
+	// MaxFlagsPerContest caps anonymous contest-level SEB flag rows per contest.
+	MaxFlagsPerContest = 200
+)
+
+// LoginDelays is the rising per-account delay schedule on failed SEB logins,
+// capped at LoginDelayCap.
+var LoginDelays = [...]time.Duration{
+	0,
+	0,
+	2 * time.Second,
+	5 * time.Second,
+	10 * time.Second,
+	LoginDelayCap,
+}
+
+// Registered SEB flag kinds (V300-58, V300-70).
+const (
+	// FlagNotInSEB records a login page request without a SEB user-agent token (contest-level).
+	FlagNotInSEB = "seb_not_in_seb"
+	// FlagEnvironment records a Config Key mismatch, VM signal, or unrecognised SEB build.
+	FlagEnvironment = "seb_environment"
+	// FlagSecondLogin records a second SEB login within SecondLoginWindow from another client hash.
+	FlagSecondLogin = "seb_second_login"
+	// FlagRelaunchNoPIN records a run-password login after heartbeats stopped with no pending exit.
+	FlagRelaunchNoPIN = "seb_relaunch_no_pin"
+)
+
+// ValidFlagKind reports whether kind is one of the four registered SEB flag kinds.
+func ValidFlagKind(kind string) bool {
+	switch kind {
+	case FlagNotInSEB, FlagEnvironment, FlagSecondLogin, FlagRelaunchNoPIN:
+		return true
+	}
+	return false
+}
