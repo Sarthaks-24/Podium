@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AUDIT_ACTIONS,
+  CONTEST_EVENTS,
   allowedLanguages,
   anyExamOption,
   auditSummary,
@@ -477,5 +478,11 @@ describe('E1 contest audit labels', () => {
         details: { changes: { flag_policy: { from: 'review', to: 'decline' }, panel_mode: { from: 'flag', to: 'off' } } },
       }),
     ).toBe('Changed incoming flags from review each flag to disagree automatically; side panel check from flag for review to off');
+  });
+});
+
+describe('CONTEST_EVENTS', () => {
+  it('subscribes to seb_waiver so live browser-mode and turn-off updates reach students', () => {
+    expect(CONTEST_EVENTS).toContain('seb_waiver');
   });
 });

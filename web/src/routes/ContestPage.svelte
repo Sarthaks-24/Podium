@@ -297,6 +297,10 @@
       prevExamEnded = false;
       letBackKey++;
     }
+    if (type === 'seb_waiver') {
+      refetchSoon(0, (data as { scope?: string }).scope === 'contest');
+      return;
+    }
     if (type === 'announcement' || type === 'clarification' || type === 'contest') refetchSoon(type === 'contest' ? 0 : 400, true);
   }
 

@@ -353,7 +353,7 @@ export function bannerLead(kind: BannerItem['kind']): string {
 }
 
 /** The SSE events a contest page listens for, besides submissions. */
-export const CONTEST_EVENTS = ['standings', 'announcement', 'clarification', 'contest', 'statement'] as const;
+export const CONTEST_EVENTS = ['standings', 'announcement', 'clarification', 'contest', 'statement', 'seb_waiver'] as const;
 
 /** True when an event's `contest` field names this contest (or names none). */
 export function isForContest(data: unknown, c: { id?: number; slug: string }): boolean {
