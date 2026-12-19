@@ -158,8 +158,8 @@ func StartURL(baseURL, contestSlug string, settingsVersion int) (string, error) 
 	if err := validateSlug(contestSlug); err != nil {
 		return "", err
 	}
-	if settingsVersion < 0 {
-		return "", errors.New("seb: settings version must be non-negative")
+	if settingsVersion < 1 {
+		return "", errors.New("seb: settings version must be at least 1")
 	}
 	return base + "/seb/" + url.PathEscape(contestSlug) + "/login?v=" + strconv.Itoa(settingsVersion), nil
 }
@@ -225,8 +225,8 @@ func baseDict(cfg Config) (plistDict, error) {
 	if err := validateSlug(cfg.ContestSlug); err != nil {
 		return nil, err
 	}
-	if cfg.SettingsVersion < 0 {
-		return nil, errors.New("seb: settings version must be non-negative")
+	if cfg.SettingsVersion < 1 {
+		return nil, errors.New("seb: settings version must be at least 1")
 	}
 	if cfg.MasterCode == "" {
 		return nil, errors.New("seb: master code is required")

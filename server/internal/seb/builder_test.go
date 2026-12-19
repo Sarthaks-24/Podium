@@ -244,6 +244,9 @@ func TestStartURLAndQuitURL(t *testing.T) {
 	if quit != "https://podium.example/seb/quit/abc_123-XYZ" {
 		t.Errorf("QuitURL = %q", quit)
 	}
+	if _, err := StartURL("https://podium.example/", "spring-2026", 0); err == nil {
+		t.Error("StartURL accepted settingsVersion 0, want error")
+	}
 }
 
 func TestBuildValidationErrors(t *testing.T) {
@@ -258,6 +261,7 @@ func TestBuildValidationErrors(t *testing.T) {
 		{"fragment_in_base_url", func(c *Config) { c.BaseURL = "https://podium.example#frag" }},
 		{"empty_slug", func(c *Config) { c.ContestSlug = "" }},
 		{"slash_in_slug", func(c *Config) { c.ContestSlug = "a/b" }},
+		{"zero_version", func(c *Config) { c.SettingsVersion = 0 }},
 		{"negative_version", func(c *Config) { c.SettingsVersion = -1 }},
 		{"empty_master_code", func(c *Config) { c.MasterCode = "" }},
 		{"empty_quit_path", func(c *Config) { c.QuitPath = "" }},
