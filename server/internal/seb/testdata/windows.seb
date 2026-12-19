@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>URLFilterEnable</key>
+	<true/>
+	<key>URLFilterEnableContentFilter</key>
+	<false/>
+	<key>URLFilterRules</key>
+	<array>
+		<dict>
+			<key>action</key>
+			<integer>1</integer>
+			<key>active</key>
+			<true/>
+			<key>expression</key>
+			<string>podium.example</string>
+			<key>regex</key>
+			<false/>
+		</dict>
+	</array>
+	<key>allowQuit</key>
+	<true/>
+	<key>allowSpellCheck</key>
+	<false/>
+	<key>allowVirtualMachine</key>
+	<false/>
+	<key>allowedDisplaysMaxNumber</key>
+	<integer>1</integer>
+	<key>browserWindowAllowReload</key>
+	<true/>
+	<key>clipboardPolicy</key>
+	<integer>2</integer>
+	<key>enableZoomPage</key>
+	<false/>
+	<key>hashedQuitPassword</key>
+	<string>95a0fe2e9d73b96ce44cb8eab840f0154d808440383f5cb598032292b351b3cf</string>
+	<key>quitURL</key>
+	<string>https://podium.example/seb/quit/qpath-fixed-test-token-for-golden-file-0123</string>
+	<key>quitURLConfirm</key>
+	<true/>
+	<key>sebConfigPurpose</key>
+	<integer>0</integer>
+	<key>sendBrowserExamKey</key>
+	<true/>
+	<key>startURL</key>
+	<string>https://podium.example/seb/dsa-midsem/login?v=1</string>
+</dict>
+</plist>
