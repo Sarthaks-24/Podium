@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/contests"
@@ -18,9 +19,10 @@ func (d Deps) hasSEBExamSession(_ context.Context, _ int64) bool {
 }
 
 // requireSEB gates student exam routes on contests that require Safe Exam
-// Browser (V300-62). Non-SEB contests, contest managers, contests the student
-// has already finished (or is banned from), open Turn off SEB or browser mode
-// waivers, and a matching exam session pass; everyone else gets 403 seb_required.
+// Browser (V300-62). Non-SEB contests, contest managers, contests whose window
+// has ended for the student (or where they are banned), open Turn off SEB or
+// browser mode waivers, and a matching exam session pass; everyone else gets
+// 403 seb_required.
 func (d Deps) requireSEB(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if d.Contests == nil {
@@ -50,13 +52,19 @@ func (d Deps) requireSEB(next http.HandlerFunc) http.HandlerFunc {
 			next(w, r)
 			return
 		}
-		st, err := d.Contests.State(r.Context(), c, u.ID)
+		now := time.Now()
+		if d.Contests.Now != nil {
+			now = d.Contests.Now()
+		}
+		st, err := d.Contests.StateAt(r.Context(), c, u.ID, now)
 		if err != nil {
 			d.internalError(w, r, err)
 			return
 		}
-		// Let the downstream handler answer banned or practice/contest_over.
-		if st.Ban != nil || st.Over {
+		// Let the downstream handler answer banned or real time-up/practice cases.
+		// An early end while the student's window is still open stays behind the
+		// SEB gate so a normal browser tab cannot read statements or save drafts.
+		if st.Ban != nil || !now.Before(st.Window.Ends) {
 			next(w, r)
 			return
 		}

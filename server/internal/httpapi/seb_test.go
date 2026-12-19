@@ -162,6 +162,63 @@ func TestSEBGateWaiversAndSSE(t *testing.T) {
 	}
 }
 
+func TestSEBGateKeepsEarlyEndBlockedAndLetsBannedAndTimeUpThrough(t *testing.T) {
+	s := newSite(t)
+	owner := s.signedIn("owner@college.edu", "Owner")
+	asha := s.signedIn("asha@college.edu", "Asha Rao")
+	ravi := s.signedIn("ravi@college.edu", "Ravi Kumar")
+	pa := s.importProblem(owner, "plus-seb-early")
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+	id := s.createContest(owner, "seb-early-exam", start, map[string]int64{"A": pa}, map[string]any{
+		"exam_mode":    true,
+		"seb_required": true,
+	})
+
+	s.at(start, 10)
+	// Simulate Asha having started and ended early while the contest is still live.
+	if _, err := s.db.Exec(
+		`INSERT INTO contest_starts (contest_id, user_id, started_at, honour_accepted_at, ended_early_at) VALUES (?, ?, ?, ?, ?)`,
+		id, asha.userID(), start.UnixMilli(), start.UnixMilli(), start.Add(5*time.Minute).UnixMilli(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	// Mid-exam in a normal browser tab, an early-ended student still gets 403 seb_required.
+	for _, call := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/api/contests/seb-early-exam/problems/A", nil},
+		{"PUT", "/api/contests/seb-early-exam/problems/A/draft", map[string]any{"language": "cpp17", "source": "x"}},
+	} {
+		code, out := asha.do(call.method, call.path, call.body, s.srv.URL)
+		errObj, _ := out["error"].(map[string]any)
+		if code != 403 || errObj["code"] != "seb_required" {
+			t.Errorf("%s %s after early end mid-exam: %d %v, want 403 seb_required", call.method, call.path, code, out)
+		}
+	}
+
+	// A banned student still gets the handler's banned refusal rather than seb_required.
+	if code, out := owner.do("POST", "/api/admin/bans", map[string]any{
+		"email":      "ravi@college.edu",
+		"scope":      "contest",
+		"contest_id": id,
+		"reason":     "Disruptive behaviour during check-in",
+	}, s.srv.URL); code != 201 {
+		t.Fatalf("ban ravi: %d %v", code, out)
+	}
+	code, out := ravi.do("GET", "/api/contests/seb-early-exam/problems/A", nil, "")
+	errObj, _ := out["error"].(map[string]any)
+	if code != 403 || errObj["code"] != "banned" {
+		t.Errorf("banned student mid-exam: %d %v, want 403 banned", code, out)
+	}
+
+	// Once real time is up, even a student who ended early can pass the SEB gate.
+	s.at(start, 200)
+	if code, out := asha.do("GET", "/api/contests/seb-early-exam/problems/A", nil, ""); code != 200 {
+		t.Fatalf("early-ended student after real time up: %d %v, want 200", code, out)
+	}
+}
+
 func TestSEBGateDoesNotLeakUnpublishedSlug(t *testing.T) {
 	s := newSite(t)
 	owner := s.signedIn("owner@college.edu", "Owner")
