@@ -259,6 +259,10 @@ export interface Contest extends ContestSummary {
   my_exam?: StudentExam;
   /** Live side panel check mode whenever exam_mode is true (v2.2.7, stage I). */
   panel_mode?: PanelMode;
+  /** True when the contest requires Safe Exam Browser (v3.0.0 Sheru). */
+  seb_required?: boolean;
+  /** True when staff waived SEB for this student or everyone. */
+  seb_waived?: boolean;
 }
 
 /** "Priya, Ravi and Asha", or "" when nobody is listed. */
@@ -634,6 +638,8 @@ export interface ContestSettings extends ExamOptions {
   flag_policy?: FlagPolicy;
   /** Side panel handling mode in exam mode (v2.2.7, stage I). */
   panel_mode?: PanelMode;
+  /** Require Safe Exam Browser for the contest (v3.0.0 Sheru). */
+  seb_required?: boolean;
 }
 
 /** A contest's "Locked code" setting: shown as always, folded, or hidden from students. */
@@ -672,6 +678,8 @@ export interface AdminContest extends ContestSettings {
   slug: string;
   flag_policy: FlagPolicy;
   panel_mode: PanelMode;
+  seb_required?: boolean;
+  seb_settings_version?: number;
   state: ContestState;
   archived: boolean;
   paused: boolean;
@@ -776,6 +784,8 @@ export const AUDIT_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'exam_flag_reviewed', label: 'Suspicious flag reviewed' },
   { id: 'exam_flag_edited', label: 'Suspicious flag review edited' },
   { id: 'exam_panel_mode', label: 'Side panel check changed' },
+  { id: 'seb_turn_off', label: 'Safe Exam Browser turned off or on' },
+  { id: 'seb_browser_mode', label: 'Safe Exam Browser browser mode' },
   { id: 'ban', label: 'Student banned from the contest' },
   { id: 'ban_lifted', label: 'Contest ban lifted' },
 ];
@@ -809,6 +819,7 @@ const AUDIT_FIELDS: Record<string, string> = {
   exam_on_limit: 'when the limit is passed',
   flag_policy: 'incoming flags',
   panel_mode: 'side panel check',
+  seb_required: 'require Safe Exam Browser',
 };
 
 function auditValue(field: string, v: unknown): string {
@@ -932,6 +943,12 @@ export function auditSummary(e: Pick<AuditEntry, 'action' | 'details'>, names?: 
     }
     case 'exam_panel_mode':
       return `Changed side panel check from ${auditValue('panel_mode', str('from'))} to ${auditValue('panel_mode', str('to'))}`;
+    case 'seb_turn_off':
+      return d.off === true ? 'Turned off Safe Exam Browser for everyone' : 'Turned Safe Exam Browser back on for everyone';
+    case 'seb_browser_mode':
+      return d.browser_mode === true
+        ? `Switched ${names?.get(num('user_id')) || `user ${num('user_id')}`} to browser mode`
+        : `Required Safe Exam Browser again for ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
     case 'ban':
       return `Banned ${names?.get(num('user_id')) || `user ${num('user_id')}`} from this contest`;
     case 'ban_lifted':

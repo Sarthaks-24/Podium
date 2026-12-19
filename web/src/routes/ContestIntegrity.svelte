@@ -219,7 +219,7 @@
     <PageState kind="error" message={page.error} onretry={load} />
   {/if}
 {:else}
-  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} exam={contest.exam_mode} current="integrity" />
+  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} exam={contest.exam_mode || contest.seb_required} current="integrity" />
 
   <div class="section">
     <IntegrityNote />

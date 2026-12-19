@@ -80,6 +80,7 @@
     | 'exam_on_limit'
     | 'panel_mode'
     | 'flag_policy'
+    | 'seb_required'
     | 'description_md'
     | 'honour_text';
 
@@ -108,6 +109,7 @@
     exam_on_limit: 'end' | 'record';
     panel_mode: PanelMode;
     flag_policy: FlagPolicy;
+    seb_required: boolean;
     description_md: string;
     honour_text: string;
   }
@@ -152,6 +154,7 @@
     'exam_on_limit',
     'panel_mode',
     'flag_policy',
+    'seb_required',
     'description_md',
     'honour_text',
   ];
@@ -369,6 +372,7 @@
       exam_on_limit: c.exam_on_limit ?? 'end',
       panel_mode: c.panel_mode ?? 'flag',
       flag_policy: c.flag_policy ?? 'review',
+      seb_required: c.seb_required ?? false,
       description_md: c.description_md ?? '',
       honour_text: c.honour_text ?? '',
     };
@@ -910,6 +914,7 @@
       form.practice_after_end ? 'practice after the end' : 'no practice after the end',
       ...(form.hold_reveal ? ['results hidden until you reveal them'] : []),
       ...(form.locked_code !== 'shown' ? [`locked code ${form.locked_code}`] : []),
+      ...(form.seb_required ? ['Safe Exam Browser required'] : []),
       ...(form.exam_mode
         ? [
             `exam mode (side panel check: ${form.panel_mode === 'cover' ? 'block and flag' : form.panel_mode === 'off' ? 'off' : 'flag for review'}, incoming flags: ${form.flag_policy === 'approve' ? 'approve automatically' : form.flag_policy === 'decline' ? 'disagree automatically' : 'review each flag'})`,
@@ -970,7 +975,7 @@
     <PageState kind="error" message={page.error} onretry={load} />
   {/if}
 {:else}
-  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} exam={contest.exam_mode} current="settings">
+  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} exam={contest.exam_mode || contest.seb_required} current="settings">
     {#snippet actions()}
       <div class="publish-row">
         <p class="publish-line"><MonoDigits text={statusLine} /></p>
@@ -1469,6 +1474,31 @@
                 </label>
                 <p id="f-{x.key}-help" class="field-help exam-help">{form.exam_mode ? 'Set by exam mode' : x.help}</p>
               {/each}
+            </fieldset>
+
+            <fieldset class="group">
+              <legend>Safe Exam Browser</legend>
+              <label class="choice" class:off={startedOrOver}>
+                <input
+                  type="checkbox"
+                  checked={form.seb_required}
+                  disabled={startedOrOver}
+                  aria-describedby="f-seb_required-help{fields.seb_required ? ' f-seb_required-error' : ''}"
+                  onchange={(e) => {
+                    if (form) form.seb_required = e.currentTarget.checked;
+                    change(['seb_required'], true);
+                  }}
+                />
+                Require Safe Exam Browser
+              </label>
+              <p id="f-seb_required-help" class="field-help exam-help">
+                {#if startedOrOver}
+                  Locked: this cannot change after the contest starts. You can still turn it off for everyone during the exam.
+                {:else}
+                  Students sit the exam in Safe Exam Browser on Windows or macOS. You can still turn it off for everyone during the exam.
+                {/if}
+              </p>
+              {@render err('seb_required')}
             </fieldset>
 
             <fieldset class="group" aria-describedby="f-locked-help{fields.locked_code ? ' f-locked_code-error' : ''}">

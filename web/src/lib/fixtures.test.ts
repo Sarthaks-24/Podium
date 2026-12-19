@@ -138,6 +138,8 @@ const CONTEST: Keys<Contest> = {
   graded: 'optional',
   my_exam: 'optional',
   panel_mode: 'optional',
+  seb_required: 'optional',
+  seb_waived: 'optional',
 };
 const SAMPLE: Keys<Sample> = { idx: 'required', input: 'required', output: 'required', truncated: 'required' };
 const WORKSPACE: Keys<Workspace> = {
@@ -242,6 +244,8 @@ const ADMIN_CONTEST: Keys<AdminContest> = {
   graded: 'optional',
   flag_policy: 'required',
   panel_mode: 'required',
+  seb_required: 'optional',
+  seb_settings_version: 'optional',
   full_screen: 'optional',
   count_focus: 'optional',
   block_paste: 'optional',

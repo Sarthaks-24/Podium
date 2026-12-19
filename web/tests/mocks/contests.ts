@@ -494,6 +494,8 @@ export async function mockApi(page: Page, options: Options = {}) {
     hold_reveal: state.holdReveal,
     flag_policy: state.examPage.flagPolicy,
     panel_mode: state.examPage.panelMode,
+    seb_required: false,
+    seb_settings_version: 1,
     ...examOptions(),
     revealed_at: state.revealedAt,
     extensions: state.extensions.map((x) => ({ user_id: Number(x.user), email: 'asha@college.edu', name: 'Asha Rao', minutes: x.body.minutes, reason: x.body.reason })),

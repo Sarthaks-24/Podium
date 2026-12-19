@@ -1,16 +1,11 @@
 <!--
-  ContestExam: the organiser's Exam page for one contest, at
-  /admin/contests/{id}/exam (lazy, staff only, linked from the Exam tab). One
-  table row per student who started: state, exits used of allowed, the last
-  exit, how many signs were recorded and when the attempt ended. "Needs
-  attention" keeps the students who were ended early, left full screen in the
-  last 5 minutes or have a sign. Signs are signs, not proof. Per student:
-  "Let back in" (an ended attempt; a reason, 0 to 20 exits allowed and optional
-  extra minutes), "Change exits allowed" (open non-exempt attempt; from exits
-  already used to 20), "Reset exits", "Exempt from full screen" and "Remove
-  exemption". For the contest: "Switch to record only" and "Switch to end the
-  attempt". Every action asks for a reason of 10 to 500 characters that staff
-  read. The list refreshes on a timer, because exits are recorded as they happen.
+  ContestExam: the organiser's Exam and Safe Exam Browser page for one contest,
+  at /admin/contests/{id}/exam (lazy, staff only, linked from the Exam tab).
+  Shows Safe Exam Browser escape hatches (Turn off SEB for everyone and
+  per-student browser mode with reason dialogs) when SEB is required, and one
+  table row per student who started when exam mode is on. Every action asks
+  for a reason of 10 to 500 characters that staff read. The list refreshes on
+  a timer, because exits and waivers change live.
 
   Props: `id`, the contest number from the route.
 -->
@@ -45,6 +40,7 @@
     ended: boolean;
     ended_at: number;
     exempt: boolean;
+    seb_browser_mode?: boolean;
   }
   interface ExamData {
     exam_mode: boolean;
@@ -53,13 +49,32 @@
     panel_mode?: PanelMode;
     flag_policy?: FlagPolicy;
     max_flags?: number;
+    seb_required?: boolean;
+    seb_turned_off?: boolean;
+    seb_turned_off_reason?: string;
+    seb_turned_off_at?: number | null;
+    seb_settings_version?: number;
     students: Student[];
   }
   interface FlagsData {
     flags: ExamFlag[];
     total: number;
   }
-  type Action = 'let-back' | 'allowance' | 'reset-exits' | 'exempt' | 'unexempt' | 'on-limit' | 'panel-mode' | 'flag-approve' | 'flag-decline' | 'flag-edit';
+  type Action =
+    | 'let-back'
+    | 'allowance'
+    | 'reset-exits'
+    | 'exempt'
+    | 'unexempt'
+    | 'on-limit'
+    | 'panel-mode'
+    | 'flag-approve'
+    | 'flag-decline'
+    | 'flag-edit'
+    | 'seb-turn-off'
+    | 'seb-turn-on'
+    | 'seb-browser-mode'
+    | 'seb-require-again';
 
   const PANEL_MODES: readonly { value: PanelMode; label: string }[] = [
     { value: 'off', label: 'Off' },
@@ -78,6 +93,9 @@
   let flagsError = $state('');
   let loadError = $state('');
   let attentionOnly = $state(false);
+  let lookupEmail = $state('');
+  let lookupError = $state('');
+  let lookupBusy = $state(false);
 
   const isOrganiser = $derived(organises(session.user?.role));
   const isAdmin = $derived(administers(session.user?.role));
@@ -127,6 +145,8 @@
   });
   const maxFlags = $derived(data?.max_flags ?? 5);
   const currentPanelMode = $derived<PanelMode>(data?.panel_mode ?? contest?.panel_mode ?? 'flag');
+  const sebRequired = $derived(Boolean(data?.seb_required ?? contest?.seb_required));
+  const browserModeCount = $derived((data?.students ?? []).filter((s) => s.seb_browser_mode).length);
 
   const needsAttention = (s: Student, now: number) =>
     s.ended || s.signs > 0 || pendingUsers.has(s.user_id) || (s.last_exit_at > 0 && now - s.last_exit_at <= RECENT_MS);
@@ -170,6 +190,10 @@
     'flag-approve': 'Approve flag',
     'flag-decline': 'Disagree with flag',
     'flag-edit': 'Edit review',
+    'seb-turn-off': 'Turn off SEB',
+    'seb-turn-on': 'Turn SEB back on',
+    'seb-browser-mode': 'Switch to browser mode',
+    'seb-require-again': 'Require SEB again',
   };
   const word = $derived(
     acting
@@ -182,9 +206,14 @@
           : WORDS[acting.action]
       : '',
   );
-  const dialogTitle = $derived(
-    acting?.student ? `${word} ${acting.student.name}` : acting?.flag ? `${word}: ${acting.flag.name}` : word,
-  );
+  const dialogTitle = $derived.by(() => {
+    if (!acting) return '';
+    if (acting.action === 'seb-turn-off') return 'Turn off SEB for everyone';
+    if (acting.action === 'seb-turn-on') return 'Turn Safe Exam Browser back on';
+    if (acting.action === 'seb-browser-mode' && acting.student) return `Switch ${acting.student.name} to browser mode`;
+    if (acting.action === 'seb-require-again' && acting.student) return `Require Safe Exam Browser for ${acting.student.name}`;
+    return acting.student ? `${word} ${acting.student.name}` : acting.flag ? `${word}: ${acting.flag.name}` : word;
+  });
 
   function open(action: Action, student: Student | null, opts?: { flag?: ExamFlag; nextPanelMode?: PanelMode }) {
     acting = { action, student, flag: opts?.flag, nextPanelMode: opts?.nextPanelMode };
@@ -193,6 +222,41 @@
     exits = action === 'allowance' && student ? String(student.allowed) : '1';
     editState = opts?.flag?.state === 'approved' ? 'declined' : 'approved';
     error = '';
+  }
+
+  async function lookupForBrowserMode(event: SubmitEvent) {
+    event.preventDefault();
+    const email = lookupEmail.trim();
+    if (!email || lookupBusy) return;
+    lookupBusy = true;
+    lookupError = '';
+    try {
+      const res = await getJSON<{ account: { id: number; name: string; email: string } }>(
+        `/api/admin/accounts?email=${encodeURIComponent(email)}`,
+      );
+      const a = res.account;
+      const existing = (data?.students ?? []).find((s) => s.user_id === a.id);
+      const target: Student = existing ?? {
+        user_id: a.id,
+        name: a.name || a.email,
+        email: a.email,
+        state: 'not_started',
+        exits: 0,
+        allowed: data?.limit ?? 0,
+        last_exit_at: 0,
+        signs: 0,
+        ended: false,
+        ended_at: 0,
+        exempt: false,
+        seb_browser_mode: false,
+      };
+      lookupEmail = '';
+      open(target.seb_browser_mode ? 'seb-require-again' : 'seb-browser-mode', target);
+    } catch (e) {
+      if (!isSignedOut(e)) lookupError = errorText(e);
+    } finally {
+      lookupBusy = false;
+    }
   }
 
   const HELP: Record<Action, string> = {
@@ -206,6 +270,10 @@
     'flag-approve': 'Marks this flag as suspicious. A flag is evidence for review, never an automatic verdict. Staff read the reason; the student is not shown it.',
     'flag-decline': 'Marks this flag as disagreed. Staff read the reason; the student is not shown it.',
     'flag-edit': 'Replaces the recorded review for this flag. Staff read the reason; the student is not shown it.',
+    'seb-turn-off': 'Every student can sit the exam in their normal browser from now on. Their saved code stays. This is recorded with your name.',
+    'seb-turn-on': 'Students without browser mode will need Safe Exam Browser again. Turning it back on bumps the settings version.',
+    'seb-browser-mode': '',
+    'seb-require-again': '',
   };
 
   async function submit(event: SubmitEvent) {
@@ -234,6 +302,14 @@
       method = 'PUT';
       path = '/exam/panel-mode';
       body = { panel_mode: nextPanelMode, reason: why };
+    } else if (action === 'seb-turn-off' || action === 'seb-turn-on') {
+      method = 'PUT';
+      path = '/seb/turn-off';
+      body = { off: action === 'seb-turn-off', reason: why };
+    } else if ((action === 'seb-browser-mode' || action === 'seb-require-again') && student) {
+      method = 'PUT';
+      path = `/seb/${student.user_id}/browser-mode`;
+      body = { browser_mode: action === 'seb-browser-mode', reason: why };
     } else if ((action === 'flag-approve' || action === 'flag-decline') && flag) {
       method = 'POST';
       path = `/exam/flags/${flag.id}/review`;
@@ -325,15 +401,103 @@
     <PageState kind="error" message={page.error} onretry={load} />
   {/if}
 {:else}
-  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} exam={contest.exam_mode} current="exam" />
+  <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} exam={contest.exam_mode || contest.seb_required} current="exam" />
 
   {#if loadError}
     <PageState kind="error" message={loadError} onretry={loadExam} />
   {:else if !data}
     <PageState kind="loading" message="Loading the exam attempts" />
-  {:else if !data.exam_mode}
-    <p class="muted">Exam mode is off for this contest. Turn it on in Setup before the contest starts.</p>
+  {:else if !data.exam_mode && !sebRequired}
+    <p class="muted">Exam mode and Safe Exam Browser are off for this contest. Turn them on in Setup before the contest starts.</p>
   {:else}
+    {#if sebRequired}
+      <section class="seb-section" aria-labelledby="seb-heading">
+        <div class="seb-head">
+          <div class="seb-summary">
+            <h2 id="seb-heading">Safe Exam Browser</h2>
+            {#if data.seb_turned_off}
+              <div class="banner banner-info" role="status">
+                <p><strong>Safe Exam Browser is turned off for everyone.</strong> Every student can sit this contest in their normal browser.</p>
+              </div>
+            {:else}
+              <p class="muted">
+                Safe Exam Browser is required. {browserModeCount === 0 ? 'No students' : browserModeCount === 1 ? '1 student' : `${browserModeCount} students`} in browser mode.
+              </p>
+            {/if}
+          </div>
+          {#if data.seb_turned_off}
+            <button type="button" class="btn btn-secondary btn-compact" onclick={() => open('seb-turn-on', null)}>Turn SEB back on</button>
+          {:else}
+            <button type="button" class="btn btn-danger-secondary btn-compact" onclick={() => open('seb-turn-off', null)}>Turn off SEB for everyone</button>
+          {/if}
+        </div>
+
+        <form class="seb-lookup" novalidate onsubmit={lookupForBrowserMode}>
+          <div class="field seb-lookup-field">
+            <label for="seb-lookup-email">Switch a student to browser mode by email</label>
+            <input
+              id="seb-lookup-email"
+              class="input"
+              type="email"
+              autocomplete="off"
+              placeholder="student@college.edu"
+              bind:value={lookupEmail}
+              aria-invalid={lookupError ? 'true' : undefined}
+              aria-describedby={lookupError ? 'seb-lookup-error' : undefined}
+            />
+          </div>
+          <button type="submit" class="btn btn-secondary btn-compact" disabled={lookupBusy || lookupEmail.trim() === ''}>Browser mode</button>
+        </form>
+        {#if lookupError}<p id="seb-lookup-error" class="field-error" role="alert">{lookupError}</p>{/if}
+
+        {#if !data.exam_mode}
+          {#if data.students.length === 0}
+            <p class="muted">No student has started or been switched to browser mode yet.</p>
+          {:else}
+            <div class="table-wrap">
+              <table class="table table-stack">
+                <caption class="visually-hidden">Safe Exam Browser status for students in {contest.title}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Student</th>
+                    <th scope="col">SEB access</th>
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {#each data.students as s (s.user_id)}
+                    <tr>
+                      <th scope="row">{s.name}<span class="muted small email">{s.email}</span></th>
+                      <td>
+                        <span class="lbl">SEB access </span>
+                        {#if s.seb_browser_mode}
+                          <Badge text="Browser mode" />
+                        {:else if data.seb_turned_off}
+                          <Badge text="Turned off for everyone" />
+                        {:else}
+                          <Badge tone="ok" text="SEB required" />
+                        {/if}
+                      </td>
+                      <td>
+                        <div class="acts">
+                          {#if s.seb_browser_mode}
+                            <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('seb-require-again', s)}>Require SEB again<span class="visually-hidden"> for {s.name}</span></button>
+                          {:else}
+                            <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('seb-browser-mode', s)}>Browser mode<span class="visually-hidden"> for {s.name}</span></button>
+                          {/if}
+                        </div>
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          {/if}
+        {/if}
+      </section>
+    {/if}
+
+    {#if data.exam_mode}
     <div class="bar">
       <p class="lead">
         Students may leave full screen {data.limit === 1 ? 'once' : `${data.limit} times`}.
@@ -388,7 +552,12 @@
             {#each shown as s (s.user_id)}
               <tr>
                 <th scope="row">{s.name}<span class="muted small email">{s.email}</span></th>
-                <td>{stateWord(s)}</td>
+                <td>
+                  {stateWord(s)}
+                  {#if sebRequired && s.seb_browser_mode}
+                    <Badge text="Browser mode" />
+                  {/if}
+                </td>
                 <td class="num"><span class="lbl">Exits </span><MonoDigits text={`${s.exits} of ${s.allowed}`} /></td>
                 <td><span class="lbl">Last exit </span>{#if s.last_exit_at}<MonoDigits text={formatDateTime(s.last_exit_at)} />{:else}None{/if}</td>
                 <td><span class="lbl">Signs </span>{signsText(s.signs)}</td>
@@ -409,6 +578,13 @@
                       <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('unexempt', s)}>Remove exemption<span class="visually-hidden"> for {s.name}</span></button>
                     {:else}
                       <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('exempt', s)}>Exempt from full screen<span class="visually-hidden"> for {s.name}</span></button>
+                    {/if}
+                  {/if}
+                  {#if sebRequired}
+                    {#if s.seb_browser_mode}
+                      <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('seb-require-again', s)}>Require SEB again<span class="visually-hidden"> for {s.name}</span></button>
+                    {:else}
+                      <button type="button" class="btn btn-quiet btn-compact" onclick={() => open('seb-browser-mode', s)}>Browser mode<span class="visually-hidden"> for {s.name}</span></button>
                     {/if}
                   {/if}
                   </div>
@@ -490,6 +666,7 @@
         </div>
       {/if}
     </section>
+    {/if}
   {/if}
 
   <Dialog open={acting !== null} onclose={() => (acting = null)} {busy} title={dialogTitle} closeLabel="Close">
@@ -509,6 +686,10 @@
                 ? 'A side panel open in full screen hides the statement, shows a cover and records a suspicious flag for review.'
                 : 'A side panel open in full screen records a suspicious flag for review without covering the page.'}
           </p>
+        {:else if acting.action === 'seb-browser-mode' && acting.student}
+          <p class="field-help">{acting.student.name} sits the exam in their normal browser. Safe Exam Browser checks stop for them. This is recorded with your name.</p>
+        {:else if acting.action === 'seb-require-again' && acting.student}
+          <p class="field-help">{acting.student.name} will need Safe Exam Browser for exam routes again. This is recorded with your name.</p>
         {:else}
           <p class="field-help">{HELP[acting.action]}</p>
         {/if}
@@ -550,8 +731,8 @@
         {/if}
         {#if error}<p class="field-error" role="alert">{error}</p>{/if}
         <div class="actions">
-          <button type="submit" class="btn btn-primary" disabled={busy}>{word}</button>
-          <button type="button" class="btn btn-secondary" disabled={busy} onclick={() => (acting = null)}>Cancel</button>
+          <button type="submit" class="btn {acting.action === 'seb-turn-off' ? 'btn-danger' : 'btn-primary'}" disabled={busy}>{word}</button>
+          <button type="button" class="btn btn-quiet" disabled={busy} onclick={() => (acting = null)}>Cancel</button>
         </div>
       </form>
     {/if}
@@ -564,6 +745,40 @@
     gap: var(--space-3);
     margin: var(--space-5) 0 var(--space-4);
     justify-items: start;
+  }
+
+  .seb-section {
+    display: grid;
+    gap: var(--space-4);
+    margin-top: var(--space-5);
+    padding-bottom: var(--space-5);
+    border-bottom: var(--rule) solid var(--line);
+  }
+
+  .seb-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+
+  .seb-summary {
+    display: grid;
+    gap: var(--space-2);
+    max-width: var(--measure-wide);
+  }
+
+  .seb-lookup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: var(--space-3);
+  }
+
+  .seb-lookup-field {
+    flex: 1 1 18rem;
+    max-width: var(--measure-narrow);
   }
 
   .lead {

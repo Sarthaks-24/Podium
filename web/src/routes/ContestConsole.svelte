@@ -563,7 +563,7 @@
     title={contest.title}
     state={contest.state}
     published={contest.published}
-    exam={contest.exam_mode}
+    exam={contest.exam_mode || contest.seb_required}
     current="console"
     {unanswered}
     actions={timeActions}
