@@ -108,11 +108,31 @@ func (s *Service) publishTo(typ string, v any, users ...int64) {
 	}
 }
 
-// publishStudent sends an event to one student's open streams via Hub.Publish.
-func (s *Service) publishStudent(userID int64, typ string, v any) {
-	if s.Hub != nil {
-		s.Hub.Publish(userID, typ, v)
+// publishStudent sends a contest event to one student's open streams via
+// Hub.Publish only when the contest is published and unarchived and the
+// student is enabled, unbanned and able to participate in c.
+func (s *Service) publishStudent(ctx context.Context, c *Contest, userID int64, typ string, v any) {
+	if s.Hub == nil || !c.Published || c.Archived {
+		return
 	}
+	var allowed bool
+	nowMS := s.now().UnixMilli()
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM users u
+		WHERE u.id = ? AND u.disabled = 0 AND u.role = 'student'
+		AND NOT EXISTS (
+			SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.lifted_at IS NULL
+			AND (b.until IS NULL OR b.until > ?)
+			AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = ?))
+		)
+		AND (? <> 'invited' OR EXISTS (
+			SELECT 1 FROM contest_invites i WHERE i.contest_id = ? AND i.user_id = u.id
+		))
+	)`, userID, nowMS, c.ID, c.Audience, c.ID).Scan(&allowed)
+	if err != nil || !allowed {
+		return
+	}
+	s.Hub.Publish(userID, typ, v)
 }
 
 // OnJobChange invalidates a contest's board when one of its submission

@@ -206,7 +206,7 @@ func (s *Service) SetSEBBrowserMode(ctx context.Context, c *Contest, userID int6
 	})
 	if err == nil {
 		// Notify the student via Hub.Publish (no reason text) and organisers via Hub.PublishMany.
-		s.publishStudent(userID, EventSEBWaiver, map[string]any{
+		s.publishStudent(ctx, c, userID, EventSEBWaiver, map[string]any{
 			"contest":      c.Slug,
 			"contest_id":   c.ID,
 			"scope":        "student",

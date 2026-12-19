@@ -166,6 +166,112 @@ func TestSEBWaiversThroughExamActionAndSSE(t *testing.T) {
 	}
 }
 
+func TestSetSEBBrowserModeDoesNotLeakOverSSE(t *testing.T) {
+	ctx := context.Background()
+	assertNoEvent := func(t *testing.T, label string, ch <-chan events.Event) {
+		t.Helper()
+		select {
+		case ev := <-ch:
+			t.Errorf("%s: student unexpectedly received SSE event %q (%s)", label, ev.Type, string(ev.Data))
+		default:
+		}
+	}
+
+	// 1. Draft (unpublished) contest must not emit SSE to the student.
+	r, draft := sebRig(t, nil)
+	hub := &events.Hub{}
+	r.svc.Hub = hub
+	stuSub, err := hub.SubscribeTagged(2, "stu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hub.Unsubscribe(stuSub)
+	orgSub, err := hub.SubscribeTagged(1, "org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hub.Unsubscribe(orgSub)
+
+	if err := r.svc.SetSEBBrowserMode(ctx, draft, 2, true, goodReason, staff); err != nil {
+		t.Fatalf("draft browser mode: %v", err)
+	}
+	assertNoEvent(t, "unpublished contest", stuSub.C)
+	if ev := <-orgSub.C; ev.Type != EventSEBWaiver {
+		t.Errorf("organiser event on draft = %q, want %q", ev.Type, EventSEBWaiver)
+	}
+
+	// 2. Archived published contest must not emit SSE to the student.
+	arch := r.contest(t, func(e *Edit) { e.Title = "Archived SEB"; e.SEBRequired = true })
+	if _, err := r.svc.DB.Exec(`UPDATE contests SET published = 1 WHERE id = ?`, arch.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.Archive(ctx, arch.ID, owner); err != nil {
+		t.Fatal(err)
+	}
+	arch, _ = r.svc.Get(ctx, arch.ID)
+	if err := r.svc.SetSEBBrowserMode(ctx, arch, 2, true, goodReason, staff); err != nil {
+		t.Fatalf("archived browser mode: %v", err)
+	}
+	assertNoEvent(t, "archived contest", stuSub.C)
+	<-orgSub.C
+
+	// 3. Invite-only published contest: uninvited student gets no SSE; invited student does.
+	inv := r.contest(t, func(e *Edit) { e.Title = "Invited SEB"; e.SEBRequired = true; e.Audience = AudienceInvited })
+	if _, err := r.svc.DB.Exec(`UPDATE contests SET published = 1 WHERE id = ?`, inv.ID); err != nil {
+		t.Fatal(err)
+	}
+	inv, _ = r.svc.Get(ctx, inv.ID)
+	if err := r.svc.SetSEBBrowserMode(ctx, inv, 2, true, goodReason, staff); err != nil {
+		t.Fatalf("uninvited browser mode: %v", err)
+	}
+	assertNoEvent(t, "uninvited student", stuSub.C)
+	<-orgSub.C
+
+	if _, err := r.svc.DB.Exec(`INSERT INTO contest_invites (contest_id, user_id, invited_by, invited_at) VALUES (?, 2, 1, 100)`, inv.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.SetSEBBrowserMode(ctx, inv, 2, false, "SEB now opens after invite", staff); err != nil {
+		t.Fatalf("invited browser mode: %v", err)
+	}
+	select {
+	case ev := <-stuSub.C:
+		if ev.Type != EventSEBWaiver {
+			t.Errorf("invited student event = %q, want %q", ev.Type, EventSEBWaiver)
+		}
+	default:
+		t.Error("invited student did not receive seb_waiver SSE")
+	}
+	<-orgSub.C
+
+	// 4. Banned student gets no SSE.
+	pub := r.contest(t, func(e *Edit) { e.Title = "Open SEB"; e.SEBRequired = true })
+	if _, err := r.svc.DB.Exec(`UPDATE contests SET published = 1 WHERE id = ?`, pub.ID); err != nil {
+		t.Fatal(err)
+	}
+	pub, _ = r.svc.Get(ctx, pub.ID)
+	if _, err := r.svc.DB.Exec(`INSERT INTO bans (user_id, scope, contest_id, reason, by_user, at) VALUES (2, 'contest', ?, 'Rule breach', 1, 100)`, pub.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.SetSEBBrowserMode(ctx, pub, 2, true, goodReason, staff); err != nil {
+		t.Fatalf("banned browser mode: %v", err)
+	}
+	assertNoEvent(t, "banned student", stuSub.C)
+	<-orgSub.C
+
+	// 5. Disabled student gets no SSE.
+	if _, err := r.svc.DB.Exec(`UPDATE bans SET lifted_at = 200 WHERE user_id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`UPDATE users SET disabled = 1 WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.SetSEBBrowserMode(ctx, pub, 2, false, "Account disabled cleanup", staff); err != nil {
+		t.Fatalf("disabled browser mode: %v", err)
+	}
+	assertNoEvent(t, "disabled student", stuSub.C)
+	<-orgSub.C
+}
+
 func TestRecordSEBFlagPoliciesAndCaps(t *testing.T) {
 	ctx := context.Background()
 	uid := int64(2)
