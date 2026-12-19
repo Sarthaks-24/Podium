@@ -105,10 +105,16 @@ type Contest struct {
 	// PanelMode controls how the exam page handles a narrowed full-screen
 	// viewport: PanelModeOff, PanelModeFlag or PanelModeCover (v2.2.7, stage I).
 	PanelMode string
-	CreatedBy int64
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Problems  []ContestProblem
+	// SEBRequired requires Safe Exam Browser for the contest (v3.0.0 Sheru).
+	// Editable until the contest starts; staff can still waive it during the exam.
+	SEBRequired bool
+	// SEBSettingsVersion increments on SEB settings changes and when SEB is
+	// turned back on after a contest-wide waiver.
+	SEBSettingsVersion int
+	CreatedBy          int64
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Problems           []ContestProblem
 }
 
 // ExamOptions are the measures an organiser can turn on for an
@@ -223,6 +229,9 @@ type Edit struct {
 	// both may change after start.
 	FlagPolicy string
 	PanelMode  string
+	// SEBRequired requires Safe Exam Browser for the contest. Editable until
+	// the contest starts.
+	SEBRequired bool
 }
 
 // Incoming suspicious flag policies (v2.2.7, stage I).
@@ -459,12 +468,12 @@ func (s *Service) Create(ctx context.Context, e Edit, by int64, key string) (*Co
 		var id int64
 		err = tx.QueryRowContext(ctx, `INSERT INTO contests (slug, title, description_md, starts_at, ends_at,
 			freeze_minutes, published, practice_after_end, min_gap_s, max_per_problem, unlimited_submissions, languages, honour_text, hold_reveal,
-			full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded, flag_policy, panel_mode)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded, flag_policy, panel_mode, seb_required)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 			slug, e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 			e.FreezeMinutes, e.PracticeAfterEnd, e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
 			e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit,
-			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded, flagPolicyOrDefault(e.FlagPolicy), panelModeOrDefault(e.PanelMode)).Scan(&id)
+			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded, flagPolicyOrDefault(e.FlagPolicy), panelModeOrDefault(e.PanelMode), e.SEBRequired).Scan(&id)
 		if db.IsUnique(err) {
 			tx.Rollback()
 			// Either the slug is taken or an earlier copy of this request
@@ -558,6 +567,9 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 		if (e.Exam.ExamMode || c.Exam.ExamMode) && e.Exam.ExamExitLimit != c.Exam.ExamExitLimit {
 			return nil, FieldErrors{"exam_exit_limit": "The exit limit can't change after the contest starts."}
 		}
+		if e.SEBRequired != c.SEBRequired {
+			return nil, FieldErrors{"seb_required": "Require Safe Exam Browser can't change after the contest starts."}
+		}
 	}
 	// The slug was derived at create and stays, so links keep working.
 	e.Slug = c.Slug
@@ -573,11 +585,11 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 	langs, _ := json.Marshal(e.Languages)
 	_, err = tx.ExecContext(ctx, `UPDATE contests SET title = ?, description_md = ?, starts_at = ?, ends_at = ?,
 		freeze_minutes = ?, published = ?, practice_after_end = ?, min_gap_s = ?, max_per_problem = ?, unlimited_submissions = ?, languages = ?, honour_text = ?,
-		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, exam_mode = ?, exam_exit_limit = ?, exam_on_limit = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, flag_policy = ?, panel_mode = ?, updated_at = ? WHERE id = ?`,
+		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, exam_mode = ?, exam_exit_limit = ?, exam_on_limit = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, flag_policy = ?, panel_mode = ?, seb_required = ?, updated_at = ? WHERE id = ?`,
 		e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 		e.FreezeMinutes, e.Published, e.PracticeAfterEnd,
 		e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
-		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, e.FlagPolicy, e.PanelMode, s.now().UnixMilli(), id)
+		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, e.FlagPolicy, e.PanelMode, e.SEBRequired, s.now().UnixMilli(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -632,7 +644,7 @@ const contestColumns = `id, slug, title, description_md, starts_at, ends_at, fre
 	languages, honour_text, editorial_md, editorial_published, paused, extended_minutes, hold_reveal, coalesce(revealed_at, 0),
 	full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, archived,
 	coalesce(created_by, 0), created_at, updated_at,
-	(SELECT coalesce(max(minutes), 0) FROM contest_extensions e WHERE e.contest_id = contests.id), audience, archived_slug, contact_email, locked_code, graded, flag_policy, panel_mode`
+	(SELECT coalesce(max(minutes), 0) FROM contest_extensions e WHERE e.contest_id = contests.id), audience, archived_slug, contact_email, locked_code, graded, flag_policy, panel_mode, seb_required, seb_settings_version`
 
 func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	var c Contest
@@ -642,7 +654,7 @@ func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	err := sc.Scan(&c.ID, &c.Slug, &c.Title, &c.Description, &starts, &ends, &freeze,
 		&c.Published, &c.PracticeAfterEnd, &gap,
 		&c.MaxPerProblem, &c.UnlimitedSubmissions, &langs, &c.HonourText, &c.Editorial, &c.EditorialPublished, &c.Paused, &extended, &c.HoldReveal, &revealed,
-		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Exam.ExamMode, &c.Exam.ExamExitLimit, &c.Exam.ExamOnLimit, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded, &c.FlagPolicy, &c.PanelMode)
+		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Exam.ExamMode, &c.Exam.ExamExitLimit, &c.Exam.ExamOnLimit, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded, &c.FlagPolicy, &c.PanelMode, &c.SEBRequired, &c.SEBSettingsVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

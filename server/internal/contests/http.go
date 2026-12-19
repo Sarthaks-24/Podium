@@ -95,7 +95,11 @@ type contestJSON struct {
 	// PanelMode is populated whenever exam_mode is true (independent of
 	// accepted, so the pre-start rules screen knows the live side panel mode).
 	PanelMode string `json:"panel_mode,omitempty"`
-	ServerNow int64  `json:"server_now"`
+	// SEBRequired and SEBWaived tell a student whether Safe Exam Browser is
+	// required and whether a staff waiver lets them use a normal browser.
+	SEBRequired bool  `json:"seb_required,omitempty"`
+	SEBWaived   bool  `json:"seb_waived,omitempty"`
+	ServerNow   int64 `json:"server_now"`
 }
 
 // Handlers serve the contest routes, the students' and the organisers'.
@@ -340,6 +344,14 @@ func (d *Handlers) contestDetail(ctx context.Context, c *Contest, u auth.User, a
 	}
 	if c.Exam.ExamMode {
 		out.PanelMode = c.PanelMode
+	}
+	if c.SEBRequired {
+		out.SEBRequired = true
+		if !organiser && access == AccessParticipate {
+			if out.SEBWaived, err = d.Contests.SEBWaived(ctx, c.ID, u.ID); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if !organiser && access == AccessParticipate && c.Exam.ExamMode && st.Accepted {
 		if out.MyExam, err = d.Contests.StudentExamState(ctx, c, u.ID); err != nil {

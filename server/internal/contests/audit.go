@@ -93,6 +93,12 @@ const (
 	// AuditExamPanelMode records a live change of the side panel mode:
 	// {"from", "to", "reason"}.
 	AuditExamPanelMode = "exam_panel_mode"
+	// AuditSEBTurnOff records turning SEB off for everyone or back on:
+	// {"off", "reason"}.
+	AuditSEBTurnOff = "seb_turn_off"
+	// AuditSEBBrowserMode records switching one student to or from browser mode:
+	// {"user_id", "browser_mode", "reason"}.
+	AuditSEBBrowserMode = "seb_browser_mode"
 )
 
 // Actor is the person an audit row names.
@@ -216,6 +222,7 @@ func settingChanges(c *Contest, e Edit) map[string]change {
 	add("exam_on_limit", c.Exam.ExamOnLimit, e.Exam.ExamOnLimit)
 	add("flag_policy", c.FlagPolicy, e.FlagPolicy)
 	add("panel_mode", c.PanelMode, e.PanelMode)
+	add("seb_required", c.SEBRequired, e.SEBRequired)
 	return out
 }
 

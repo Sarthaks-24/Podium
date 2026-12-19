@@ -1,0 +1,439 @@
+package contests
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/Sarthaks-24/podium/internal/httpx"
+	"github.com/Sarthaks-24/podium/internal/seb"
+)
+
+// ErrNotSEB refuses SEB actions on a contest that does not require SEB.
+var ErrNotSEB = errors.New("Safe Exam Browser is not required for this contest.")
+
+// ErrBadSEBFlag refuses an unregistered SEB flag kind or invalid user id.
+var ErrBadSEBFlag = errors.New("Unknown Safe Exam Browser flag kind.")
+
+// SEBWaiver is one open row in seb_waivers, for the organiser view.
+type SEBWaiver struct {
+	ID        int64  `json:"id"`
+	UserID    *int64 `json:"user_id"`
+	Name      string `json:"name"`
+	Email     string `json:"email"`
+	GrantedBy *int64 `json:"granted_by"`
+	GrantedAt int64  `json:"granted_at"`
+	Reason    string `json:"reason"`
+}
+
+// SEBOverview is the organiser summary of Safe Exam Browser state for a contest.
+type SEBOverview struct {
+	SEBRequired     bool        `json:"seb_required"`
+	TurnedOff       bool        `json:"turned_off"`
+	TurnedOffReason string      `json:"turned_off_reason"`
+	TurnedOffAt     *int64      `json:"turned_off_at"`
+	SettingsVersion int         `json:"settings_version"`
+	Waivers         []SEBWaiver `json:"waivers"`
+}
+
+// SEBFlagInput is one SEB event recorded in seb_flags (V300-58).
+type SEBFlagInput struct {
+	UserID     *int64
+	Kind       string
+	Detail     string
+	ClientHash string
+}
+
+// SEBFlag is one row read back from seb_flags.
+type SEBFlag struct {
+	ID         int64  `json:"id"`
+	ContestID  int64  `json:"contest_id"`
+	UserID     *int64 `json:"user_id"`
+	Kind       string `json:"kind"`
+	Detail     string `json:"detail"`
+	ClientHash string `json:"client_hash"`
+	CreatedAt  int64  `json:"created_at"`
+	State      string `json:"state"`
+	Auto       bool   `json:"auto"`
+	ReviewedBy *int64 `json:"reviewed_by"`
+	ReviewedAt *int64 `json:"reviewed_at"`
+	Reason     string `json:"reason"`
+}
+
+// SEBWaived reports whether userID is allowed to sit contestID in a normal
+// browser because either SEB is turned off for everyone (user_id IS NULL) or
+// this student is in browser mode (user_id = userID).
+func (s *Service) SEBWaived(ctx context.Context, contestID, userID int64) (bool, error) {
+	var waived bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM seb_waivers
+		WHERE contest_id = ? AND ended_at IS NULL AND (user_id IS NULL OR user_id = ?)
+	)`, contestID, userID).Scan(&waived)
+	return waived, err
+}
+
+// SEBState loads the contest's current Safe Exam Browser waiver state.
+func (s *Service) SEBState(ctx context.Context, c *Contest) (SEBOverview, error) {
+	out := SEBOverview{
+		SEBRequired:     c.SEBRequired,
+		SettingsVersion: c.SEBSettingsVersion,
+		Waivers:         []SEBWaiver{},
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT w.id, w.user_id, coalesce(u.name, ''), coalesce(u.email, ''), w.granted_by, w.granted_at, w.reason
+		FROM seb_waivers w
+		LEFT JOIN users u ON u.id = w.user_id
+		WHERE w.contest_id = ? AND w.ended_at IS NULL
+		ORDER BY w.user_id IS NOT NULL, w.granted_at DESC, w.id DESC`, c.ID)
+	if err != nil {
+		return SEBOverview{}, fmt.Errorf("seb state: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var w SEBWaiver
+		var uid, by sql.NullInt64
+		if err := rows.Scan(&w.ID, &uid, &w.Name, &w.Email, &by, &w.GrantedAt, &w.Reason); err != nil {
+			return SEBOverview{}, fmt.Errorf("seb state: %w", err)
+		}
+		if uid.Valid {
+			v := uid.Int64
+			w.UserID = &v
+		}
+		if by.Valid {
+			v := by.Int64
+			w.GrantedBy = &v
+		}
+		if w.UserID == nil {
+			out.TurnedOff = true
+			out.TurnedOffReason = w.Reason
+			at := w.GrantedAt
+			out.TurnedOffAt = &at
+		} else {
+			out.Waivers = append(out.Waivers, w)
+		}
+	}
+	return out, rows.Err()
+}
+
+// SetSEBTurnOff turns Safe Exam Browser off for everyone in c (off = true)
+// or turns it back on (off = false), writing seb_waivers and AuditSEBTurnOff
+// through examAction. Turning SEB back on bumps seb_settings_version.
+func (s *Service) SetSEBTurnOff(ctx context.Context, c *Contest, off bool, reason string, by Actor) error {
+	nowMS := s.now().UnixMilli()
+	err := s.examAction(ctx, c, 0, false, reason, AuditSEBTurnOff, by, func(tx *sql.Tx, _ bool) (map[string]any, error) {
+		var req int
+		if err := tx.QueryRowContext(ctx, `SELECT seb_required FROM contests WHERE id = ?`, c.ID).Scan(&req); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, ErrNotFound
+			}
+			return nil, err
+		}
+		if req == 0 {
+			return nil, ErrNotSEB
+		}
+		trimmed := strings.TrimSpace(reason)
+		if off {
+			if _, err := tx.ExecContext(ctx, `UPDATE seb_waivers SET ended_at = ?, ended_by = ?, end_reason = 'replaced'
+				WHERE contest_id = ? AND user_id IS NULL AND ended_at IS NULL`, nowMS, nullID(by.ID), c.ID); err != nil {
+				return nil, err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO seb_waivers (contest_id, user_id, granted_by, granted_at, reason)
+				VALUES (?, NULL, ?, ?, ?)`, c.ID, nullID(by.ID), nowMS, trimmed); err != nil {
+				return nil, err
+			}
+		} else {
+			res, err := tx.ExecContext(ctx, `UPDATE seb_waivers SET ended_at = ?, ended_by = ?, end_reason = ?
+				WHERE contest_id = ? AND user_id IS NULL AND ended_at IS NULL`, nowMS, nullID(by.ID), trimmed, c.ID)
+			if err != nil {
+				return nil, err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				if _, err := tx.ExecContext(ctx, `UPDATE contests SET seb_settings_version = seb_settings_version + 1, updated_at = ? WHERE id = ?`,
+					nowMS, c.ID); err != nil {
+					return nil, err
+				}
+			}
+		}
+		return map[string]any{"off": off}, nil
+	})
+	if err == nil {
+		s.publish(ctx, c, false, EventSEBWaiver, map[string]any{
+			"contest":    c.Slug,
+			"contest_id": c.ID,
+			"scope":      "contest",
+			"turned_off": off,
+		})
+	}
+	return err
+}
+
+// SetSEBBrowserMode switches one student into normal browser mode (enabled = true)
+// or requires Safe Exam Browser for them again (enabled = false), writing
+// seb_waivers and AuditSEBBrowserMode through examAction. It publishes to the
+// student via Hub.Publish and to organisers via Hub.PublishMany.
+func (s *Service) SetSEBBrowserMode(ctx context.Context, c *Contest, userID int64, enabled bool, reason string, by Actor) error {
+	nowMS := s.now().UnixMilli()
+	err := s.examAction(ctx, c, userID, false, reason, AuditSEBBrowserMode, by, func(tx *sql.Tx, _ bool) (map[string]any, error) {
+		var req int
+		if err := tx.QueryRowContext(ctx, `SELECT seb_required FROM contests WHERE id = ?`, c.ID).Scan(&req); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, ErrNotFound
+			}
+			return nil, err
+		}
+		if req == 0 {
+			return nil, ErrNotSEB
+		}
+		trimmed := strings.TrimSpace(reason)
+		if enabled {
+			if _, err := tx.ExecContext(ctx, `UPDATE seb_waivers SET ended_at = ?, ended_by = ?, end_reason = 'replaced'
+				WHERE contest_id = ? AND user_id = ? AND ended_at IS NULL`, nowMS, nullID(by.ID), c.ID, userID); err != nil {
+				return nil, err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO seb_waivers (contest_id, user_id, granted_by, granted_at, reason)
+				VALUES (?, ?, ?, ?, ?)`, c.ID, userID, nullID(by.ID), nowMS, trimmed); err != nil {
+				return nil, err
+			}
+		} else {
+			if _, err := tx.ExecContext(ctx, `UPDATE seb_waivers SET ended_at = ?, ended_by = ?, end_reason = ?
+				WHERE contest_id = ? AND user_id = ? AND ended_at IS NULL`, nowMS, nullID(by.ID), trimmed, c.ID, userID); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"browser_mode": enabled}, nil
+	})
+	if err == nil {
+		// Notify the student via Hub.Publish (no reason text) and organisers via Hub.PublishMany.
+		s.publishStudent(userID, EventSEBWaiver, map[string]any{
+			"contest":      c.Slug,
+			"contest_id":   c.ID,
+			"scope":        "student",
+			"browser_mode": enabled,
+		})
+		s.publish(ctx, c, true, EventSEBWaiver, map[string]any{
+			"contest":      c.Slug,
+			"contest_id":   c.ID,
+			"scope":        "student",
+			"user_id":      userID,
+			"browser_mode": enabled,
+		})
+	}
+	return err
+}
+
+// ValidSEBFlagInput reports whether in carries one of the four registered SEB
+// flag kinds and a valid optional user id.
+func ValidSEBFlagInput(in SEBFlagInput) bool {
+	if !seb.ValidFlagKind(in.Kind) {
+		return false
+	}
+	if in.UserID != nil && *in.UserID <= 0 {
+		return false
+	}
+	return true
+}
+
+// RecordSEBFlag stores one Safe Exam Browser flag in seb_flags using the
+// contest's flag_policy (review, approve, decline) and SEB-specific caps
+// (V300-58). exam_flags and RecordFlag are untouched. On insert it notifies
+// organisers via Hub.PublishMany.
+func (s *Service) RecordSEBFlag(ctx context.Context, c *Contest, in SEBFlagInput) error {
+	if !ValidSEBFlagInput(in) {
+		return ErrBadSEBFlag
+	}
+	if !c.SEBRequired {
+		return nil
+	}
+	nowMS := s.now().UnixMilli()
+	detail := limitStr(strings.TrimSpace(in.Detail), 500)
+	clientHash := limitStr(strings.TrimSpace(in.ClientHash), 128)
+
+	userID := in.UserID
+	if in.Kind == seb.FlagNotInSEB {
+		// Contest-level row: never tied to a user (V300-58).
+		userID = nil
+	}
+
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var sebReq int
+	var policy string
+	if err := tx.QueryRowContext(ctx, `SELECT seb_required, flag_policy FROM contests WHERE id = ?`, c.ID).
+		Scan(&sebReq, &policy); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	if sebReq == 0 {
+		return nil
+	}
+
+	switch {
+	case in.Kind == seb.FlagNotInSEB:
+		if clientHash != "" {
+			var recent int
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM seb_flags
+				WHERE contest_id = ? AND kind = ? AND client_hash = ? AND created_at > ?
+			)`, c.ID, seb.FlagNotInSEB, clientHash, nowMS-seb.NotInSEBQuietWindow.Milliseconds()).Scan(&recent); err != nil {
+				return err
+			}
+			if recent != 0 {
+				return nil
+			}
+		}
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM seb_flags WHERE contest_id = ? AND kind = ?`,
+			c.ID, seb.FlagNotInSEB).Scan(&count); err != nil {
+			return err
+		}
+		if count >= seb.MaxNotInSEBFlags {
+			return nil
+		}
+	case userID != nil:
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id = ?`,
+			c.ID, *userID).Scan(&count); err != nil {
+			return err
+		}
+		if count >= seb.MaxFlagsPerUser {
+			return nil
+		}
+	default:
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id IS NULL`,
+			c.ID).Scan(&count); err != nil {
+			return err
+		}
+		if count >= seb.MaxFlagsPerContest {
+			return nil
+		}
+	}
+
+	state := "pending"
+	auto := 0
+	var reviewedAt any
+	switch policy {
+	case FlagPolicyApprove:
+		state, auto, reviewedAt = "approved", 1, nowMS
+	case FlagPolicyDecline:
+		state, auto, reviewedAt = "declined", 1, nowMS
+	}
+
+	var uidArg any
+	if userID != nil {
+		uidArg = *userID
+	}
+	var flagID int64
+	if err := tx.QueryRowContext(ctx, `INSERT INTO seb_flags
+		(contest_id, user_id, kind, detail, client_hash, created_at, state, auto, reviewed_at, reason)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '') RETURNING id`,
+		c.ID, uidArg, in.Kind, detail, clientHash, nowMS, state, auto, reviewedAt).Scan(&flagID); err != nil {
+		return fmt.Errorf("record seb flag: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("record seb flag: %w", err)
+	}
+
+	ev := map[string]any{
+		"contest":    c.Slug,
+		"contest_id": c.ID,
+		"flag_id":    flagID,
+		"kind":       in.Kind,
+		"state":      state,
+	}
+	if userID != nil {
+		ev["user_id"] = *userID
+	}
+	s.publish(ctx, c, true, EventSEBFlag, ev)
+	return nil
+}
+
+// SEBFlags returns every seb_flags row for contestID, newest first.
+func (s *Service) SEBFlags(ctx context.Context, contestID int64) ([]SEBFlag, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, contest_id, user_id, kind, detail, client_hash, created_at, state, auto, reviewed_by, reviewed_at, reason
+		FROM seb_flags WHERE contest_id = ? ORDER BY created_at DESC, id DESC`, contestID)
+	if err != nil {
+		return nil, fmt.Errorf("seb flags: %w", err)
+	}
+	defer rows.Close()
+	out := []SEBFlag{}
+	for rows.Next() {
+		var f SEBFlag
+		var uid, revBy, revAt sql.NullInt64
+		var auto int
+		if err := rows.Scan(&f.ID, &f.ContestID, &uid, &f.Kind, &f.Detail, &f.ClientHash, &f.CreatedAt, &f.State, &auto, &revBy, &revAt, &f.Reason); err != nil {
+			return nil, fmt.Errorf("seb flags: %w", err)
+		}
+		f.Auto = auto != 0
+		if uid.Valid {
+			v := uid.Int64
+			f.UserID = &v
+		}
+		if revBy.Valid {
+			v := revBy.Int64
+			f.ReviewedBy = &v
+		}
+		if revAt.Valid {
+			v := revAt.Int64
+			f.ReviewedAt = &v
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+// SEBPage is GET /api/admin/contests/{id}/seb.
+func (d *Handlers) SEBPage(w http.ResponseWriter, r *http.Request) {
+	c, ok := d.OrganisedContest(w, r)
+	if !ok {
+		return
+	}
+	st, err := d.Contests.SEBState(r.Context(), c)
+	if err != nil {
+		d.contestError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, st)
+}
+
+// SetSEBTurnOff is PUT /api/admin/contests/{id}/seb/turn-off.
+func (d *Handlers) SetSEBTurnOff(w http.ResponseWriter, r *http.Request) {
+	c, ok := d.OrganisedContest(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Off    bool   `json:"off"`
+		Reason string `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	err := d.Contests.SetSEBTurnOff(r.Context(), c, req.Off, req.Reason, actor(r))
+	d.examDone(w, r, c, 0, AuditSEBTurnOff, err)
+}
+
+// SetSEBBrowserMode is PUT /api/admin/contests/{id}/seb/{user}/browser-mode.
+func (d *Handlers) SetSEBBrowserMode(w http.ResponseWriter, r *http.Request) {
+	c, userID, ok := d.examUser(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		BrowserMode bool   `json:"browser_mode"`
+		Reason      string `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	err := d.Contests.SetSEBBrowserMode(r.Context(), c, userID, req.BrowserMode, req.Reason, actor(r))
+	d.examDone(w, r, c, userID, AuditSEBBrowserMode, err)
+}

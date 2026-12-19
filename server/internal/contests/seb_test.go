@@ -1,0 +1,366 @@
+package contests
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/Sarthaks-24/podium/internal/events"
+	"github.com/Sarthaks-24/podium/internal/seb"
+)
+
+func sebRig(t *testing.T, mutate func(*Edit)) (*svcRig, *Contest) {
+	t.Helper()
+	r := newSvc(t)
+	c := r.contest(t, func(e *Edit) {
+		e.SEBRequired = true
+		if mutate != nil {
+			mutate(e)
+		}
+	})
+	return r, c
+}
+
+func TestSEBRequiredSwitchAndLock(t *testing.T) {
+	r := newSvc(t)
+	ctx := context.Background()
+	c := r.contest(t, nil)
+	if c.SEBRequired {
+		t.Fatal("seb_required default should be false")
+	}
+	u, err := r.svc.Update(ctx, c.ID, examEdit(c, func(e *Edit) { e.SEBRequired = true }), owner)
+	if err != nil || !u.SEBRequired {
+		t.Fatalf("turn on before start: err=%v seb_required=%v", err, u != nil && u.SEBRequired)
+	}
+	// Cloned contest keeps seb_required.
+	dup, err := r.svc.Clone(ctx, c.ID, "", "SEB Copy", at(48*60), at(50*60), owner)
+	if err != nil || !dup.SEBRequired {
+		t.Fatalf("clone: err=%v seb_required=%v", err, dup != nil && dup.SEBRequired)
+	}
+	// After start, seb_required is locked.
+	*r.now = at(1)
+	_, err = r.svc.Update(ctx, c.ID, examEdit(u, func(e *Edit) { e.SEBRequired = false }), owner)
+	if fe, ok := err.(FieldErrors); !ok || fe["seb_required"] == "" {
+		t.Fatalf("turning seb_required off after start: %v", err)
+	}
+	// Keeping the stored value after start is allowed.
+	if _, err := r.svc.Update(ctx, c.ID, examEdit(u, func(e *Edit) { e.SEBRequired = true }), owner); err != nil {
+		t.Fatalf("keeping seb_required after start: %v", err)
+	}
+}
+
+func TestSEBWaiversThroughExamActionAndSSE(t *testing.T) {
+	r, c := sebRig(t, nil)
+	ctx := context.Background()
+	hub := &events.Hub{}
+	r.svc.Hub = hub
+	if _, err := r.svc.DB.Exec(`UPDATE contests SET published = 1 WHERE id = ?`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	c, _ = r.svc.Get(ctx, c.ID)
+
+	stuSub, err := hub.SubscribeTagged(2, "stu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hub.Unsubscribe(stuSub)
+	orgSub, err := hub.SubscribeTagged(1, "org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hub.Unsubscribe(orgSub)
+
+	// Non-SEB contest refuses waivers with ErrNotSEB.
+	plain := r.contest(t, func(e *Edit) { e.Title = "Plain" })
+	if err := r.svc.SetSEBTurnOff(ctx, plain, true, goodReason, staff); !errors.Is(err, ErrNotSEB) {
+		t.Fatalf("turn off plain contest: %v, want ErrNotSEB", err)
+	}
+	if err := r.svc.SetSEBBrowserMode(ctx, plain, 2, true, goodReason, staff); !errors.Is(err, ErrNotSEB) {
+		t.Fatalf("browser mode plain contest: %v, want ErrNotSEB", err)
+	}
+
+	// Short reason and unknown user are refused.
+	if err := r.svc.SetSEBBrowserMode(ctx, c, 2, true, "short", staff); err == nil {
+		t.Error("short reason accepted")
+	}
+	if err := r.svc.SetSEBBrowserMode(ctx, c, 9999, true, goodReason, staff); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown user: %v, want ErrNotFound", err)
+	}
+
+	// Per-student browser mode works before the student starts the contest.
+	if err := r.svc.SetSEBBrowserMode(ctx, c, 2, true, goodReason, staff); err != nil {
+		t.Fatalf("browser mode on: %v", err)
+	}
+	waived, err := r.svc.SEBWaived(ctx, c.ID, 2)
+	if err != nil || !waived {
+		t.Fatalf("SEBWaived(2) = %v, %v", waived, err)
+	}
+	// Student gets seb_waiver via Hub.Publish without reason text; organiser gets it via PublishMany.
+	evStu := <-stuSub.C
+	if evStu.Type != EventSEBWaiver {
+		t.Fatalf("student event = %q, want %q", evStu.Type, EventSEBWaiver)
+	}
+	var stuBody map[string]any
+	_ = json.Unmarshal(evStu.Data, &stuBody)
+	if stuBody["browser_mode"] != true || stuBody["scope"] != "student" {
+		t.Errorf("student event body = %v", stuBody)
+	}
+	if _, leaked := stuBody["reason"]; leaked {
+		t.Errorf("student SSE leaked reason: %v", stuBody)
+	}
+	evOrg := <-orgSub.C
+	if evOrg.Type != EventSEBWaiver {
+		t.Fatalf("organiser event = %q, want %q", evOrg.Type, EventSEBWaiver)
+	}
+
+	// Student appears in ExamRows with SEBBrowserMode = true even without contest_starts.
+	rows, err := r.svc.ExamRows(ctx, c)
+	if err != nil || len(rows) != 1 || !rows[0].SEBBrowserMode {
+		t.Fatalf("ExamRows = %+v, err=%v", rows, err)
+	}
+
+	// Remove browser mode.
+	if err := r.svc.SetSEBBrowserMode(ctx, c, 2, false, "SEB now opens on their laptop", staff); err != nil {
+		t.Fatalf("browser mode off: %v", err)
+	}
+	<-stuSub.C
+	<-orgSub.C
+	if waived, _ := r.svc.SEBWaived(ctx, c.ID, 2); waived {
+		t.Error("student still waived after turning browser mode off")
+	}
+
+	// Turn off SEB for everyone.
+	if err := r.svc.SetSEBTurnOff(ctx, c, true, "SEB failed on room 204 laptops", staff); err != nil {
+		t.Fatalf("turn off: %v", err)
+	}
+	if waived, _ := r.svc.SEBWaived(ctx, c.ID, 2); !waived {
+		t.Error("student not waived after Turn off SEB")
+	}
+	evAll := <-stuSub.C
+	if evAll.Type != EventSEBWaiver {
+		t.Errorf("turn off event = %q", evAll.Type)
+	}
+	<-orgSub.C
+
+	// Turning SEB back on ends the waiver and increments seb_settings_version.
+	if err := r.svc.SetSEBTurnOff(ctx, c, false, "Room 204 laptops fixed and ready", staff); err != nil {
+		t.Fatalf("turn back on: %v", err)
+	}
+	<-stuSub.C
+	<-orgSub.C
+	if waived, _ := r.svc.SEBWaived(ctx, c.ID, 2); waived {
+		t.Error("student still waived after turning SEB back on")
+	}
+	got, err := r.svc.Get(ctx, c.ID)
+	if err != nil || got.SEBSettingsVersion != 2 {
+		t.Fatalf("seb_settings_version = %d, err=%v, want 2", got.SEBSettingsVersion, err)
+	}
+	if n := r.auditN(t, c, AuditSEBBrowserMode); n != 2 {
+		t.Errorf("seb_browser_mode audit rows = %d, want 2", n)
+	}
+	if n := r.auditN(t, c, AuditSEBTurnOff); n != 2 {
+		t.Errorf("seb_turn_off audit rows = %d, want 2", n)
+	}
+}
+
+func TestRecordSEBFlagPoliciesAndCaps(t *testing.T) {
+	ctx := context.Background()
+	uid := int64(2)
+
+	// Unregistered flag kind is rejected.
+	r0, c0 := sebRig(t, nil)
+	if err := r0.svc.RecordSEBFlag(ctx, c0, SEBFlagInput{UserID: &uid, Kind: "seb_invigilator_code"}); !errors.Is(err, ErrBadSEBFlag) {
+		t.Fatalf("unregistered kind: %v, want ErrBadSEBFlag", err)
+	}
+
+	// All three policies (review, approve, decline) match RecordFlag and work without exam_mode.
+	for _, tc := range []struct {
+		policy    string
+		wantState string
+		wantAuto  bool
+	}{
+		{FlagPolicyReview, "pending", false},
+		{FlagPolicyApprove, "approved", true},
+		{FlagPolicyDecline, "declined", true},
+	} {
+		t.Run(tc.policy, func(t *testing.T) {
+			r, c := sebRig(t, func(e *Edit) { e.FlagPolicy = tc.policy })
+			hub := &events.Hub{}
+			r.svc.Hub = hub
+			stuSub, _ := hub.SubscribeTagged(2, "stu")
+			defer hub.Unsubscribe(stuSub)
+			orgSub, _ := hub.SubscribeTagged(1, "org")
+			defer hub.Unsubscribe(orgSub)
+
+			for _, kind := range []string{seb.FlagNotInSEB, seb.FlagEnvironment, seb.FlagSecondLogin, seb.FlagRelaunchNoPIN} {
+				if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{
+					UserID:     &uid,
+					Kind:       kind,
+					Detail:     "detail for " + kind,
+					ClientHash: "hash-" + kind,
+				}); err != nil {
+					t.Fatalf("RecordSEBFlag(%s): %v", kind, err)
+				}
+				ev := <-orgSub.C
+				if ev.Type != EventSEBFlag {
+					t.Errorf("organiser event = %q, want %q", ev.Type, EventSEBFlag)
+				}
+			}
+			// Students must never receive seb_flag SSE events.
+			select {
+			case ev := <-stuSub.C:
+				t.Fatalf("student received seb_flag SSE: %+v", ev)
+			default:
+			}
+
+			flags, err := r.svc.SEBFlags(ctx, c.ID)
+			if err != nil || len(flags) != 4 {
+				t.Fatalf("SEBFlags: len=%d err=%v, want 4", len(flags), err)
+			}
+			for _, f := range flags {
+				if f.State != tc.wantState || f.Auto != tc.wantAuto {
+					t.Errorf("flag %s: state=%q auto=%v, want %q/%v", f.Kind, f.State, f.Auto, tc.wantState, tc.wantAuto)
+				}
+				if f.Kind == seb.FlagNotInSEB && f.UserID != nil {
+					t.Errorf("seb_not_in_seb stored user_id=%d, want NULL", *f.UserID)
+				}
+			}
+			// exam_flags must remain completely untouched.
+			var examFlags int
+			r.svc.DB.QueryRow(`SELECT count(*) FROM exam_flags`).Scan(&examFlags)
+			if examFlags != 0 {
+				t.Errorf("exam_flags count = %d, want 0", examFlags)
+			}
+		})
+	}
+
+	// seb_not_in_seb quiet window: one per client_hash per 10 minutes.
+	r, c := sebRig(t, nil)
+	*r.now = at(10)
+	if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{Kind: seb.FlagNotInSEB, ClientHash: "h1", Detail: "chrome"}); err != nil {
+		t.Fatal(err)
+	}
+	*r.now = at(15)
+	if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{Kind: seb.FlagNotInSEB, ClientHash: "h1", Detail: "chrome again"}); err != nil {
+		t.Fatal(err)
+	}
+	*r.now = at(21)
+	if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{Kind: seb.FlagNotInSEB, ClientHash: "h1", Detail: "after window"}); err != nil {
+		t.Fatal(err)
+	}
+	flags, _ := r.svc.SEBFlags(ctx, c.ID)
+	if len(flags) != 2 {
+		t.Fatalf("seb_not_in_seb count = %d, want 2", len(flags))
+	}
+
+	// Per-user cap: MaxFlagsPerUser.
+	for i := 0; i < seb.MaxFlagsPerUser+5; i++ {
+		if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{UserID: &uid, Kind: seb.FlagEnvironment, Detail: "mismatch"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var userFlags int
+	r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id = ?`, c.ID, uid).Scan(&userFlags)
+	if userFlags != seb.MaxFlagsPerUser {
+		t.Errorf("user seb_flags = %d, want %d", userFlags, seb.MaxFlagsPerUser)
+	}
+}
+
+func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
+	r := newSvc(t)
+	ctx := context.Background()
+	endedRecently := r.contest(t, func(e *Edit) { e.Title = "Ended Recent"; e.SEBRequired = true })
+	endedOld := r.contest(t, func(e *Edit) { e.Title = "Ended Old"; e.SEBRequired = true })
+	live := r.contest(t, func(e *Edit) { e.Title = "Still Live"; e.SEBRequired = true })
+
+	// Set contest times relative to t0.
+	setTimes := func(cid int64, end time.Time) {
+		if _, err := r.svc.DB.Exec(`UPDATE contests SET starts_at = ?, ends_at = ?, seb_master_code = ?, seb_quit_path = ? WHERE id = ?`,
+			end.Add(-time.Hour).UnixMilli(), end.UnixMilli(), "MASTER1234567890", "quit-"+string(rune('a'+cid)), cid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.svc.DB.Exec(`INSERT INTO seb_runs (contest_id, user_id, password, file_token, made_at) VALUES (?, 2, 'runpass123', ?, 100)`,
+			cid, "tok-"+string(rune('a'+cid))); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.svc.DB.Exec(`INSERT INTO seb_students (contest_id, user_id, exit_pin) VALUES (?, 2, '482913')`, cid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.svc.DB.Exec(`INSERT INTO seb_waivers (contest_id, user_id, granted_by, granted_at, reason) VALUES (?, 2, 1, 100, 'Browser mode reason')`, cid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.svc.DB.Exec(`INSERT INTO seb_flags (contest_id, user_id, kind, detail, client_hash, created_at) VALUES (?, 2, 'seb_environment', 'mismatch', 'h1', 100)`, cid); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	setTimes(endedRecently.ID, t0.Add(-time.Hour))
+	setTimes(endedOld.ID, t0.Add(-RetentionPeriod-time.Hour))
+	setTimes(live.ID, t0.Add(time.Hour))
+	// Give endedRecently a 120-minute extension first to confirm contest_final is respected.
+	if err := r.svc.SetExtension(ctx, endedRecently.ID, 2, 120, "", owner); err != nil {
+		t.Fatal(err)
+	}
+
+	*r.now = t0
+	events, _, err := r.svc.Retain(ctx)
+	if err != nil {
+		t.Fatalf("Retain 1: %v", err)
+	}
+	if events == 0 {
+		t.Fatal("Retain 1 changed 0 rows")
+	}
+
+	// endedOld: every SEB table is deleted and contest secrets are nulled.
+	for _, tbl := range []string{"seb_runs", "seb_students", "seb_waivers", "seb_flags"} {
+		var n int
+		r.svc.DB.QueryRow("SELECT count(*) FROM "+tbl+" WHERE contest_id = ?", endedOld.ID).Scan(&n)
+		if n != 0 {
+			t.Errorf("endedOld %s has %d rows left, want 0", tbl, n)
+		}
+	}
+	var oldMaster, oldQuit sql.NullString
+	r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedOld.ID).Scan(&oldMaster, &oldQuit)
+	if oldMaster.Valid || oldQuit.Valid {
+		t.Errorf("endedOld secrets not nulled: master=%v quit=%v", oldMaster, oldQuit)
+	}
+
+	// endedRecently (still inside student's extra time) and live keep secrets and rows.
+	for _, cid := range []int64{endedRecently.ID, live.ID} {
+		var master, quit, pass, tok, pin sql.NullString
+		r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, cid).Scan(&master, &quit)
+		r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ?`, cid).Scan(&pass, &tok)
+		r.svc.DB.QueryRow(`SELECT exit_pin FROM seb_students WHERE contest_id = ?`, cid).Scan(&pin)
+		if !master.Valid || !quit.Valid || !pass.Valid || !tok.Valid || !pin.Valid {
+			t.Errorf("contest %d secrets cleared too early: master=%v quit=%v pass=%v tok=%v pin=%v", cid, master, quit, pass, tok, pin)
+		}
+	}
+
+	// Advance past endedRecently's extension (still well inside 180 days): secrets clear, rows stay.
+	*r.now = t0.Add(61 * time.Minute)
+	if _, _, err := r.svc.Retain(ctx); err != nil {
+		t.Fatalf("Retain 2: %v", err)
+	}
+	var recMaster, recQuit, recPass, recTok, recPin sql.NullString
+	r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedRecently.ID).Scan(&recMaster, &recQuit)
+	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ?`, endedRecently.ID).Scan(&recPass, &recTok)
+	r.svc.DB.QueryRow(`SELECT exit_pin FROM seb_students WHERE contest_id = ?`, endedRecently.ID).Scan(&recPin)
+	if recMaster.Valid || recQuit.Valid || recPass.Valid || recTok.Valid || recPin.Valid {
+		t.Errorf("endedRecently secrets not cleared after contest end: master=%v quit=%v pass=%v tok=%v pin=%v", recMaster, recQuit, recPass, recTok, recPin)
+	}
+	for _, tbl := range []string{"seb_runs", "seb_students", "seb_waivers", "seb_flags"} {
+		var n int
+		r.svc.DB.QueryRow("SELECT count(*) FROM "+tbl+" WHERE contest_id = ?", endedRecently.ID).Scan(&n)
+		if n != 1 {
+			t.Errorf("endedRecently %s count = %d, want 1 before 180 days", tbl, n)
+		}
+	}
+
+	// Second Retain at the same time is idempotent.
+	if ev2, sub2, err := r.svc.Retain(ctx); err != nil || ev2 != 0 || sub2 != 0 {
+		t.Errorf("second Retain changed events=%d subs=%d err=%v, want 0/0/nil", ev2, sub2, err)
+	}
+}

@@ -77,6 +77,8 @@
     "waiting": 0
   },
   "revealed_at": null,
+  "seb_required": false,
+  "seb_settings_version": 1,
   "server_now": 1800006660000,
   "slug": "mini",
   "starts_at": 1800000000000,

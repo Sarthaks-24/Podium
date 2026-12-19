@@ -24,6 +24,8 @@ const (
 	EventAnnouncement  = "announcement"
 	EventClarification = "clarification"
 	EventContest       = "contest"
+	EventSEBWaiver     = "seb_waiver"
+	EventSEBFlag       = "seb_flag"
 )
 
 // notifyStandings sends {contest, contest_id, version} to the contest's
@@ -103,6 +105,13 @@ func (s *Service) publish(ctx context.Context, c *Contest, organisersOnly bool, 
 func (s *Service) publishTo(typ string, v any, users ...int64) {
 	if s.Hub != nil {
 		s.Hub.PublishMany(users, typ, v)
+	}
+}
+
+// publishStudent sends an event to one student's open streams via Hub.Publish.
+func (s *Service) publishStudent(userID int64, typ string, v any) {
+	if s.Hub != nil {
+		s.Hub.Publish(userID, typ, v)
 	}
 }
 

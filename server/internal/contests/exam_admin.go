@@ -69,22 +69,24 @@ type ExamFlag struct {
 
 // ExamRow is one student's line on the Exam page.
 type ExamRow struct {
-	UserID     int64  `json:"user_id"`
-	Name       string `json:"name"`
-	Email      string `json:"email"`
-	State      string `json:"state"`
-	Exits      int    `json:"exits"`
-	Allowed    int    `json:"allowed"`
-	LastExitAt int64  `json:"last_exit_at"`
-	Signs      int    `json:"signs"`
-	Ended      bool   `json:"ended"`
-	EndedAt    int64  `json:"ended_at"`
-	Exempt     bool   `json:"exempt"`
+	UserID         int64  `json:"user_id"`
+	Name           string `json:"name"`
+	Email          string `json:"email"`
+	State          string `json:"state"`
+	Exits          int    `json:"exits"`
+	Allowed        int    `json:"allowed"`
+	LastExitAt     int64  `json:"last_exit_at"`
+	Signs          int    `json:"signs"`
+	Ended          bool   `json:"ended"`
+	EndedAt        int64  `json:"ended_at"`
+	Exempt         bool   `json:"exempt"`
+	SEBBrowserMode bool   `json:"seb_browser_mode"`
 }
 
 // ExamRows lists every student who started the contest (plus invited students
-// who have not started yet on an invited-only contest), with exits counted
-// since the last reset and state matching PLAN precedence.
+// who have not started yet on an invited-only contest, plus students with an
+// open SEB browser-mode waiver), with exits counted since the last reset and
+// state matching PLAN precedence.
 func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
 	now := s.now()
 	nowMS := now.UnixMilli()
@@ -96,19 +98,32 @@ func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
 			(SELECT count(*) FROM exam_signals g WHERE g.contest_id = cs.contest_id AND g.user_id = cs.user_id),
 			coalesce((SELECT ce.minutes FROM contest_extensions ce WHERE ce.contest_id = cs.contest_id AND ce.user_id = cs.user_id), 0),
 			EXISTS(SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.lifted_at IS NULL AND (b.until IS NULL OR b.until > ?)
-				AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = cs.contest_id)))
+				AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = cs.contest_id))),
+			EXISTS(SELECT 1 FROM seb_waivers w WHERE w.contest_id = cs.contest_id AND w.user_id = u.id AND w.ended_at IS NULL)
 		FROM contest_starts cs JOIN users u ON u.id = cs.user_id
 		WHERE cs.contest_id = ?
 		UNION ALL
 		SELECT u.id, u.name, u.email, 0 AS started, 0 AS exempt, 0 AS ended_early_at,
 			?, 0, 0, 0, 0,
 			EXISTS(SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.lifted_at IS NULL AND (b.until IS NULL OR b.until > ?)
-				AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = ci.contest_id)))
+				AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = ci.contest_id))),
+			EXISTS(SELECT 1 FROM seb_waivers w WHERE w.contest_id = ci.contest_id AND w.user_id = u.id AND w.ended_at IS NULL)
 		FROM contest_invites ci JOIN users u ON u.id = ci.user_id
 		WHERE ci.contest_id = ? AND ? = 1
 			AND NOT EXISTS (SELECT 1 FROM contest_starts cs WHERE cs.contest_id = ci.contest_id AND cs.user_id = ci.user_id)
+		UNION ALL
+		SELECT u.id, u.name, u.email, 0 AS started, 0 AS exempt, 0 AS ended_early_at,
+			?, 0, 0, 0, 0,
+			EXISTS(SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.lifted_at IS NULL AND (b.until IS NULL OR b.until > ?)
+				AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = sw.contest_id))),
+			1
+		FROM seb_waivers sw JOIN users u ON u.id = sw.user_id
+		WHERE sw.contest_id = ? AND sw.user_id IS NOT NULL AND sw.ended_at IS NULL
+			AND NOT EXISTS (SELECT 1 FROM contest_starts cs WHERE cs.contest_id = sw.contest_id AND cs.user_id = sw.user_id)
+			AND NOT (? = 1 AND EXISTS (SELECT 1 FROM contest_invites ci WHERE ci.contest_id = sw.contest_id AND ci.user_id = sw.user_id))
 		ORDER BY 2, 3`,
 		c.Exam.ExamExitLimit, nowMS, c.ID,
+		c.Exam.ExamExitLimit, nowMS, c.ID, c.Audience == AudienceInvited,
 		c.Exam.ExamExitLimit, nowMS, c.ID, c.Audience == AudienceInvited)
 	if err != nil {
 		return nil, fmt.Errorf("exam rows: %w", err)
@@ -117,11 +132,11 @@ func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
 	out := []ExamRow{}
 	for rows.Next() {
 		var r ExamRow
-		var started, exempt, extMins, banned int
-		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &started, &exempt, &r.EndedAt, &r.Allowed, &r.Exits, &r.LastExitAt, &r.Signs, &extMins, &banned); err != nil {
+		var started, exempt, extMins, banned, browserMode int
+		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &started, &exempt, &r.EndedAt, &r.Allowed, &r.Exits, &r.LastExitAt, &r.Signs, &extMins, &banned, &browserMode); err != nil {
 			return nil, fmt.Errorf("exam rows: %w", err)
 		}
-		r.Exempt, r.Ended = exempt != 0, r.EndedAt != 0
+		r.Exempt, r.Ended, r.SEBBrowserMode = exempt != 0, r.EndedAt != 0, browserMode != 0
 		personalEndMS := contestEndMS + int64(extMins)*60_000
 		switch {
 		case banned != 0:
@@ -160,24 +175,48 @@ func examAttempt(ctx context.Context, tx *sql.Tx, c *Contest, userID int64) (end
 	return at.Valid, err
 }
 
-// examAction runs one audited change to a student's attempt. change gets
-// the attempt's ended flag and returns the extra audit details.
-func (s *Service) examAction(ctx context.Context, c *Contest, userID int64, reason, action string, by Actor,
+// examAction runs one audited exam or SEB action. When userID > 0 and
+// requireAttempt is true, it checks that the student has a contest_starts row
+// and passes the attempt's ended flag to change. When userID > 0 and
+// requireAttempt is false (for example SEB browser mode before a student
+// starts), it checks only that the user exists. When userID == 0, the action
+// is contest-wide (for example Turn off SEB for everyone).
+func (s *Service) examAction(ctx context.Context, c *Contest, userID int64, requireAttempt bool, reason, action string, by Actor,
 	change func(tx *sql.Tx, ended bool) (map[string]any, error)) error {
 	reason, err := examReason(reason)
 	if err != nil {
 		return err
 	}
 	err = s.audited(ctx, c.ID, by, action, func(tx *sql.Tx) (any, bool, error) {
-		ended, err := examAttempt(ctx, tx, c, userID)
-		if err != nil {
-			return nil, false, err
+		var ended bool
+		if userID > 0 {
+			if requireAttempt {
+				var err error
+				ended, err = examAttempt(ctx, tx, c, userID)
+				if err != nil {
+					return nil, false, err
+				}
+			} else {
+				var exists bool
+				if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)`, userID).Scan(&exists); err != nil {
+					return nil, false, err
+				}
+				if !exists {
+					return nil, false, ErrNotFound
+				}
+			}
 		}
 		d, err := change(tx, ended)
 		if err != nil {
 			return nil, false, err
 		}
-		d["user_id"], d["reason"] = userID, reason
+		if d == nil {
+			d = map[string]any{}
+		}
+		if userID > 0 {
+			d["user_id"] = userID
+		}
+		d["reason"] = reason
 		return d, true, nil
 	})
 	if err == nil {
@@ -196,7 +235,7 @@ func (s *Service) LetBack(ctx context.Context, c *Contest, userID int64, reason 
 	if exits < 0 || exits > 20 {
 		return FieldErrors{"exits": "Exits allowed must be a whole number from 0 to 20."}
 	}
-	return s.examAction(ctx, c, userID, reason, AuditExamLetBack, by, func(tx *sql.Tx, ended bool) (map[string]any, error) {
+	return s.examAction(ctx, c, userID, true, reason, AuditExamLetBack, by, func(tx *sql.Tx, ended bool) (map[string]any, error) {
 		if !ended {
 			return nil, ErrNotEnded
 		}
@@ -230,7 +269,7 @@ func (s *Service) LetBack(ctx context.Context, c *Contest, userID int64, reason 
 // SetAllowance sets a student's exit allowance on an open, non-exempt attempt
 // without clearing exits already used (V226-5, V226-9).
 func (s *Service) SetAllowance(ctx context.Context, c *Contest, userID int64, exits int, reason string, by Actor) error {
-	return s.examAction(ctx, c, userID, reason, AuditExamAllowance, by, func(tx *sql.Tx, ended bool) (map[string]any, error) {
+	return s.examAction(ctx, c, userID, true, reason, AuditExamAllowance, by, func(tx *sql.Tx, ended bool) (map[string]any, error) {
 		if ended {
 			return nil, ErrAttemptEnded
 		}
@@ -265,7 +304,7 @@ func (s *Service) SetAllowance(ctx context.Context, c *Contest, userID int64, ex
 
 // ResetExits restarts a student's exit count and restores the contest limit.
 func (s *Service) ResetExits(ctx context.Context, c *Contest, userID int64, reason string, by Actor) error {
-	return s.examAction(ctx, c, userID, reason, AuditExamExitsReset, by, func(tx *sql.Tx, _ bool) (map[string]any, error) {
+	return s.examAction(ctx, c, userID, true, reason, AuditExamExitsReset, by, func(tx *sql.Tx, _ bool) (map[string]any, error) {
 		_, err := tx.ExecContext(ctx, `UPDATE contest_starts SET exits_reset_at = ?, exit_allowance = NULL WHERE contest_id = ? AND user_id = ?`,
 			s.now().UnixMilli(), c.ID, userID)
 		return map[string]any{}, err
@@ -274,7 +313,7 @@ func (s *Service) ResetExits(ctx context.Context, c *Contest, userID int64, reas
 
 // SetExempt turns the full screen exemption on or off for one student.
 func (s *Service) SetExempt(ctx context.Context, c *Contest, userID int64, exempt bool, reason string, by Actor) error {
-	return s.examAction(ctx, c, userID, reason, AuditExamExempt, by, func(tx *sql.Tx, _ bool) (map[string]any, error) {
+	return s.examAction(ctx, c, userID, true, reason, AuditExamExempt, by, func(tx *sql.Tx, _ bool) (map[string]any, error) {
 		_, err := tx.ExecContext(ctx, `UPDATE contest_starts SET exempt = ? WHERE contest_id = ? AND user_id = ?`, exempt, c.ID, userID)
 		return map[string]any{"exempt": exempt}, err
 	})
@@ -337,6 +376,8 @@ func (d *Handlers) examDone(w http.ResponseWriter, r *http.Request, c *Contest, 
 		httpx.WriteError(w, http.StatusConflict, "exam_ended", err.Error())
 	case errors.Is(err, ErrExempt):
 		httpx.WriteError(w, http.StatusConflict, "exam_exempt", err.Error())
+	case errors.Is(err, ErrNotSEB):
+		httpx.WriteError(w, http.StatusConflict, "not_seb", err.Error())
 	case err != nil:
 		d.contestError(w, r, err)
 	default:
@@ -356,8 +397,25 @@ func (d *Handlers) ExamPage(w http.ResponseWriter, r *http.Request) {
 		d.contestError(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"exam_mode": c.Exam.ExamMode, "limit": c.Exam.ExamExitLimit,
-		"on_limit": c.Exam.ExamOnLimit, "panel_mode": c.PanelMode, "flag_policy": c.FlagPolicy, "max_flags": MaxFlagRows, "students": rows})
+	sebState, err := d.Contests.SEBState(r.Context(), c)
+	if err != nil {
+		d.contestError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"exam_mode":             c.Exam.ExamMode,
+		"limit":                 c.Exam.ExamExitLimit,
+		"on_limit":              c.Exam.ExamOnLimit,
+		"panel_mode":            c.PanelMode,
+		"flag_policy":           c.FlagPolicy,
+		"max_flags":             MaxFlagRows,
+		"seb_required":          sebState.SEBRequired,
+		"seb_turned_off":        sebState.TurnedOff,
+		"seb_turned_off_reason": sebState.TurnedOffReason,
+		"seb_turned_off_at":     sebState.TurnedOffAt,
+		"seb_settings_version":  sebState.SettingsVersion,
+		"students":              rows,
+	})
 }
 
 // LetBackExam is POST admin/contests/{id}/exam/{user}/let-back.
