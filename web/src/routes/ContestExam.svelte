@@ -689,7 +689,7 @@
         {:else if acting.action === 'seb-browser-mode' && acting.student}
           <p class="field-help">{acting.student.name} sits the exam in their normal browser. Safe Exam Browser checks stop for them. This is recorded with your name.</p>
         {:else if acting.action === 'seb-require-again' && acting.student}
-          <p class="field-help">{acting.student.name} will need Safe Exam Browser for exam routes again. This is recorded with your name.</p>
+          <p class="field-help">{acting.student.name} will need Safe Exam Browser for the exam again. This is recorded with your name.</p>
         {:else}
           <p class="field-help">{HELP[acting.action]}</p>
         {/if}
