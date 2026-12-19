@@ -277,17 +277,15 @@ func (s *Service) RecordSEBFlag(ctx context.Context, c *Contest, in SEBFlagInput
 
 	switch {
 	case in.Kind == seb.FlagNotInSEB:
-		if clientHash != "" {
-			var recent int
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-				SELECT 1 FROM seb_flags
-				WHERE contest_id = ? AND kind = ? AND client_hash = ? AND created_at > ?
-			)`, c.ID, seb.FlagNotInSEB, clientHash, nowMS-seb.NotInSEBQuietWindow.Milliseconds()).Scan(&recent); err != nil {
-				return err
-			}
-			if recent != 0 {
-				return nil
-			}
+		var recent int
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM seb_flags
+			WHERE contest_id = ? AND kind = ? AND client_hash = ? AND created_at > ?
+		)`, c.ID, seb.FlagNotInSEB, clientHash, nowMS-seb.NotInSEBQuietWindow.Milliseconds()).Scan(&recent); err != nil {
+			return err
+		}
+		if recent != 0 {
+			return nil
 		}
 		var count int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM seb_flags WHERE contest_id = ? AND kind = ?`,
@@ -308,8 +306,8 @@ func (s *Service) RecordSEBFlag(ctx context.Context, c *Contest, in SEBFlagInput
 		}
 	default:
 		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id IS NULL`,
-			c.ID).Scan(&count); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id IS NULL AND kind <> ?`,
+			c.ID, seb.FlagNotInSEB).Scan(&count); err != nil {
 			return err
 		}
 		if count >= seb.MaxFlagsPerContest {

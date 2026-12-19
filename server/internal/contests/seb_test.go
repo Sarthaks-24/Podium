@@ -269,6 +269,59 @@ func TestRecordSEBFlagPoliciesAndCaps(t *testing.T) {
 	}
 }
 
+func TestRecordSEBFlagAnonymousCapAndEmptyHashQuietWindow(t *testing.T) {
+	ctx := context.Background()
+	r, c := sebRig(t, nil)
+
+	// Empty clientHash still obeys NotInSEBQuietWindow (treated as one bucket).
+	*r.now = at(10)
+	if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{Kind: seb.FlagNotInSEB, ClientHash: "", Detail: "no hash 1"}); err != nil {
+		t.Fatal(err)
+	}
+	*r.now = at(15)
+	if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{Kind: seb.FlagNotInSEB, ClientHash: "", Detail: "no hash 2"}); err != nil {
+		t.Fatal(err)
+	}
+	*r.now = at(21)
+	if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{Kind: seb.FlagNotInSEB, ClientHash: "", Detail: "no hash 3"}); err != nil {
+		t.Fatal(err)
+	}
+	var emptyHashCount int
+	r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND kind = ? AND client_hash = ''`, c.ID, seb.FlagNotInSEB).Scan(&emptyHashCount)
+	if emptyHashCount != 2 {
+		t.Errorf("empty client_hash seb_not_in_seb count = %d, want 2", emptyHashCount)
+	}
+
+	// Filling MaxNotInSEBFlags rows must not starve anonymous seb_environment flags.
+	for i := 0; i < seb.MaxNotInSEBFlags; i++ {
+		if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{
+			Kind:       seb.FlagNotInSEB,
+			ClientHash: "h-" + time.Duration(i).String(),
+			Detail:     "normal browser",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var notInSEBCount int
+	r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND kind = ?`, c.ID, seb.FlagNotInSEB).Scan(&notInSEBCount)
+	if notInSEBCount != seb.MaxNotInSEBFlags {
+		t.Fatalf("seb_not_in_seb count = %d, want %d", notInSEBCount, seb.MaxNotInSEBFlags)
+	}
+	if err := r.svc.RecordSEBFlag(ctx, c, SEBFlagInput{
+		UserID:     nil,
+		Kind:       seb.FlagEnvironment,
+		Detail:     "config key mismatch on login",
+		ClientHash: "seb-client",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var anonEnvCount int
+	r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id IS NULL AND kind = ?`, c.ID, seb.FlagEnvironment).Scan(&anonEnvCount)
+	if anonEnvCount != 1 {
+		t.Errorf("anonymous seb_environment count after full seb_not_in_seb = %d, want 1", anonEnvCount)
+	}
+}
+
 func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
 	r := newSvc(t)
 	ctx := context.Background()
