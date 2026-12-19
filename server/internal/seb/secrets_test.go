@@ -9,19 +9,19 @@ import (
 )
 
 func TestMasterCodeAlphabetAndLength(t *testing.T) {
-	if len(masterCodeAlphabet) != 32 {
-		t.Fatalf("masterCodeAlphabet length = %d, want 32", len(masterCodeAlphabet))
+	if len(MasterCodeAlphabet) != 32 {
+		t.Fatalf("MasterCodeAlphabet length = %d, want 32", len(MasterCodeAlphabet))
 	}
 
 	// Every character in the alphabet must be unique and exclude look-alikes.
-	seenChars := make(map[rune]bool, len(masterCodeAlphabet))
-	for _, r := range masterCodeAlphabet {
+	seenChars := make(map[rune]bool, len(MasterCodeAlphabet))
+	for _, r := range MasterCodeAlphabet {
 		if seenChars[r] {
-			t.Fatalf("duplicate character %q in masterCodeAlphabet", r)
+			t.Fatalf("duplicate character %q in MasterCodeAlphabet", r)
 		}
 		seenChars[r] = true
 		if strings.ContainsRune("0O1Iilo", r) {
-			t.Fatalf("look-alike character %q found in masterCodeAlphabet", r)
+			t.Fatalf("look-alike character %q found in MasterCodeAlphabet", r)
 		}
 	}
 
@@ -31,8 +31,8 @@ func TestMasterCodeAlphabetAndLength(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GenerateMasterCode failed: %v", err)
 		}
-		if len(code) != 16 {
-			t.Fatalf("master code length = %d, want 16", len(code))
+		if len(code) != MasterCodeLength {
+			t.Fatalf("master code length = %d, want %d", len(code), MasterCodeLength)
 		}
 		for _, r := range code {
 			if !seenChars[r] {
@@ -47,22 +47,22 @@ func TestMasterCodeAlphabetAndLength(t *testing.T) {
 }
 
 func TestQuitPathLengthAndEncoding(t *testing.T) {
+	wantEncodedLen := base64.RawURLEncoding.EncodedLen(QuitPathBytes)
 	seenPaths := make(map[string]bool, 64)
 	for i := 0; i < 64; i++ {
 		path, err := GenerateQuitPath()
 		if err != nil {
 			t.Fatalf("GenerateQuitPath failed: %v", err)
 		}
-		// 32 random bytes encoded with unpadded base64url is always 43 characters.
-		if len(path) != 43 {
-			t.Fatalf("quit path length = %d, want 43", len(path))
+		if len(path) != wantEncodedLen {
+			t.Fatalf("quit path length = %d, want %d", len(path), wantEncodedLen)
 		}
 		raw, err := base64.RawURLEncoding.DecodeString(path)
 		if err != nil {
 			t.Fatalf("quit path %q is not valid raw base64url: %v", path, err)
 		}
-		if len(raw) != 32 {
-			t.Fatalf("decoded quit path length = %d bytes, want 32", len(raw))
+		if len(raw) != QuitPathBytes {
+			t.Fatalf("decoded quit path length = %d bytes, want %d", len(raw), QuitPathBytes)
 		}
 		if seenPaths[path] {
 			t.Fatalf("duplicate quit path generated (V300-44)")
