@@ -509,6 +509,43 @@ All of this is in the web app, on the contest's tabs Setup, Live and Results; th
 
 **Unused test files.** The same 12-hourly pass deletes files in `PODIUM_TESTS_DIR` that nothing refers to any more: tests replaced by new ones, old copies of reference solutions, checkers and generators, and runs' custom inputs. A file is kept while any problem's test, any submission or run, or any job that is waiting, running or less than 7 days old names it, and for a day after it was last saved; the judge's own uploads that were never used go after a day too. The log line is `unused test files removed` with counts and MB. Nightly backups keep their own hard-linked copies, so a file removed here is still in the backups taken before.
 
+## Running a Safe Exam Browser contest
+
+Safe Exam Browser (SEB) mode adds no new environment variable. Read this with docs/INTEGRITY.md. No step below needs a terminal: SEB on macOS closes Terminal when it starts.
+
+**Before the exam**
+
+1. Open the contest's Exam page, then Open the organiser sheet. Print it. It holds the master code and is a secret: keep it at the room desk. Opening it is logged.
+2. Download the contest file from the Exam page for any student whose `sebs://` link does nothing. Students do not get a download.
+3. Check the stuck list five minutes before the start.
+
+**During the exam**
+
+| What staff see | What to do |
+|---|---|
+| Stuck row: no run password made | The student makes one in their normal browser, or staff reveal the one they made (logged) |
+| Stuck row: reconnects used up | Press Give one more reconnect |
+| Run marked key unverified | Switch that student to browser mode with a reason, then they start in their normal browser |
+| Flag: relaunched with no PIN, "heartbeats stopped at T" | Review it. A crash, a kill and a Wi-Fi drop look the same to the server |
+| Most of the room is stuck | Turn off SEB for everyone, with a reason |
+
+**One student's SEB crashed or was closed**
+
+1. SEB shows a red screen about reopening a locked exam. It needs the master code.
+2. Type the master code yourself with the student looking away. It shows as dots. Never say it aloud.
+3. The student makes a new run password in their normal browser and signs in again. This uses one reconnect and their saved answers stay.
+4. Give lost time back with a personal extension on the Console page.
+
+**Server or Wi-Fi down (outage sheet)**
+
+1. Read out the master code and have students type it in SEB's own quit box. Wait for SEB's error page first. On a Mac over Wi-Fi it can take a while.
+2. Treat the master code as known from now on. Flags carry the load.
+3. When the server is back, students make a new run password and open SEB again. A relaunch after an outage costs no reconnect, because the old session was last seen before the server started.
+4. A suspended laptop that wakes after the 90 s pending exit expired asks staff for the new exit PIN. Reveal it on the Exam page.
+5. Give lost time back with personal extensions.
+
+The master code can quit SEB or unlock a relaunch. Podium flags relaunches and does not prevent them.
+
 ## Integrity checks
 
 The organisers' guide, what each signal means and the policy template are in `docs/INTEGRITY.md`. Owners and admins run checks and record decisions.

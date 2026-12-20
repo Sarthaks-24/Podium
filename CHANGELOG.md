@@ -6,13 +6,16 @@ Releases are numbered from `v2.0.0`. The builds before it were never released; t
 
 ## v3.0.0 Sheru (unreleased)
 
-Not released. Safe Exam Browser mode, built so far on `main`; stage 0b (the `sebs://` link, outage quit and crash relaunch tests on real SEB) and the stages after it are still to come.
+Not released. Safe Exam Browser mode, built on `main`; the real-hardware test of the `sebs://` link (stage F) and the release are still to come.
 
-- Organisers can require Safe Exam Browser for a contest, set its options until it starts (block virtual machines, allow a second screen, allow copy and paste with other apps; spell check and zoom are always off), see the master code with an audit row, and download the contest file to share with a student. Students get no file download.
-- Students make a one-use run password in their normal browser and sign in with it inside Safe Exam Browser. That session reaches only that contest's exam routes.
-- Staff see one line of SEB state, a stuck list with fix buttons, SEB flags with review, and can reveal a student's run password (logged). Browser mode for one student and Turn off SEB for everyone, both with a reason.
+- Organisers can require Safe Exam Browser for a contest, set its options until it starts (block virtual machines, allow a second screen, allow copy and paste with other apps; spell check and zoom are always off), see the master code with an audit row, and download the contest file to share with a student. Students get no file download: they open a one-use `sebs://` link from their run password panel.
+- Students make a one-use run password in their normal browser and sign in with it inside Safe Exam Browser. That session reaches only that contest's exam routes. A relaunch needs a new run password.
+- Leaving mid-exam needs a per-student exit PIN with a 90 second pending exit and a capped guess count; after submit or time up the exit needs no PIN.
+- Every relaunch during the exam uses one reconnect (default 2), except after a server restart. At none left the student sees Ask room staff and staff can give one more. A relaunch with no PIN exit raises a flag.
+- Staff see one line of SEB state, a stuck list with fix buttons, SEB flags with review, the count of runs whose key was unverified, and can reveal a student's run password or exit PIN (logged). Browser mode for one student and Turn off SEB for everyone, both with a reason.
+- A printable organiser sheet with the master code, the outage steps and the crash steps. Opening it is logged.
 - Migration `0025_v300_seb`.
-- Known limits: exit PINs, the reconnect limit, the organiser sheet and the `sebs://` link are not built yet; second screen and virtual machine blocking are not verified on real hardware; the live connection state is in server memory, so a restart forgets it.
+- Known limits: the master code can quit SEB or unlock a relaunch and Podium only flags that; second screen and virtual machine blocking are not verified on real hardware; the live connection state is in server memory, so a restart forgets it.
 
 ## v2.2.7 (2026-12-17)
 

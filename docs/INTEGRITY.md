@@ -87,7 +87,7 @@ Run passwords are stored as the student typed them, not hashed, so staff can rea
 | The SEB version and user agent at sign-in, shown to staff only | Screen contents, webcam, microphone |
 | Whether SEB sent the expected key ("key unverified" when not) | Anything SEB itself blocks or allows on the laptop |
 | When the exam page's live connection last answered (in server memory only; a restart forgets it) | |
-| Flags: a sign-in page opened outside SEB, a second SEB sign-in from another device within 60 seconds, a key that did not match, a sign-in again after the live connection stopped for more than 75 seconds | |
+| Flags: a sign-in page opened outside SEB, a second SEB sign-in from another device within 60 seconds, a key that did not match, a sign-in again after the live connection stopped for more than 75 seconds (with the time the connection stopped) | |
 
 SEB records are deleted 180 days after the contest ends, with the other integrity records. The contest's SEB secrets (master code, quit path, unused run passwords and file tokens) are cleared once the contest is over.
 
@@ -102,7 +102,9 @@ A sign-in again after the live connection stopped is a flag, never a charge: sta
 
 Staff can switch one student to browser mode, or turn SEB off for everyone, with a reason that goes in the audit log. A student whose laptop cannot run SEB sits the exam in their normal browser that way; their saved code stays.
 
-Exit PINs and the reconnect limit come in a later stage of v3.0.0 and are described here once they ship.
+**Exit PINs and reconnects.** Leaving SEB mid-exam needs the student's own exit PIN (six characters), which staff can read out on the Exam page (logged). The server stores the state of each exit (none, pending 90 s, consumed), the number of wrong PIN guesses in a window (never the guesses themselves), and how many reconnects the student used out of their limit (default 2). A relaunch with a new run password uses one reconnect, after a PIN exit, a crash or a kill, except when the old session was last seen before the server started. Staff can give one more reconnect, which is logged. Every fetch of the contest file records its user agent and whether the key matched, for staff only. The master code is the quit password: anyone who learns it can quit SEB or unlock a relaunch, and Podium detects relaunches by flag and does not prevent them.
+
+**For students.** Safe Exam Browser clears its cookies every time it starts, so a relaunch needs a new run password: make one in your normal browser, then sign in again. Your saved answers stay. If SEB shows "detected a quit URL" when you finish or leave, that is SEB confirming the exit and it is not an error; choose Quit only when you have finished or staff told you to. If SEB shows a red screen about reopening a locked exam, ask room staff.
 
 ## What the checks cannot see
 

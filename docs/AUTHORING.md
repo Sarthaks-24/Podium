@@ -797,6 +797,20 @@ Only one pack import, test replacement or pack download runs at a time; a second
 | Archive | In the More menu, with Download pack and Regenerate all outputs. Asks to confirm, then hides the problem from the list. Its tests and history are kept; "Show archived" lists it again. Archiving frees the problem's slug: the problem takes `<slug>-archived-<id>` and keeps the original, so you can import or create another problem with that slug. The dialog lists the contests that pin the problem and have not ended: it keeps working there, but you cannot update it in that contest until you restore it. An archived problem's slug cannot be changed, and Download pack writes the original slug into `problem.yaml`. |
 | Restore | In the More menu of an archived problem, and on its row in the bank with "Show archived". Asks to confirm and gives the original slug back. If another problem has taken it meanwhile, it asks for a new slug with a free one filled in. Contests have the same: Show archived on the Contests page, and Restore in a contest's More menu. |
 
+### Safe Exam Browser options (v3.0.0)
+
+A contest can require Safe Exam Browser (SEB) on the contest form. The options can change until the contest starts and are locked after that.
+
+| Option | Meaning |
+|---|---|
+| Require Safe Exam Browser | Students sit the exam only inside SEB, signing in with a run password |
+| Block virtual machines | On by default. Written into the file. Not yet verified on real hardware |
+| Allow a second screen | Off by default |
+| Allow copy and paste with other apps | Off by default. Paste inside the exam still follows the exam rules |
+| Spell check and zoom | Fixed off, with no option. Spell check would hint at words in code and statements, and zoom changes the layout that the side panel check measures |
+
+The contest page then shows organisers a Safe Exam Browser section with the master code, the contest file and the organiser sheet. See docs/OPERATIONS.md for the contest-day steps.
+
 ## Example packs
 
 `problems/` in the repository holds five packs that pass validation. Zip a folder to import it.
