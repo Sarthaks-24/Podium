@@ -262,7 +262,7 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 	if wait := th.Wait(key); wait > 0 {
 		s := retryAfter(w, wait)
 		httpx.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"error": map[string]any{
-			"code": "login_wait", "message": "Wait before you try again.", "wait_s": s}})
+			"code": "login_wait", "message": "Wait before you try again.", "retry_after_s": s}})
 		return
 	}
 	if !th.Acquire() {
@@ -296,7 +296,7 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 		delay := th.Fail(key)
 		httpx.WriteJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]any{
 			"code": "login_failed", "message": "That email and run password do not match. Make a new run password in your normal browser if you forgot it.",
-			"wait_s": int((delay + time.Second - 1) / time.Second)}})
+			"retry_after_s": int((delay + time.Second - 1) / time.Second)}})
 		return
 	}
 	th.Success(key)

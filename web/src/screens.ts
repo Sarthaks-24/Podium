@@ -63,6 +63,7 @@ export const SCREENS: Record<RouteName, ScreenDef> = {
   'battle-results': lazy(() => import('./routes/battles/BattleResults.svelte')),
   points: lazy(() => import('./routes/points/Points.svelte')),
   privacy: { component: Privacy },
+  'seb-login': lazy(() => import('./routes/SEBLogin.svelte')),
   'not-found': { component: NotFound },
 };
 

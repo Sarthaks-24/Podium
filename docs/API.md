@@ -973,6 +973,18 @@ Every route needs a signed-in user. A published, unarchived contest is open to s
 - `editorial_md` is set only when the editorial is published and every student's time is over.
 - `Clarification`: `{id, problem_label, question, answer, public, created_at, answered_at}`. Students never see who asked a public question.
 
+### Safe Exam Browser sign-in (v3.0.0)
+
+| Route | Body | Result |
+|---|---|---|
+| `POST /api/contests/{slug}/seb/run-password` | `{"password"}` 8 to 128 characters | 201 `{"made_at","file_token","file_token_expires_at"}`; a signed-in student who may sit the contest makes a run password for one Safe Exam Browser sign-in. A new one replaces any unused one. `429 run_password_limit` with `Retry-After` past 5 an hour; `409 not_seb` when the contest does not require SEB |
+| `GET /api/contests/{slug}/seb/run` | | 200 `{"run":{"made_at","file_token","file_token_expires_at"} or null}`: the student's unused run, never the password |
+| `GET /seb/{slug}/login` | | The sign-in page. Served by the web app only to a request with a `SEB/` user agent token; any other browser gets a plain page saying to use the contest page and raises a `seb_not_in_seb` flag. A wrong or missing Config Key still gets the page and a flag (V300-71) |
+| `POST /api/seb/{slug}/login` | `{"email","password"}` | 200 `{"contest"}` and a session cookie limited to this contest. Every wrong email, password, used or replaced run password reads the same: `401 login_failed`. Repeated failures for one email wait 0, 0, 2, 5, 10, 30 s (`429 login_wait` with `retry_after_s`); too many sign-ins at once give `429 busy`; a request without a `SEB/` token gets `403 not_in_seb` |
+
+A contest-scoped session reaches only `GET /api/me`, `GET /api/events`, `POST /api/auth/logout` and its own contest's student routes. Anything else answers `403 scoped_session`. Signing in again from another device ends the old session and raises a `seb_second_login` flag when the old one was live in the last 60 s.
+
+
 ### Start
 
 `POST .../start` records acceptance of the honour code; pressing it again changes nothing. Refusals are `400 bad_request` with `fields.accept_honour`: not accepted ("Read the rules and agree to them to start."), "The contest has not started yet.", or "The contest has ended."
@@ -1054,11 +1066,12 @@ Every route here needs the organiser role and manage access to the contest. List
 | `POST /api/admin/contests/{id}/exam/flags/{flag}/review` | `{"state":"approved" or "declined","reason"}` | 200 updated `ExamFlag`; organiser of this contest, admin or owner. Only transitions `state = 'pending'` rows (human or automatic reviewed rows return `409 already_reviewed`). `422 bad_flag` on invalid state; `400 bad_request` on reason outside 10 to 500 characters; `404 not_found` when the flag does not belong to this contest |
 | `PUT /api/admin/contests/{id}/exam/flags/{flag}/edit` | `{"state":"approved" or "declined","reason"}` | 200 updated `ExamFlag`; admin or owner only (organisers get `403`). Replaces the review on any reviewed row (`auto = 0` or `auto = 1`), setting `auto = 0`. `409 not_reviewed` when the flag is still `pending`; `422 bad_flag` on invalid state; `404 not_found` when the flag is not in this contest |
 | `PUT /api/admin/contests/{id}/exam/panel-mode` | `{"panel_mode":"off" or "flag" or "cover","reason"}` | 204; updates `panel_mode` live, writes an `exam_panel_mode` audit row and publishes a `contest` SSE event to participants; `409 not_exam` on a non-exam contest |
-| `GET /api/admin/contests/{id}/seb` | | 200 `{"seb_required","turned_off","turned_off_reason","turned_off_at","settings_version","waivers":[{"id","user_id","name","email","granted_by","granted_at","reason"}]}`: current Safe Exam Browser waiver state for the contest |
+| `GET /api/admin/contests/{id}/seb` | | 200 `{"seb_required","turned_off","turned_off_reason","turned_off_at","settings_version","waivers":[{"id","user_id","name","email","granted_by","granted_at","reason"}],"runs":[{"user_id","name",...,"key_unverified"}],"key_unverified"}`: current Safe Exam Browser waiver state for the contest |
 | `PUT /api/admin/contests/{id}/seb/turn-off` | `{"off":true or false,"reason"}` | 204; turns Safe Exam Browser off for everyone (`seb_waivers` row with `user_id` NULL) or back on (ends the waiver and increments `seb_settings_version`), writes a `seb_turn_off` audit row and publishes a `seb_waiver` SSE event to participants and organisers; `409 not_seb` when `seb_required` is false |
 | `PUT /api/admin/contests/{id}/seb/{user}/browser-mode` | `{"browser_mode":true or false,"reason"}` | 204; switches one student to or from browser mode (`seb_waivers` row for that user), writes a `seb_browser_mode` audit row, publishes `seb_waiver` to the student (`Publish`) and to organisers (`PublishMany`); works even before the student starts the contest (`404 not_found` only when no such user exists); `409 not_seb` when `seb_required` is false |
 | `POST /api/admin/contests/{id}/seb/master-code` | | 200 `{"master_code","frozen_at"}`: shows the contest's master code to staff of that contest and writes a `seb_master_reveal` audit row; `409 not_seb` when `seb_required` is false; refused once the secrets are cleared after the contest |
 | `GET /api/admin/contests/{id}/seb/file` | | 200 `application/seb` attachment `{slug}.seb`: the contest file, built from the current settings, for staff to share with a student whose Safe Exam Browser link does nothing (V300-77). Freezes the master code on the first download, writes a `seb_file_download` audit row every time; `409` after end time plus 5 minutes (works again after an extension); students get 403 and unrelated organisers 404. Students never get a file route |
+| `POST /api/admin/contests/{id}/seb/{user}/run-password/reveal` | | 200 `{"password","visible_for_s"}`: shows a student's unused run password to staff of the contest so they can read it out, writes a `seb_run_password_reveal` audit row; `404` when the student has no unused run password |
 | `POST /api/admin/contests/{id}/extend` | `{"minutes":10}`, 1 to 240, added to earlier extensions | 200 `AdminContest`; everyone gets a `contest` event |
 | `POST /api/admin/contests/{id}/pause` | | 200 `AdminContest` |
 | `POST /api/admin/contests/{id}/resume` | | 200 `AdminContest` |

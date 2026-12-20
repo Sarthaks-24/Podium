@@ -47,6 +47,8 @@ export interface User {
   keep_mode: KeepMode;
   /** True when this session is a kept one. */
   remembered: boolean;
+  /** The contest this Safe Exam Browser exam session is limited to; absent for a normal session (v3.0.0). */
+  seb_contest_id?: number;
 }
 
 export type SessionStatus = 'loading' | 'signed-out' | 'signed-in';

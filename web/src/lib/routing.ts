@@ -33,6 +33,7 @@ export type RouteName =
   | 'contest-exam'
   | 'integrity-pair'
   | 'privacy'
+  | 'seb-login'
   | 'me'
   | 'battles'
   | 'battle-new'
@@ -107,6 +108,8 @@ export const ROUTES: readonly RouteDef[] = [
   { pattern: '/points', name: 'points', auth: true, title: 'Contest points', section: 'points' },
   { pattern: '/me', name: 'me', auth: true, title: 'Your profile' },
   { pattern: '/privacy', name: 'privacy', auth: false, title: 'Privacy' },
+  // Safe Exam Browser sign-in (v3.0.0): the server serves it only inside SEB.
+  { pattern: '/seb/:slug/login', name: 'seb-login', auth: false, title: 'Sign in to the exam' },
 ];
 
 /** Shown for any path that matches nothing in ROUTES. */

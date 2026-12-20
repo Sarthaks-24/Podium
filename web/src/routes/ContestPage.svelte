@@ -31,6 +31,7 @@
   import MessageList from '../components/MessageList.svelte';
   import ProblemRail from '../components/ProblemRail.svelte';
   import StreamNotice from '../components/StreamNotice.svelte';
+  import SEBRunPanel from '../components/SEBRunPanel.svelte';
   import SubmissionList from '../components/SubmissionList.svelte';
   import Workspace from '../components/Workspace.svelte';
   import { ApiError, getJSON, sendJSON, PAGE_ERROR_MESSAGE, isSignedOut } from '../lib/api';
@@ -149,6 +150,8 @@
   const practice = $derived(contest?.state === 'practice');
   const banner = $derived(contest ? bannerItems(contest, dismissed, lastRead) : []);
   /** An organiser here is in Student view: no honour code, no start, the problems open as they are. */
+  // The run password panel shows in the normal browser on a SEB contest the student must sit in SEB (V300-75).
+  const needsSEBRun = $derived(contest?.seb_required === true && contest.seb_waived !== true && contest.organiser !== true && session.user?.seb_contest_id === undefined);
   const preview = $derived(readonlyView || (contest?.organiser === true && phase !== null && phase !== 'during' && phase !== 'after'));
   const showWorkspace = $derived(
     !readonlyView && contest !== null && currentProblem !== null && (phase === 'during' || ((phase === 'after' || preview) && label !== '')),
@@ -731,6 +734,7 @@
           {#if startError}<p class="field-error" role="alert">{startError}</p>{/if}
         </div>
       </section>
+      {#if needsSEBRun}<SEBRunPanel slug={contest.slug} />{/if}
       <p class="muted small">
         <button type="button" class="btn btn-link btn-compact help-link" onclick={() => (shell.help = true)}>Read the rules and how Run and Submit work</button>
       </p>
