@@ -755,6 +755,25 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     }),
     ready: (p) => expect(p.getByRole('table', { name: /Exam attempts/ })).toBeVisible(),
   },
+  // Safe Exam Browser (v3.0.0 stage E): student run panel, staff panel with stuck list, organiser sheet.
+  {
+    name: 'seb-run-panel',
+    path: '/contests/week-6',
+    mock: contestsAs({ phase: 'ready', seb: true }),
+    ready: (p) => expect(p.getByRole('link', { name: /Safe Exam Browser/ }).first()).toBeVisible(),
+  },
+  {
+    name: 'seb-staff-panel',
+    path: '/admin/contests/4/exam',
+    mock: contestsAs({ who: 'admin', phase: 'during', exam: { exam_mode: true }, seb: true }),
+    ready: (p) => expect(p.getByText('Asha Rao').first()).toBeVisible(),
+  },
+  {
+    name: 'seb-sheet',
+    path: '/admin/contests/4/seb-sheet',
+    mock: contestsAs({ who: 'admin', phase: 'during', seb: true }),
+    ready: (p) => expect(p.getByText('k7Pq-2mXd-9vRa')).toBeVisible(),
+  },
   {
     name: 'exam-page-let-back',
     path: '/admin/contests/4/exam',

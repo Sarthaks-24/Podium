@@ -118,6 +118,8 @@ export interface Options {
   /** Exam options the contest starts with (V3-25); all off by default. Settings saved later override them. */
   /** The current exam window, shared by every page that is given the same object (G4). */
   windowRef?: { current: string };
+  /** Safe Exam Browser contest (v3.0.0): the student run panel, staff panel and organiser sheet answer. */
+  seb?: boolean;
   exam?: { full_screen?: boolean; count_focus?: boolean; block_paste?: boolean; block_copy?: boolean; exam_mode?: boolean; exam_exit_limit?: number; exam_on_limit?: 'end' | 'record' };
   /** The problem's own starter code by language (v4 E5); none by default. */
   starters?: Record<string, string>;
@@ -396,6 +398,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     public_clarifications: state.publicClarifications,
     editorial_md: phase === 'after' || phase === 'practice' ? '## A plus B\n\nUse 64-bit integers.' : null,
     second_session: options.secondSession ?? false,
+    ...(options.seb ? { seb_required: true } : {}),
     ...(options.myExam ? { my_exam: options.myExam } : {}),
     ...(examOptions().exam_mode ? { panel_mode: state.examPage.panelMode } : {}),
     server_now: nowMs(),
@@ -494,7 +497,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     hold_reveal: state.holdReveal,
     flag_policy: state.examPage.flagPolicy,
     panel_mode: state.examPage.panelMode,
-    seb_required: false,
+    seb_required: options.seb ?? false,
     seb_settings: { block_vm: true, allow_second_screen: false, allow_external_clipboard: false, exit_pin_format: 'digits' },
     seb_settings_version: 1,
     seb_master_frozen_at: null,
@@ -800,10 +803,33 @@ export async function mockApi(page: Page, options: Options = {}) {
         state.revealedAt = nowMs();
         return json(route, 200, adminContest());
       }
+      if (options.seb && path === '/api/contests/week-6/seb/run' && method === 'GET') {
+        return json(route, 200, { run: { made_at: nowMs() - 60_000, file_token: 'tok-audit', file_token_expires_at: nowMs() + 600_000 } });
+      }
+      if (options.seb && path === '/api/admin/contests/4/seb' && method === 'GET') {
+        const ago = (min: number) => nowMs() - min * 60_000;
+        const run = { has_password: false, exit_state: 'none', has_pin: true, key_unverified: false, seb_version: '3.8', live: true, login_wait_s: 0, reconnects_used: 0, reconnect_limit: 3 };
+        return json(route, 200, {
+          seb_required: true,
+          turned_off: false,
+          settings_version: 1,
+          key_unverified: 0,
+          outside_seb: 0,
+          runs: [
+            { ...run, user_id: 7, name: 'Asha Rao', email: 'asha@college.edu', made_at: ago(40), used_at: null, ended_at: null, has_password: true, live: false, last_seen_at: null },
+            { ...run, user_id: 8, name: 'Bilal Khan', email: 'bilal@college.edu', made_at: ago(30), used_at: ago(25), ended_at: null, last_seen_at: ago(1), reconnects_used: 1 },
+          ],
+          flags: [{ id: 5, user_id: 8, name: 'Bilal Khan', email: 'bilal@college.edu', kind: 'seb_second_login', detail: '', created_at: ago(5), state: 'pending' }],
+        });
+      }
+      if (options.seb && path === '/api/admin/contests/4/seb/sheet' && method === 'POST') {
+        return json(route, 200, { title: 'Week 6 exam', slug: 'week-6', master_code: 'k7Pq-2mXd-9vRa', starts_at: nowMs() - 3_600_000, ends_at: nowMs() + 3_600_000, reconnect_limit: 3 });
+      }
       // The Exam page (G5b): the reason is checked as Go does (10 to 500 characters).
       if (path === '/api/admin/contests/4/exam' && method === 'GET') {
         return json(route, 200, {
           exam_mode: true,
+          seb_required: options.seb ?? false,
           limit: options.exam?.exam_exit_limit ?? 3,
           on_limit: state.examPage.onLimit,
           panel_mode: state.examPage.panelMode,
