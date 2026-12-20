@@ -67,6 +67,43 @@ The page also shows each student's timeline: submissions with typed and pasted c
 
 Signals are weakest on short problems and on problems with one natural solution. A strong similarity on a 50-line problem from two students who sit together means more than a moderate one on a textbook algorithm.
 
+## Safe Exam Browser contests (v3.0.0)
+
+An organiser can require Safe Exam Browser (SEB) for a contest. SEB is a locked-down browser for Windows and macOS: no other apps, no other tabs, no copy and paste with other programs unless the organiser allows it.
+
+How a student gets in:
+
+1. In their normal browser, signed in with Google, the student makes a **run password** on the contest page (8 to 128 characters, used once, up to 5 an hour). A new one replaces any unused one.
+2. They open the contest in SEB with the file staff shared, and sign in there with their college email and that run password.
+3. That sign-in gives a session for this contest's exam routes only. Every other route refuses it.
+
+This is the one exception to "Google sign-in from the last 5 minutes" on this page: SEB has no other tabs, so Google sign-in cannot run inside it. The run password was made from a Google-signed-in browser a few minutes earlier, it works once, and it opens one contest.
+
+Run passwords are stored as the student typed them, not hashed, so staff can read one out to a student who mistyped it. Each reveal writes an audit row. Students are told not to reuse a password from anywhere else. A used or replaced run password is deleted.
+
+| Recorded in a SEB contest | Not recorded |
+|---|---|
+| Each run password's times (made, used, ended) and why it ended | The password once it is used |
+| The SEB version and user agent at sign-in, shown to staff only | Screen contents, webcam, microphone |
+| Whether SEB sent the expected key ("key unverified" when not) | Anything SEB itself blocks or allows on the laptop |
+| When the exam page's live connection last answered (in server memory only; a restart forgets it) | |
+| Flags: a sign-in page opened outside SEB, a second SEB sign-in from another device within 60 seconds, a key that did not match, a sign-in again after the live connection stopped for more than 75 seconds | |
+
+SEB records are deleted 180 days after the contest ends, with the other integrity records. The contest's SEB secrets (master code, quit path, unused run passwords and file tokens) are cleared once the contest is over.
+
+| Deterred | Detected, for staff to read | Out of reach |
+|---|---|---|
+| Other apps, other tabs, copy and paste with other programs (tested on Windows and macOS) | Opening the sign-in page outside SEB | A phone, a second laptop or another person in the room |
+| Second screens and virtual machines: set in the file, not yet verified on real hardware | A second SEB sign-in for the same student from another device | A student who unpacks the SEB file and imitates SEB well enough to send the right headers |
+| | A SEB whose key does not match the contest's file | A student who learns the master code |
+| | A sign-in again after the live connection stopped | Whether a stopped connection was a crash, a Wi-Fi drop or a quit: the server cannot tell them apart |
+
+A sign-in again after the live connection stopped is a flag, never a charge: staff see "heartbeats stopped at" a time and decide. It costs the student nothing automatically. Flags follow the contest's flag rule (review each, approve automatically or disagree automatically) like other suspicious flags, and staff review them on the Exam tab with a reason.
+
+Staff can switch one student to browser mode, or turn SEB off for everyone, with a reason that goes in the audit log. A student whose laptop cannot run SEB sits the exam in their normal browser that way; their saved code stays.
+
+Exit PINs and the reconnect limit come in a later stage of v3.0.0 and are described here once they ship.
+
 ## What the checks cannot see
 
 The checks find copies that were renamed and rearranged; they do not find a copy that was rewritten in another language or hidden from the lexer. Measured on one copied 45-line C++ program (integrity review, 2026-10-18):

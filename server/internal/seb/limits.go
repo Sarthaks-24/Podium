@@ -1,6 +1,10 @@
-// Package seb holds Safe Exam Browser mode defaults, flag kinds and helpers
-// shared across the server (v3.0.0 Sheru). Later stages build the .seb file
-// generator, run-password login and exit flows in this package.
+// Package seb holds what Safe Exam Browser mode needs that is not about one
+// contest's rows (v3.0.0 Sheru): the limits and timings every stage shares,
+// the four flag kinds, the .seb file builder and its golden test vectors, the
+// Config Key check, the SEB user agent parser, secret generation (master
+// code, quit path, run password checks) and the in-memory sign-in throttle.
+// The contests package owns the rows; httpapi owns the routes and the
+// in-memory stream state.
 package seb
 
 import "time"

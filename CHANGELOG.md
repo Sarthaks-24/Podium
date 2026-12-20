@@ -4,6 +4,16 @@ Dated entries per release. Unreleased work is listed at the top.
 
 Releases are numbered from `v2.0.0`. The builds before it were never released; these entries call them v1.0 (first called v1), v1.1 (v2), v1.2 (v3), v1.3 (v4) and v1.4 (v4.01). Decision ids (`V3-n`, `V4-n`) and migration file names keep the old names.
 
+## v3.0.0 Sheru (unreleased)
+
+Not released. Safe Exam Browser mode, built so far on `main`; stage 0b (the `sebs://` link, outage quit and crash relaunch tests on real SEB) and the stages after it are still to come.
+
+- Organisers can require Safe Exam Browser for a contest, set its options until it starts (block virtual machines, allow a second screen, allow copy and paste with other apps; spell check and zoom are always off), see the master code with an audit row, and download the contest file to share with a student. Students get no file download.
+- Students make a one-use run password in their normal browser and sign in with it inside Safe Exam Browser. That session reaches only that contest's exam routes.
+- Staff see one line of SEB state, a stuck list with fix buttons, SEB flags with review, and can reveal a student's run password (logged). Browser mode for one student and Turn off SEB for everyone, both with a reason.
+- Migration `0025_v300_seb`.
+- Known limits: exit PINs, the reconnect limit, the organiser sheet and the `sebs://` link are not built yet; second screen and virtual machine blocking are not verified on real hardware; the live connection state is in server memory, so a restart forgets it.
+
 ## v2.2.7 (2026-12-17)
 
 v2.2.7 hardens exam integrity (unselectable statement text, statement unmounting under exam covers, side-panel suspicious flags with staff review and live `panel_mode`), applies internal security audit fixes, adds a `javac` AppCDS class archive, and fixes false Litestream bucket-unreachable alerts. It adds additive migration `0024_v227_flags` and keeps judge protocol 4: see "Upgrading to v2.2.7" in `docs/OPERATIONS.md`. Because the previous release refuses a database that records `0024_v227_flags`, rolling back past the upgrade restores the pre-upgrade database backup and loses data written since.
