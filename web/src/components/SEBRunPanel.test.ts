@@ -70,4 +70,21 @@ describe('SEBRunPanel', () => {
     await settle();
     expect(target.textContent).toContain('Run password made at');
   });
+
+  it('shows the sebs link with the file token and no direct file download', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/seb/run')) {
+        return reply(200, { run: { made_at: Date.now(), file_token: 'tok_abc', file_token_expires_at: Date.now() + 600000 } });
+      }
+      return reply(404, {});
+    }));
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem' } });
+    await settle();
+    const link = target.querySelector<HTMLAnchorElement>('a[href^="sebs://"]');
+    expect(link?.textContent).toBe('Open in Safe Exam Browser');
+    expect(link?.getAttribute('href')).toMatch(/^sebs:\/\/[^/]+\/seb\/dsa-midsem\/file\/tok_abc\/contest\.seb$/);
+    expect(target.querySelector('a[download]')).toBeNull();
+  });
 });

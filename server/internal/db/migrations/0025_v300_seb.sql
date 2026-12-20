@@ -21,11 +21,13 @@ CREATE TABLE seb_runs (
   user_id               INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   -- nulled on use, when replaced or at contest end
   password              TEXT,
-  -- one-use 10-minute file token; nulled when used, expired or with the password
+  -- one-use 10-minute file token; kept after the serving GET so a repeat gets 410, nulled at login, expiry or contest end
   file_token            TEXT,
   file_token_expires_at INTEGER,
   file_fetched_at       INTEGER,
   file_fetch_user_agent TEXT    NOT NULL DEFAULT '',
+  -- Config Key of the file the one serving GET returned (V300-84)
+  file_config_key       TEXT    NOT NULL DEFAULT '',
   made_at               INTEGER NOT NULL,
   used_at               INTEGER,
   session_id            TEXT    REFERENCES sessions (id) ON DELETE SET NULL,
@@ -99,3 +101,17 @@ CREATE TABLE seb_flags (
 CREATE INDEX seb_flags_contest ON seb_flags (contest_id, state, created_at DESC);
 CREATE INDEX seb_flags_user ON seb_flags (contest_id, user_id, created_at DESC);
 CREATE INDEX seb_flags_not_in_seb ON seb_flags (contest_id, kind, client_hash, created_at DESC) WHERE user_id IS NULL;
+
+-- Every student file fetch, served or refused, with its user agent (V300-81).
+-- No token or secret is stored here.
+CREATE TABLE seb_file_fetches (
+  id         INTEGER PRIMARY KEY,
+  contest_id INTEGER NOT NULL REFERENCES contests (id) ON DELETE CASCADE,
+  user_id    INTEGER REFERENCES users (id) ON DELETE SET NULL,
+  method     TEXT    NOT NULL,
+  outcome    TEXT    NOT NULL CHECK (outcome IN ('head_ok', 'served', 'gone', 'refused')),
+  user_agent TEXT    NOT NULL DEFAULT '',
+  at         INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX seb_file_fetches_contest ON seb_file_fetches (contest_id, at);

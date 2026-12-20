@@ -162,6 +162,7 @@ var routeRoles = map[string]string{
 	"POST /api/admin/contests/{id}/seb/{user}/run-password/reveal":  "organiser",
 	"POST /api/contests/{slug}/seb/run-password":                    "student",
 	"GET /api/contests/{slug}/seb/run":                              "student",
+	"GET /seb/{slug}/file/{token}/contest.seb":                      "public",
 	"GET /seb/{slug}/login":                                         "public",
 	"POST /api/seb/{slug}/login":                                    "public",
 	"POST /api/admin/contests/{id}/pause":                           "organiser",

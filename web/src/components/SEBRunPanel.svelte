@@ -7,8 +7,9 @@
   and answers 429 with retry_after_s past that. On mount it asks
   GET /api/contests/:slug/seb/run so a reload still says a password is
   waiting. The password itself never comes back from the server.
-  The "Open in Safe Exam Browser" link waits for stage 0b (V300-73); until
-  then the panel says to open the contest from the link staff shared.
+  While the 10-minute file token lasts, the panel shows "Open in Safe Exam
+  Browser", a sebs:// link that fetches the file once (V300-77). Students never
+  download the file; staff can, as a fallback.
   Props: slug, the contest's slug.
 -->
 <script lang="ts">
@@ -16,6 +17,7 @@
   import MonoDigits from './MonoDigits.svelte';
   import { errorText, getJSON, sendJSON } from '../lib/api';
   import { formatDayTime } from '../lib/format';
+  import { sebOpenLink } from '../lib/seb';
 
   let { slug }: { slug: string } = $props();
 
@@ -25,13 +27,18 @@
   let busy = $state(false);
   let error = $state('');
   let madeAt = $state<number | null>(null);
+  let fileToken = $state('');
+  let tokenExpires = $state(0);
+  const openLink = $derived(fileToken && tokenExpires > Date.now() ? sebOpenLink(location.host, slug, fileToken) : '');
   const api = $derived(`/api/contests/${encodeURIComponent(slug)}/seb`);
   const length = $derived([...password].length);
 
   onMount(async () => {
     try {
-      const out = await getJSON<{ run: { made_at: number } | null }>(`${api}/run`);
+      const out = await getJSON<{ run: { made_at: number; file_token?: string; file_token_expires_at?: number } | null }>(`${api}/run`);
       madeAt = out.run?.made_at ?? null;
+      fileToken = out.run?.file_token ?? '';
+      tokenExpires = out.run?.file_token_expires_at ?? 0;
     } catch {
       // The panel still works without it: the student can make a new one.
     }
@@ -47,8 +54,10 @@
     busy = true;
     error = '';
     try {
-      const out = await sendJSON<{ made_at: number }>('POST', `${api}/run-password`, { password });
+      const out = await sendJSON<{ made_at: number; file_token?: string; file_token_expires_at?: number }>('POST', `${api}/run-password`, { password });
       madeAt = out.made_at;
+      fileToken = out.file_token ?? '';
+      tokenExpires = out.file_token_expires_at ?? 0;
       password = '';
     } catch (err) {
       error = errorText(err);
@@ -74,9 +83,15 @@
     {#if madeAt}
       Run password made at <MonoDigits text={formatDayTime(madeAt)} />. Open the contest in Safe Exam Browser and type it with your college email. A new one replaces it.
     {:else}
-      Open the contest in Safe Exam Browser with the file or link your organiser shared. If Safe Exam Browser closes, come back here and make a new run password.
+      Make a run password, then open Safe Exam Browser from the link here. If Safe Exam Browser closes, come back here and make a new run password.
     {/if}
   </p>
+  {#if openLink}
+    <p><a class="btn btn-primary" href={openLink}>Open in Safe Exam Browser</a></p>
+    <p class="muted small">The link works once and for 10 minutes. If it stops working, make a new run password. If it still fails, ask room staff for the file.</p>
+  {:else if madeAt}
+    <p class="muted small">The link has been used or has expired. Make a new run password to get a new one.</p>
+  {/if}
 </section>
 
 <style>

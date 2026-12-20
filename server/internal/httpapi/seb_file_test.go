@@ -1,0 +1,139 @@
+package httpapi
+
+import (
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Sarthaks-24/podium/internal/seb"
+)
+
+func (s *sebSite) fileFetch(method, token, ua string) (int, string) {
+	s.t.Helper()
+	req, _ := http.NewRequest(method, s.srv.URL+"/seb/seb-exam/file/"+token+"/contest.seb", nil)
+	req.Header.Set("User-Agent", ua)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(b)
+}
+
+func (s *sebSite) newToken(b *browser, pw string) string {
+	s.t.Helper()
+	code, out := s.runPassword(b, pw)
+	tok, _ := out["file_token"].(string)
+	if code != 201 || tok == "" {
+		s.t.Fatalf("run password: %d %v", code, out)
+	}
+	return tok
+}
+
+func TestSEBFileHeadHeadGetServesOnce(t *testing.T) {
+	s := newSEBSite(t)
+	tok := s.newToken(s.asha, "first-password")
+	for i := 0; i < 2; i++ {
+		if code, body := s.fileFetch("HEAD", tok, sebWinUA); code != 200 || body != "" {
+			t.Fatalf("HEAD %d: %d %q", i, code, body)
+		}
+	}
+	code, body := s.fileFetch("GET", tok, sebWinUA)
+	if code != 200 || len(body) == 0 {
+		t.Fatalf("GET: %d, %d bytes", code, len(body))
+	}
+	if code, _ := s.fileFetch("GET", tok, sebWinUA); code != 410 {
+		t.Fatalf("second GET: %d, want 410", code)
+	}
+	if code, _ := s.fileFetch("HEAD", tok, sebWinUA); code != 410 {
+		t.Fatalf("HEAD after use: %d, want 410", code)
+	}
+}
+
+func TestSEBFileRefusedGetsLeaveFreshTokenUnused(t *testing.T) {
+	s := newSEBSite(t)
+	tok := s.newToken(s.asha, "first-password")
+	for i := 0; i < 3; i++ {
+		if code, _ := s.fileFetch("GET", "not-a-token-"+strings.Repeat("x", i), plainUA); code != 404 {
+			t.Fatalf("refused GET %d: %d, want 404", i, code)
+		}
+	}
+	if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 200 {
+		t.Fatalf("fresh token after refusals: %d, want 200", code)
+	}
+}
+
+func TestSEBFileExpiredAndReplacedTokensGetNoFile(t *testing.T) {
+	s := newSEBSite(t)
+	old := s.newToken(s.asha, "first-password")
+	cur := s.newToken(s.asha, "second-password")
+	if code, _ := s.fileFetch("GET", old, plainUA); code != 404 {
+		t.Fatalf("replaced token: %d, want 404", code)
+	}
+	// Another student's token is a different token: it serves only its own link.
+	other := s.newToken(s.ravi, "ravi-password")
+	if other == cur {
+		t.Fatal("tokens must differ")
+	}
+	if _, err := s.db.Exec(`UPDATE seb_runs SET file_token_expires_at = ? WHERE file_token = ?`, time.Now().Add(-time.Hour).UnixMilli(), cur); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := s.fileFetch("GET", cur, plainUA); code != 410 {
+		t.Fatalf("expired token: %d, want 410", code)
+	}
+	if code, _ := s.fileFetch("GET", other, plainUA); code != 200 {
+		t.Fatalf("other student's own token: %d, want 200", code)
+	}
+}
+
+func TestSEBFileNoStaffRouteForStudents(t *testing.T) {
+	s := newSEBSite(t)
+	for _, p := range []string{"/api/admin/contests/1/seb/file", "/api/admin/contests/1/seb/master-code"} {
+		method := "GET"
+		if strings.HasSuffix(p, "master-code") {
+			method = "POST"
+		}
+		if code, _ := s.asha.do(method, p, nil, s.srv.URL); code != 403 {
+			t.Fatalf("student %s %s: %d, want 403", method, p, code)
+		}
+	}
+}
+
+func TestSEBFileEveryFetchRecordsUserAgentAndKey(t *testing.T) {
+	s := newSEBSite(t)
+	tok := s.newToken(s.asha, "first-password")
+	s.fileFetch("HEAD", tok, sebWinUA)
+	s.fileFetch("GET", "nope", plainUA)
+	s.fileFetch("GET", tok, sebMacUA)
+	s.fileFetch("GET", tok, sebMacUA)
+	rows, err := s.db.Query(`SELECT outcome, user_agent FROM seb_file_fetches WHERE contest_id = ? ORDER BY id`, s.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var o, ua string
+		rows.Scan(&o, &ua)
+		if ua == "" {
+			t.Fatalf("outcome %s has no user agent", o)
+		}
+		got = append(got, o)
+	}
+	if strings.Join(got, ",") != "head_ok,refused,served,gone" {
+		t.Fatalf("outcomes %v", got)
+	}
+	if n := s.flags(seb.FlagNotInSEB) + s.flags(seb.FlagEnvironment); n != 0 {
+		t.Fatalf("a file fetch raised %d flags, want 0", n)
+	}
+	var stored, ua string
+	s.db.QueryRow(`SELECT file_config_key, file_fetch_user_agent FROM seb_runs WHERE contest_id = ? AND user_id IS NOT NULL AND file_fetched_at IS NOT NULL`, s.id).Scan(&stored, &ua)
+	c, _ := s.contests.GetBySlug(t.Context(), "seb-exam")
+	want, ok, err := s.contests.ExpectedSEBConfigKey(t.Context(), c, s.srv.URL)
+	if err != nil || !ok || stored != want || ua != sebMacUA {
+		t.Fatalf("stored key %q ua %q, want %q (ok %v err %v)", stored, ua, want, ok, err)
+	}
+}

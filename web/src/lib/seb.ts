@@ -95,3 +95,12 @@ export function sebStateLine(o: Pick<SEBOverview, 'runs' | 'key_unverified'>, br
   if (o.key_unverified > 0) parts.push(`${o.key_unverified} key unverified`);
   return `${parts.join(', ')}.`;
 }
+
+/**
+ * The `sebs://` link that opens Safe Exam Browser and fetches the contest file
+ * once with the student's file token (V300-77). The token is the only secret in
+ * it; students never download the file themselves.
+ */
+export function sebOpenLink(host: string, slug: string, token: string): string {
+  return `sebs://${host}/seb/${encodeURIComponent(slug)}/file/${encodeURIComponent(token)}/contest.seb`;
+}

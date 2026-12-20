@@ -156,7 +156,7 @@ func (s *Service) SEBRunFor(ctx context.Context, c *Contest, userID int64) (*SEB
 	var out SEBRunMade
 	var tok sql.NullString
 	var exp sql.NullInt64
-	err := s.DB.QueryRowContext(ctx, `SELECT made_at, file_token, file_token_expires_at FROM seb_runs
+	err := s.DB.QueryRowContext(ctx, `SELECT made_at, CASE WHEN file_fetched_at IS NULL THEN file_token END, file_token_expires_at FROM seb_runs
 		WHERE contest_id = ? AND user_id = ? AND used_at IS NULL AND ended_at IS NULL AND password IS NOT NULL`, c.ID, userID).
 		Scan(&out.MadeAt, &tok, &exp)
 	if errors.Is(err, sql.ErrNoRows) {

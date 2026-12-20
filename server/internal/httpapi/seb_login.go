@@ -123,14 +123,12 @@ func (d Deps) clientHash(r *http.Request) string {
 // yet, so no expected key exists.
 func (d Deps) sebKeyCheck(ctx context.Context, c *contests.Contest, r *http.Request) (header string, match, known bool, err error) {
 	header = strings.TrimSpace(r.Header.Get(configKeyHeader))
-	cfg, ok, err := d.Contests.SEBConfig(ctx, c, strings.TrimRight(d.BaseURL, "/"))
+	base := strings.TrimRight(d.BaseURL, "/")
+	key, ok, err := d.Contests.ExpectedSEBConfigKey(ctx, c, base)
 	if err != nil || !ok {
 		return header, false, false, err
 	}
-	want, err := seb.ExpectedConfigKeyHash(cfg, cfg.BaseURL+r.URL.RequestURI())
-	if err != nil {
-		return header, false, false, err
-	}
+	want := seb.RequestConfigKeyHash(base+r.URL.RequestURI(), key)
 	match = header != "" && subtle.ConstantTimeCompare([]byte(strings.ToLower(header)), []byte(want)) == 1
 	return header, match, true, nil
 }

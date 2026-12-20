@@ -87,6 +87,7 @@ func (s *Service) Retain(ctx context.Context) (events, subs int64, err error) {
 		"DELETE FROM exam_signals WHERE contest_id IN (" + old + ")",
 		"DELETE FROM exam_flags WHERE contest_id IN (" + old + ")",
 		"DELETE FROM seb_flags WHERE contest_id IN (" + old + ")",
+		"DELETE FROM seb_file_fetches WHERE contest_id IN (" + old + ")",
 		"DELETE FROM seb_runs WHERE contest_id IN (" + old + ")",
 		"DELETE FROM seb_students WHERE contest_id IN (" + old + ")",
 		"DELETE FROM seb_waivers WHERE contest_id IN (" + old + ")",

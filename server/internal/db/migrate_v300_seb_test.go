@@ -67,7 +67,7 @@ func TestV300SEBMigrationRehearsal(t *testing.T) {
 	// Existing row counts are unchanged and new tables start empty.
 	counts := map[string]int{
 		"users": 2, "contests": 2, "sessions": 1,
-		"seb_runs": 0, "seb_students": 0, "seb_waivers": 0, "seb_flags": 0,
+		"seb_file_fetches": 0, "seb_runs": 0, "seb_students": 0, "seb_waivers": 0, "seb_flags": 0,
 	}
 	for tbl, want := range counts {
 		var got int
