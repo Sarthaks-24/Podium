@@ -100,7 +100,9 @@ func TestSEBRelaunchFlagAndStaffPage(t *testing.T) {
 		t.Fatalf("second review: %d, want 409", code)
 	}
 	var n int
-	s.db.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = 'exam_flag_reviewed'`, s.id).Scan(&n)
+	if err := s.db.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = 'exam_flag_reviewed'`, s.id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 1 {
 		t.Fatalf("review audit rows = %d, want 1", n)
 	}

@@ -73,8 +73,7 @@ func TestSEBExitCancelledKeepsPINAndCompletedRotatesIt(t *testing.T) {
 	// Completed quit: a new run password login while pending uses the exit,
 	// costs one reconnect and rotates the PIN again.
 	before := s.revealPIN("asha@college.edu")
-	b2 := s.examBrowser("asha@college.edu", "second-password", s.asha)
-	_ = b2
+	s.examBrowser("asha@college.edu", "second-password", s.asha)
 	var state string
 	var used int
 	if err := s.db.QueryRow(`SELECT exit_state, reconnects_used FROM seb_students WHERE contest_id = ?`, s.id).Scan(&state, &used); err != nil {
@@ -105,7 +104,9 @@ func TestSEBExitPlainAfterTimeUp(t *testing.T) {
 	}
 	var state string
 	var used int
-	s.db.QueryRow(`SELECT exit_state, reconnects_used FROM seb_students WHERE contest_id = ?`, s.id).Scan(&state, &used)
+	if err := s.db.QueryRow(`SELECT exit_state, reconnects_used FROM seb_students WHERE contest_id = ?`, s.id).Scan(&state, &used); err != nil {
+		t.Fatal(err)
+	}
 	if state != "none" || used != 0 {
 		t.Fatalf("plain exit changed state: %q %d", state, used)
 	}
@@ -142,6 +143,41 @@ func TestSEBExitPINGuessCapPersists(t *testing.T) {
 	}
 }
 
+// The cap and its delay live in the database row. After a restart (fresh
+// services and a fresh throttle on the same database file) the next attempt
+// is still blocked, and the remaining delay is the stored one.
+func TestSEBExitPINCapSurvivesRestart(t *testing.T) {
+	s := newSEBSite(t)
+	b := s.examBrowser("asha@college.edu", "right-password", s.asha)
+	pin := s.revealPIN("asha@college.edu")
+	wrong := "999999"
+	if pin == wrong {
+		wrong = "888888"
+	}
+	for i := 0; i < 5; i++ {
+		b.do("POST", "/api/contests/seb-exam/seb/exit", map[string]any{"pin": wrong}, s.srv.URL)
+	}
+	var before int64
+	if err := s.db.QueryRow(`SELECT pin_blocked_until FROM seb_students WHERE contest_id = ?`, s.id).Scan(&before); err != nil || before == 0 {
+		t.Fatalf("delay not stored: %d %v", before, err)
+	}
+	if _, err := s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		t.Fatal(err)
+	}
+	s.restart()
+	if code, out := b.do("POST", "/api/contests/seb-exam/seb/exit", map[string]any{"pin": pin}, s.srv.URL); code != 429 {
+		t.Fatalf("right pin after restart, inside the delay: %d %v, want 429", code, out)
+	}
+	var after int64
+	if err := s.db.QueryRow(`SELECT pin_blocked_until FROM seb_students WHERE contest_id = ?`, s.id).Scan(&after); err != nil || after != before {
+		t.Fatalf("delay changed across the restart: %d to %d (%v)", before, after, err)
+	}
+	s.at(s.start, 5+1.2)
+	if code, out := b.do("POST", "/api/contests/seb-exam/seb/exit", map[string]any{"pin": pin}, s.srv.URL); code != 200 {
+		t.Fatalf("right pin after the delay: %d %v", code, out)
+	}
+}
+
 func TestSEBExitRevealClearsDelayAndOtherStudentsAreRefused(t *testing.T) {
 	s := newSEBSite(t)
 	b := s.examBrowser("asha@college.edu", "right-password", s.asha)
@@ -152,11 +188,17 @@ func TestSEBExitRevealClearsDelayAndOtherStudentsAreRefused(t *testing.T) {
 	if code, out := b.do("POST", "/api/contests/seb-exam/seb/exit", map[string]any{"pin": pin}, s.srv.URL); code != 200 {
 		t.Fatalf("after staff reveal: %d %v", code, out)
 	}
-	if code, _ := s.asha.do("POST", "/api/admin/contests/1/seb/1/exit-pin/reveal", nil, s.srv.URL); code != 403 {
+	var uid int64
+	if err := s.db.QueryRow(`SELECT id FROM users WHERE email = ?`, "asha@college.edu").Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := s.asha.do("POST", "/api/admin/contests/"+itoa(s.id)+"/seb/"+itoa(uid)+"/exit-pin/reveal", nil, s.srv.URL); code != 403 {
 		t.Fatalf("student reveal: %d, want 403", code)
 	}
 	var n int
-	s.db.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = 'seb_exit_pin_reveal' AND details LIKE ?`, s.id, "%"+pin+"%").Scan(&n)
+	if err := s.db.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = 'seb_exit_pin_reveal' AND details LIKE ?`, s.id, "%"+pin+"%").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 0 {
 		t.Fatal("audit row holds the PIN")
 	}

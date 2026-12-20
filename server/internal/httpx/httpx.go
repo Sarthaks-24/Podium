@@ -214,9 +214,28 @@ func LogRequests(log *slog.Logger, next http.Handler) http.Handler {
 		if rec.status >= 500 {
 			level = slog.LevelWarn
 		}
-		log.Log(r.Context(), level, "request", "method", r.Method, "path", r.URL.Path,
+		log.Log(r.Context(), level, "request", "method", r.Method, "path", redactPath(r.URL.Path),
 			"status", rec.status, "ms", time.Since(start).Milliseconds())
 	})
+}
+
+// redactPath hides the one-use file token in /seb/{slug}/file/{token}/...
+// so the request log never holds a credential.
+func redactPath(p string) string {
+	const seg = "/file/"
+	if !strings.HasPrefix(p, "/seb/") {
+		return p
+	}
+	i := strings.Index(p, seg)
+	if i < 0 {
+		return p
+	}
+	rest := p[i+len(seg):]
+	j := strings.IndexByte(rest, '/')
+	if j < 0 {
+		j = len(rest)
+	}
+	return p[:i+len(seg)] + "[redacted]" + rest[j:]
 }
 
 // Recover answers a handler's panic with a logged 500. It sits inside

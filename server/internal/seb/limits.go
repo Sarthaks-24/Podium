@@ -106,7 +106,7 @@ var LoginDelays = [...]time.Duration{
 const (
 	// FlagNotInSEB records a login page request without a SEB user-agent token (contest-level).
 	FlagNotInSEB = "seb_not_in_seb"
-	// FlagEnvironment records a Config Key mismatch, VM signal, or unrecognised SEB build.
+	// FlagEnvironment records a missing or mismatched Config Key header.
 	FlagEnvironment = "seb_environment"
 	// FlagSecondLogin records a second SEB login within SecondLoginWindow from another client hash.
 	FlagSecondLogin = "seb_second_login"

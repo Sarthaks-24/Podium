@@ -258,13 +258,17 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	th := d.sebThrottle
-	if wait := th.Wait(key); wait > 0 {
+	// The failure is counted before the password is checked, so parallel
+	// attempts for one account meet the delay ladder. Success clears it.
+	wait, delay := th.Reserve(key)
+	if wait > 0 {
 		s := retryAfter(w, wait)
 		httpx.WriteJSON(w, http.StatusTooManyRequests, map[string]any{"error": map[string]any{
 			"code": "login_wait", "message": "Wait before you try again.", "retry_after_s": s}})
 		return
 	}
 	if !th.Acquire() {
+		th.Refund(key)
 		w.Header().Set("Retry-After", "2")
 		httpx.WriteError(w, http.StatusTooManyRequests, "busy", "Many students are signing in. Wait a moment and try again.")
 		return
@@ -272,6 +276,7 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 	defer th.Release()
 	runID, userID, valid, err := d.Contests.CheckSEBRunPassword(ctx, c, key, req.Password)
 	if err != nil {
+		th.Refund(key)
 		d.internalError(w, r, err)
 		return
 	}
@@ -293,12 +298,12 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err != nil {
+			th.Refund(key)
 			d.internalError(w, r, err)
 			return
 		}
 	}
 	if !valid {
-		delay := th.Fail(key)
 		httpx.WriteJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]any{
 			"code": "login_failed", "message": "That email and run password do not match. Make a new run password in your normal browser if you forgot it.",
 			"retry_after_s": int((delay + time.Second - 1) / time.Second)}})

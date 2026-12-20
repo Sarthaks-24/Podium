@@ -1,9 +1,12 @@
 package httpx
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -58,5 +61,24 @@ func TestClientIP(t *testing.T) {
 		if got := ClientIP(r); got != c.want {
 			t.Errorf("%s: ClientIP = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestLogRequestsRedactsSEBFileToken(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	h := LogRequests(log, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for _, p := range []string{"/seb/exam-1/file/SECRETTOKEN123/contest.seb", "/seb/exam-1/file/SECRETTOKEN123"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", p, nil))
+	}
+	out := buf.String()
+	if strings.Contains(out, "SECRETTOKEN123") {
+		t.Fatalf("log holds the file token: %s", out)
+	}
+	if !strings.Contains(out, `"path":"/seb/exam-1/file/[redacted]/contest.seb"`) {
+		t.Errorf("log lacks the redacted path: %s", out)
+	}
+	if got := redactPath("/api/problems/file/x"); got != "/api/problems/file/x" {
+		t.Errorf("other paths must be unchanged, got %q", got)
 	}
 }

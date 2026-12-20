@@ -206,8 +206,8 @@ func (s *Service) SEBRunFor(ctx context.Context, c *Contest, userID int64) (*SEB
 func (s *Service) CheckSEBRunPassword(ctx context.Context, c *Contest, email, password string) (runID, userID int64, ok bool, err error) {
 	var stored sql.NullString
 	err = s.DB.QueryRowContext(ctx, `SELECT r.id, u.id, r.password FROM users u JOIN seb_runs r ON r.user_id = u.id
-		WHERE lower(u.email) = ? AND r.contest_id = ? AND r.used_at IS NULL AND r.ended_at IS NULL AND r.password IS NOT NULL AND u.disabled = 0`,
-		strings.ToLower(strings.TrimSpace(email)), c.ID).Scan(&runID, &userID, &stored)
+		WHERE u.email = ? AND r.contest_id = ? AND r.used_at IS NULL AND r.ended_at IS NULL AND r.password IS NOT NULL AND u.disabled = 0`,
+		strings.TrimSpace(email), c.ID).Scan(&runID, &userID, &stored)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, 0, false, err
 	}
@@ -248,19 +248,19 @@ func (s *Service) notifySEBReconnect(ctx context.Context, c *Contest, userID int
 func (s *Service) sebLogin(ctx context.Context, c *Contest, runID, userID int64, in SEBLoginIn) (SEBLoginOut, error) {
 	now := s.now()
 	nowMS := now.UnixMilli()
-	over, err := s.sebExitPlain(ctx, c, userID)
-	if err != nil {
-		return SEBLoginOut{}, err
-	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return SEBLoginOut{}, err
 	}
 	defer tx.Rollback()
+	over, err := s.sebExitPlain(ctx, c, userID)
+	if err != nil {
+		return SEBLoginOut{}, err
+	}
 	var out SEBLoginOut
 	var prior []sebPriorRun
 	rows, err := tx.QueryContext(ctx, `SELECT coalesce(session_id, ''), client_hash, used_at FROM seb_runs
-		WHERE contest_id = ? AND user_id = ? AND used_at IS NOT NULL AND ended_at IS NULL`, c.ID, userID)
+		WHERE contest_id = ? AND user_id = ? AND used_at IS NOT NULL AND ended_at IS NULL ORDER BY used_at DESC`, c.ID, userID)
 	if err != nil {
 		return SEBLoginOut{}, err
 	}

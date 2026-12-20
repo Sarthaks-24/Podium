@@ -14,6 +14,7 @@ Not released. Safe Exam Browser mode, built on `main`; the real-hardware test of
 - Every relaunch during the exam uses one reconnect (default 2), except after a server restart. At none left the student sees Ask room staff and staff can give one more. A relaunch with no PIN exit raises a flag.
 - Staff see one line of SEB state, a stuck list with fix buttons, SEB flags with review, the count of runs whose key was unverified, and can reveal a student's run password or exit PIN (logged). Browser mode for one student and Turn off SEB for everyone, both with a reason.
 - A printable organiser sheet with the master code, the outage steps and the crash steps. Opening it is logged.
+- Review fixes: the request log hides the file token; parallel wrong run passwords for one account meet the delay ladder; unattributed key flags from the public sign-in page are limited to one per client in the quiet window; file link errors answer 404, 410 or 500 as they should; the sign-in email lookup uses the index.
 - Migration `0025_v300_seb`.
 - Known limits: the master code can quit SEB or unlock a relaunch and Podium only flags that; second screen and virtual machine blocking are not verified on real hardware; the live connection state is in server memory, so a restart forgets it.
 

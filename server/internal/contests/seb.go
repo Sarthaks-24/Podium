@@ -346,6 +346,18 @@ func (s *Service) RecordSEBFlag(ctx context.Context, c *Contest, in SEBFlagInput
 			return nil
 		}
 	default:
+		if in.Kind == seb.FlagEnvironment {
+			// Unattributed environment flags come from the public login page:
+			// one per client in the quiet window, so forged loads cannot fill the cap.
+			var recent int
+			if err := tx.QueryRowContext(ctx, sebNotInSEBRecentQuery,
+				c.ID, in.Kind, clientHash, nowMS-seb.NotInSEBQuietWindow.Milliseconds()).Scan(&recent); err != nil {
+				return err
+			}
+			if recent != 0 {
+				return nil
+			}
+		}
 		var count int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id IS NULL AND kind <> ?`,
 			c.ID, seb.FlagNotInSEB).Scan(&count); err != nil {

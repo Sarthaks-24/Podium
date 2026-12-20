@@ -87,6 +87,7 @@ func (s *Service) ServeSEBFile(ctx context.Context, c *Contest, token, method st
 		return nil, err
 	}
 	if !ok {
+		s.recordSEBFetch(ctx, c.ID, userID, method, "refused", ua)
 		return nil, ErrSEBSecretCleared
 	}
 	data, err := seb.Build(cfg)
@@ -133,18 +134,25 @@ func (s *Service) SEBFileFetches(ctx context.Context, contestID int64) ([]SEBFil
 // in the link is the only credential; there is no user agent check (V300-81).
 func (d *Handlers) ServeSEBFile(w http.ResponseWriter, r *http.Request) {
 	c, err := d.Contests.GetBySlug(r.Context(), r.PathValue("slug"))
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		d.internalError(w, r, err)
+		return
+	}
 	if err != nil || !c.SEBRequired {
 		http.NotFound(w, r)
 		return
 	}
 	data, err := d.Contests.ServeSEBFile(r.Context(), c, r.PathValue("token"), r.Method, r.Method == http.MethodGet, strings.TrimRight(d.BaseURL, "/"), r.UserAgent())
 	switch {
-	case errors.Is(err, ErrSEBFileGone):
+	case errors.Is(err, ErrSEBFileGone), errors.Is(err, ErrSEBSecretCleared):
 		w.Header().Set("Cache-Control", "no-store")
 		http.Error(w, "This link was already used or has expired. Make a new run password to get a new link.", http.StatusGone)
-	case err != nil:
+	case errors.Is(err, ErrNotFound):
 		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
+	case err != nil:
+		w.Header().Set("Cache-Control", "no-store")
+		d.internalError(w, r, err)
 	default:
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/seb")

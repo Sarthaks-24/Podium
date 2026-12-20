@@ -153,6 +153,8 @@ Full operations guide, configuration reference, backups, alerts, upgrades and ro
 
 ## Documentation
 
+Safe Exam Browser mode (v3.0.0): an organiser can require Safe Exam Browser for a contest; see `docs/OPERATIONS.md`.
+
 | File | Contents |
 |---|---|
 | `docs/ARCHITECTURE.md` | Services, data flow, judge design, and why each choice was made |

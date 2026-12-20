@@ -79,7 +79,9 @@ How a student gets in:
 
 This is the one exception to "Google sign-in from the last 5 minutes" on this page: SEB has no other tabs, so Google sign-in cannot run inside it. The run password was made from a Google-signed-in browser a few minutes earlier, it works once, and it opens one contest.
 
-Run passwords are stored as the student typed them, not hashed, so staff can read one out to a student who mistyped it. Each reveal writes an audit row. Students are told not to reuse a password from anywhere else. A used or replaced run password is deleted.
+What the SEB check rests on: the user agent token and the Config Key header. A normal browser that sends a SEB user agent can sign in. A missing or wrong key only raises a flag and marks the run "key unverified"; it never blocks the student (decision V300-71). Podium cannot prove that the browser is the real Safe Exam Browser.
+
+Run passwords are stored in plain text, as the student typed them, until they are used or expire, so staff can read one out to a student who mistyped it. Each reveal writes an audit row. Students are told not to reuse a password from anywhere else. A used or replaced run password is deleted.
 
 | Recorded in a SEB contest | Not recorded |
 |---|---|
@@ -87,9 +89,11 @@ Run passwords are stored as the student typed them, not hashed, so staff can rea
 | The SEB version and user agent at sign-in, shown to staff only | Screen contents, webcam, microphone |
 | Whether SEB sent the expected key ("key unverified" when not) | Anything SEB itself blocks or allows on the laptop |
 | When the exam page's live connection last answered (in server memory only; a restart forgets it) | |
-| Flags: a sign-in page opened outside SEB, a second SEB sign-in from another device within 60 seconds, a key that did not match, a sign-in again after the live connection stopped for more than 75 seconds (with the time the connection stopped) | |
+| Each request for the contest file link: method, outcome (head_ok, served, gone or refused) and user agent. A token the server never issued is not recorded | |
+| How many wrong exit PINs were tried in the current window (never the guesses), and how many reconnects the student has used | |
+| Flags: a sign-in page opened outside SEB, a second SEB sign-in from another device within 60 seconds, a missing or mismatched key, a sign-in again after the live connection stopped for more than 75 seconds (with the time the connection stopped), a relaunch with no PIN exit | |
 
-SEB records are deleted 180 days after the contest ends, with the other integrity records. The contest's SEB secrets (master code, quit path, unused run passwords and file tokens) are cleared once the contest is over.
+SEB records, including the file link fetches, the wrong PIN counts, the reconnect counts and the relaunch flags, are deleted 180 days after the contest ends, with the other integrity records. The contest's SEB secrets (master code, quit path, unused run passwords and file tokens) are cleared once the contest is over.
 
 | Deterred | Detected, for staff to read | Out of reach |
 |---|---|---|

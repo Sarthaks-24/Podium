@@ -84,3 +84,26 @@ func TestLoginThrottleConcurrentCap(t *testing.T) {
 		t.Fatal("slot refused after a release")
 	}
 }
+
+func TestLoginThrottleReserve(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	th := NewLoginThrottle()
+	th.Now = func() time.Time { return now }
+	for i := 1; i <= 3; i++ {
+		if wait, _ := th.Reserve("a@x.test"); wait != 0 {
+			t.Fatalf("reserve %d waited %v", i, wait)
+		}
+	}
+	if wait, _ := th.Reserve("a@x.test"); wait != 2*time.Second {
+		t.Fatalf("reserve during the delay: wait %v, want 2s", wait)
+	}
+	th.Success("a@x.test")
+	if th.Len() != 0 {
+		t.Error("Success must clear the entry")
+	}
+	th.Reserve("b@x.test")
+	th.Refund("b@x.test")
+	if th.Len() != 0 {
+		t.Error("Refund of the only failure must clear the entry")
+	}
+}

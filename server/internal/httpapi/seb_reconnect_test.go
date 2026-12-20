@@ -99,7 +99,9 @@ func TestSEBCrashRelaunchCostsOneAndLimitIsEnforced(t *testing.T) {
 		t.Fatalf("relaunch after raise: %d %s", r.code, r.body)
 	}
 	var n int
-	s.db.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = 'seb_reconnect_raise'`, s.id).Scan(&n)
+	if err := s.db.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = 'seb_reconnect_raise'`, s.id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 1 {
 		t.Fatalf("raise audit rows = %d, want 1", n)
 	}
@@ -175,7 +177,9 @@ func TestSEBOrganiserSheet(t *testing.T) {
 	}
 	var n int
 	var details string
-	s.db.QueryRow(`SELECT count(*), coalesce(max(details), '') FROM contest_audit WHERE contest_id = ? AND action = 'seb_sheet_open'`, s.id).Scan(&n, &details)
+	if err := s.db.QueryRow(`SELECT count(*), coalesce(max(details), '') FROM contest_audit WHERE contest_id = ? AND action = 'seb_sheet_open'`, s.id).Scan(&n, &details); err != nil {
+		t.Fatal(err)
+	}
 	if n != 1 || strings.Contains(details, testMasterCode) {
 		t.Fatalf("sheet audit rows = %d details %q", n, details)
 	}
@@ -232,7 +236,9 @@ func TestSEBRevealsWriteAuditRows(t *testing.T) {
 	for _, action := range []string{"seb_master_reveal", "seb_exit_pin_reveal", "seb_run_password_reveal"} {
 		var n int
 		var details string
-		s.db.QueryRow(`SELECT count(*), coalesce(max(details), '') FROM contest_audit WHERE contest_id = ? AND action = ?`, s.id, action).Scan(&n, &details)
+		if err := s.db.QueryRow(`SELECT count(*), coalesce(max(details), '') FROM contest_audit WHERE contest_id = ? AND action = ?`, s.id, action).Scan(&n, &details); err != nil {
+			t.Fatal(err)
+		}
 		if n != 1 || strings.Contains(details, testMasterCode) || strings.Contains(details, "another-password") {
 			t.Errorf("%s: %d rows, details %q", action, n, details)
 		}

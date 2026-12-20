@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -143,8 +144,12 @@ func TestSEBRunPasswordCreation(t *testing.T) {
 	}
 	// A new run password replaces the unused one.
 	var unused, replaced int
-	s.db.QueryRow(`SELECT count(*) FROM seb_runs WHERE contest_id = ? AND password IS NOT NULL AND ended_at IS NULL`, s.id).Scan(&unused)
-	s.db.QueryRow(`SELECT count(*) FROM seb_runs WHERE contest_id = ? AND end_reason = 'replaced' AND password IS NULL AND file_token IS NULL`, s.id).Scan(&replaced)
+	if err := s.db.QueryRow(`SELECT count(*) FROM seb_runs WHERE contest_id = ? AND password IS NOT NULL AND ended_at IS NULL`, s.id).Scan(&unused); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM seb_runs WHERE contest_id = ? AND end_reason = 'replaced' AND password IS NULL AND file_token IS NULL`, s.id).Scan(&replaced); err != nil {
+		t.Fatal(err)
+	}
 	if unused != 1 || replaced != 1 {
 		t.Fatalf("unused %d, replaced %d; want 1 and 1", unused, replaced)
 	}
@@ -208,8 +213,18 @@ func TestSEBLoginPage(t *testing.T) {
 		t.Fatalf("missing key: %d %q, environment flags %d, want the login page and 2 flags", r.code, r.body, s.flags(seb.FlagEnvironment))
 	}
 	// The key is for this exact URL: the hash of another version is wrong.
-	if r = s.call(b, "GET", "/seb/seb-exam/login?v=2", nil, sebWinUA, s.configKey(page)); s.flags(seb.FlagEnvironment) != 3 {
+	otherUA := strings.Replace(sebWinUA, "SEB/3.10.3", "SEB/3.10.4", 1)
+	if r = s.call(b, "GET", "/seb/seb-exam/login?v=2", nil, otherUA, s.configKey(page)); s.flags(seb.FlagEnvironment) != 3 {
 		t.Errorf("key for another URL was accepted: %d %q", r.code, r.body)
+	}
+	// Repeated loads from the same client inside the quiet window add no row,
+	// so forged page loads cannot fill the flag cap.
+	for range 5 {
+		s.call(b, "GET", page, nil, sebWinUA, "")
+		s.call(b, "GET", "/seb/seb-exam/login?v=2", nil, otherUA, s.configKey(page))
+	}
+	if got := s.flags(seb.FlagEnvironment); got != 3 {
+		t.Errorf("repeat environment flags = %d, want 3", got)
 	}
 	// A contest that does not use SEB, or does not exist, has no page.
 	if r = s.call(b, "GET", "/seb/nope/login", nil, sebMacUA, ""); r.code != 404 {
@@ -253,12 +268,46 @@ func TestSEBLoginFailuresLookAlike(t *testing.T) {
 			k.code, k.header.Get("Retry-After"), k.body, u.code, u.header.Get("Retry-After"))
 	}
 	// A delay never locks: after it, the right password works.
-	time.Sleep(2100 * time.Millisecond)
+	time.Sleep(2500 * time.Millisecond)
 	if r := s.login(b, "asha@college.edu", "right-password", sebMacUA); r.code != 200 {
 		t.Fatalf("right password after the delay: %d %s", r.code, r.body)
 	}
 	if r := s.call(b, "POST", sebLoginPath, map[string]any{"email": "", "password": ""}, sebMacUA, ""); r.code != 400 {
 		t.Errorf("empty login: %d, want 400", r.code)
+	}
+}
+
+// Parallel wrong attempts for one account meet the delay ladder: the failure
+// is counted before the check, so they cannot all pass the wait test first.
+func TestSEBLoginParallelWrongAttempts(t *testing.T) {
+	s := newSEBSite(t)
+	if code, out := s.runPassword(s.asha, "right-password"); code != 201 {
+		t.Fatalf("run password: %d %v", code, out)
+	}
+	const n = 12
+	codes := make([]int, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i] = s.login(s.browser(), "asha@college.edu", "wrong-password", sebMacUA).code
+		}()
+	}
+	wg.Wait()
+	var failed, waited int
+	for _, c := range codes {
+		switch c {
+		case 401:
+			failed++
+		case 429:
+			waited++
+		default:
+			t.Errorf("unexpected status %d", c)
+		}
+	}
+	if failed > 3 || waited < n-3 {
+		t.Fatalf("%d parallel wrong attempts: %d answered 401 and %d answered 429; want at most 3 checked", n, failed, waited)
 	}
 }
 
@@ -453,7 +502,9 @@ func TestSEBSecondLogin(t *testing.T) {
 
 	// A normal-browser stream next to a SEB one is not a second session.
 	var second int
-	s.db.QueryRow(`SELECT count(*) FROM exam_flags WHERE contest_id = ? AND kind = 'second_session'`, s.id).Scan(&second)
+	if err := s.db.QueryRow(`SELECT count(*) FROM exam_flags WHERE contest_id = ? AND kind = 'second_session'`, s.id).Scan(&second); err != nil {
+		t.Fatal(err)
+	}
 	if second != 0 {
 		t.Fatalf("a SEB stream raised second_session: %d", second)
 	}
@@ -471,7 +522,9 @@ func TestSEBSecondLogin(t *testing.T) {
 		t.Errorf("the replaced session still works: %d", code)
 	}
 	var active int
-	s.db.QueryRow(`SELECT count(*) FROM seb_runs WHERE contest_id = ? AND used_at IS NOT NULL AND ended_at IS NULL`, s.id).Scan(&active)
+	if err := s.db.QueryRow(`SELECT count(*) FROM seb_runs WHERE contest_id = ? AND used_at IS NOT NULL AND ended_at IS NULL`, s.id).Scan(&active); err != nil {
+		t.Fatal(err)
+	}
 	if active != 1 {
 		t.Errorf("active runs = %d, want 1", active)
 	}
@@ -519,7 +572,9 @@ func TestSEBKeyUnverifiedRun(t *testing.T) {
 	}
 	var unverified int
 	var version string
-	s.db.QueryRow(`SELECT key_unverified, seb_version FROM seb_runs WHERE contest_id = ?`, s.id).Scan(&unverified, &version)
+	if err := s.db.QueryRow(`SELECT key_unverified, seb_version FROM seb_runs WHERE contest_id = ?`, s.id).Scan(&unverified, &version); err != nil {
+		t.Fatal(err)
+	}
 	if unverified != 1 || version != "3.10.3" || s.flags(seb.FlagEnvironment) != 1 {
 		t.Fatalf("unverified %d, version %q, environment flags %d; want 1, 3.10.3, 1", unverified, version, s.flags(seb.FlagEnvironment))
 	}
@@ -556,7 +611,9 @@ func TestSEBRevealRunPassword(t *testing.T) {
 		t.Fatalf("audit rows after a reveal: %d, want 1", got)
 	}
 	var details string
-	s.db.QueryRow(`SELECT details FROM contest_audit WHERE action = 'seb_run_password_reveal'`).Scan(&details)
+	if err := s.db.QueryRow(`SELECT details FROM contest_audit WHERE action = 'seb_run_password_reveal'`).Scan(&details); err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(details, "reveal-me-please") {
 		t.Errorf("audit details hold the password: %s", details)
 	}
@@ -615,7 +672,9 @@ func TestSEBSecretsNeverLeak(t *testing.T) {
 		}
 	}
 	var dump string
-	s.db.QueryRow(`SELECT coalesce(group_concat(action || details), '') FROM contest_audit`).Scan(&dump)
+	if err := s.db.QueryRow(`SELECT coalesce(group_concat(action || details), '') FROM contest_audit`).Scan(&dump); err != nil {
+		t.Fatal(err)
+	}
 	for _, secret := range secrets {
 		if strings.Contains(dump, secret) {
 			t.Errorf("the contest audit log leaks %q", secret[:4])

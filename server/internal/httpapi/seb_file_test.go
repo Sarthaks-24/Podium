@@ -62,7 +62,9 @@ func TestSEBFileRefusedGetsLeaveFreshTokenUnused(t *testing.T) {
 		}
 	}
 	var rows int
-	s.db.QueryRow(`SELECT count(*) FROM seb_file_fetches WHERE contest_id = ?`, s.id).Scan(&rows)
+	if err := s.db.QueryRow(`SELECT count(*) FROM seb_file_fetches WHERE contest_id = ?`, s.id).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
 	if rows != 0 {
 		t.Fatalf("unknown tokens wrote %d fetch rows, want 0", rows)
 	}
@@ -122,7 +124,9 @@ func TestSEBFileEveryFetchRecordsUserAgentAndKey(t *testing.T) {
 	var got []string
 	for rows.Next() {
 		var o, ua string
-		rows.Scan(&o, &ua)
+		if err := rows.Scan(&o, &ua); err != nil {
+			t.Fatal(err)
+		}
 		if ua == "" {
 			t.Fatalf("outcome %s has no user agent", o)
 		}
@@ -135,10 +139,35 @@ func TestSEBFileEveryFetchRecordsUserAgentAndKey(t *testing.T) {
 		t.Fatalf("a file fetch raised %d flags, want 0", n)
 	}
 	var stored, ua string
-	s.db.QueryRow(`SELECT file_config_key, file_fetch_user_agent FROM seb_runs WHERE contest_id = ? AND user_id IS NOT NULL AND file_fetched_at IS NOT NULL`, s.id).Scan(&stored, &ua)
+	if err := s.db.QueryRow(`SELECT file_config_key, file_fetch_user_agent FROM seb_runs WHERE contest_id = ? AND user_id IS NOT NULL AND file_fetched_at IS NOT NULL`, s.id).Scan(&stored, &ua); err != nil {
+		t.Fatal(err)
+	}
 	c, _ := s.contests.GetBySlug(t.Context(), "seb-exam")
 	want, ok, err := s.contests.ExpectedSEBConfigKey(t.Context(), c, s.srv.URL)
 	if err != nil || !ok || stored != want || ua != sebMacUA {
 		t.Fatalf("stored key %q ua %q, want %q (ok %v err %v)", stored, ua, want, ok, err)
+	}
+}
+
+// A known token whose secrets were cleared answers 410 and leaves a refused
+// row; an internal failure answers 500, not a 404 that hides it.
+func TestSEBFileStatusForClearedSecretsAndInternalErrors(t *testing.T) {
+	s := newSEBSite(t)
+	tok := s.newToken(s.asha, "first-password")
+	if _, err := s.db.Exec(`UPDATE contests SET seb_settings = '"not an object"' WHERE id = ?`, s.id); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 500 {
+		t.Fatalf("broken settings: %d, want 500", code)
+	}
+	if _, err := s.db.Exec(`UPDATE contests SET seb_settings = '{}', seb_master_code = NULL, seb_quit_path = NULL WHERE id = ?`, s.id); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 410 {
+		t.Fatalf("cleared secrets: %d, want 410", code)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM seb_file_fetches WHERE contest_id = ? AND outcome = 'refused'`, s.id).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("refused rows = %d (%v), want 1", n, err)
 	}
 }
