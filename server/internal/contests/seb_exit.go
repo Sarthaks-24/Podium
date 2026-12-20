@@ -64,9 +64,10 @@ type SEBExitOut struct {
 
 // sebStudentLoginTx makes the student's row on first sign-in (with their first
 // PIN) and applies what a new sign-in means for the exit state: a sign-in while
-// an exit is pending completes it, costs one reconnect and rotates the PIN
-// (V300-57). Any other sign-in just clears an old consumed state.
-func sebStudentLoginTx(ctx context.Context, tx *sql.Tx, c *Contest, userID int64, now time.Time) error {
+// an exit is pending completes it and rotates the PIN (V300-57). Any other
+// sign-in just clears an old consumed state. cost says the caller decided this
+// relaunch uses one reconnect (V300-85).
+func sebStudentLoginTx(ctx context.Context, tx *sql.Tx, c *Contest, userID int64, now time.Time, cost bool) error {
 	pin, err := seb.GeneratePIN(c.SEBSettings.ExitPINFormat)
 	if err != nil {
 		return err
@@ -78,13 +79,19 @@ func sebStudentLoginTx(ctx context.Context, tx *sql.Tx, c *Contest, userID int64
 	if _, err := tx.ExecContext(ctx, `UPDATE seb_students SET exit_state = 'none' WHERE contest_id = ? AND user_id = ? AND exit_state = 'consumed'`, c.ID, userID); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE seb_students SET exit_state = 'consumed', pending_at = NULL, reconnects_used = reconnects_used + 1, exit_pin = ?
+	if _, err := tx.ExecContext(ctx, `UPDATE seb_students SET exit_state = 'consumed', pending_at = NULL, exit_pin = ?
 		WHERE contest_id = ? AND user_id = ? AND exit_state = 'pending' AND pending_at > ?`,
 		pin, c.ID, userID, nowMS-seb.PendingExitTTL.Milliseconds()); err != nil {
 		return err
 	}
 	// An older pending exit was a cancelled prompt and costs nothing.
-	_, err = tx.ExecContext(ctx, `UPDATE seb_students SET exit_state = 'none', pending_at = NULL WHERE contest_id = ? AND user_id = ? AND exit_state = 'pending'`, c.ID, userID)
+	if _, err = tx.ExecContext(ctx, `UPDATE seb_students SET exit_state = 'none', pending_at = NULL WHERE contest_id = ? AND user_id = ? AND exit_state = 'pending'`, c.ID, userID); err != nil {
+		return err
+	}
+	if !cost {
+		return nil
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE seb_students SET reconnects_used = reconnects_used + 1 WHERE contest_id = ? AND user_id = ?`, c.ID, userID)
 	return err
 }
 

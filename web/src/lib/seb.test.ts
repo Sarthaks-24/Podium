@@ -4,6 +4,7 @@ import { sebFlagText, sebOpenLink, sebStateLine, stuckReason, UNUSED_FOR_MS, typ
 const base: SEBRun = {
   user_id: 1, name: 'Asha Rao', email: 'asha@college.edu', made_at: 0, used_at: null, ended_at: null,
   has_password: true, key_unverified: false, seb_version: '', live: false, last_seen_at: null, login_wait_s: 0,
+  reconnects_used: 0, reconnect_limit: 2,
 };
 const t = (ms: number) => `t${ms}`;
 
@@ -22,6 +23,11 @@ describe('stuckReason', () => {
     const s = stuckReason({ ...base, used_at: 5, live: false, last_seen_at: 42 }, 1000, t);
     expect(s?.reason).toBe('Heartbeats stopped at t42.');
     expect(s?.reason).not.toMatch(/quit|left/i);
+  });
+  it('offers one more reconnect when none are left', () => {
+    const s = stuckReason({ ...base, reconnects_used: 2, reconnect_limit: 2 }, 1000, t);
+    expect(s?.raise).toBe(true);
+    expect(s?.reason).toContain('Ask room staff');
   });
   it('ignores ended runs', () => {
     expect(stuckReason({ ...base, ended_at: 9 }, UNUSED_FOR_MS * 2, t)).toBeNull();

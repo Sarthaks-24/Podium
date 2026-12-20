@@ -49,6 +49,8 @@ var routeRoles = map[string]string{
 	"GET /api/contests/{slug}/seb/exit":                             "student",
 	"POST /api/contests/{slug}/seb/exit":                            "student",
 	"POST /api/admin/contests/{id}/seb/{user}/exit-pin/reveal":      "organiser",
+	"POST /api/admin/contests/{id}/seb/{user}/reconnects/raise":     "organiser",
+	"POST /api/admin/contests/{id}/seb/sheet":                       "organiser",
 	"POST /api/contests/{slug}/exam/exit":                           "student",
 	"POST /api/contests/{slug}/exam/sign":                           "student",
 	"POST /api/contests/{slug}/exam/flag":                           "student",

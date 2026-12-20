@@ -75,8 +75,11 @@ type Deps struct {
 	known          *knownSessions
 	flows          *usedFlows
 	// sebStreams and sebThrottle serve the SEB login (seb_login.go); New sets them.
-	sebStreams  *sebStreams
-	sebThrottle *seb.LoginThrottle
+	sebStreams *sebStreams
+	// sebProcessStart is when this process started; a SEB session last seen
+	// before it ended in an outage and its relaunch costs no reconnect.
+	sebProcessStart time.Time
+	sebThrottle     *seb.LoginThrottle
 	// Mode is the run mode (testing, dev or production). Testing mode has
 	// no Google sign-in; instead anyone at this machine signs in with a
 	// form.
@@ -108,6 +111,9 @@ func New(d Deps) http.Handler {
 		d.known = newKnownSessions(nil)
 	}
 	d.flows = newUsedFlows()
+	if d.sebProcessStart.IsZero() {
+		d.sebProcessStart = d.now()
+	}
 	if d.sebStreams == nil {
 		d.sebStreams = newSEBStreams()
 	}
@@ -363,6 +369,8 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/turn-off", organiser(console.SetSEBTurnOff))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/{user}/browser-mode", organiser(console.SetSEBBrowserMode))
 	mux.HandleFunc("POST /api/admin/contests/{id}/seb/{user}/exit-pin/reveal", organiser(console.RevealSEBExitPIN))
+	mux.HandleFunc("POST /api/admin/contests/{id}/seb/{user}/reconnects/raise", organiser(console.RaiseSEBReconnects))
+	mux.HandleFunc("POST /api/admin/contests/{id}/seb/sheet", organiser(console.OpenSEBSheet))
 	mux.HandleFunc("POST /api/admin/contests/{id}/seb/{user}/run-password/reveal", organiser(console.RevealRunPassword))
 	mux.HandleFunc("POST /api/admin/contests/{id}/seb/flags/{flag}/review", organiser(console.ReviewSEBFlag))
 	mux.HandleFunc("POST /api/admin/contests/{id}/pause", organiser(console.PauseContest(true)))

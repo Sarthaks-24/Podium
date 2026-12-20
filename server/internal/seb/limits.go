@@ -70,6 +70,8 @@ const (
 	// client hash raises a seb_second_login flag.
 	SecondLoginWindow = 60 * time.Second
 
+	// MaxReconnectLimit is the most reconnects staff can give one student.
+	MaxReconnectLimit = 20
 	// DefaultReconnectLimit is the default number of PIN-exit reconnects per student.
 	DefaultReconnectLimit = 2
 

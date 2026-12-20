@@ -803,6 +803,8 @@ export const AUDIT_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'exam_panel_mode', label: 'Side panel check changed' },
   { id: 'seb_turn_off', label: 'Safe Exam Browser turned off or on' },
   { id: 'seb_browser_mode', label: 'Safe Exam Browser browser mode' },
+  { id: 'seb_reconnect_raise', label: 'Safe Exam Browser reconnect given' },
+  { id: 'seb_sheet_open', label: 'Organiser sheet opened' },
   { id: 'ban', label: 'Student banned from the contest' },
   { id: 'ban_lifted', label: 'Contest ban lifted' },
 ];
@@ -967,6 +969,10 @@ export function auditSummary(e: Pick<AuditEntry, 'action' | 'details'>, names?: 
       return d.browser_mode === true
         ? `Switched ${names?.get(num('user_id')) || `user ${num('user_id')}`} to browser mode`
         : `Required Safe Exam Browser again for ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
+    case 'seb_reconnect_raise':
+      return `Gave ${names?.get(num('user_id')) || `user ${num('user_id')}`} one more reconnect, now ${num('to')}`;
+    case 'seb_sheet_open':
+      return 'Opened the Safe Exam Browser organiser sheet';
     case 'ban':
       return `Banned ${names?.get(num('user_id')) || `user ${num('user_id')}`} from this contest`;
     case 'ban_lifted':

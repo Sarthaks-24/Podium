@@ -31,6 +31,7 @@ export type RouteName =
   | 'contest-results'
   | 'contest-integrity'
   | 'contest-exam'
+  | 'contest-seb-sheet'
   | 'integrity-pair'
   | 'privacy'
   | 'seb-login'
@@ -89,6 +90,7 @@ export const ROUTES: readonly RouteDef[] = [
   { pattern: '/admin/contests/:id/results', name: 'contest-results', auth: true, title: 'Results', role: 'organiser', section: 'contests' },
   { pattern: '/admin/contests/:id/integrity', name: 'contest-integrity', auth: true, title: 'Similar code', role: 'organiser', section: 'contests' },
   { pattern: '/admin/contests/:id/exam', name: 'contest-exam', auth: true, title: 'Exam', role: 'organiser', section: 'contests' },
+  { pattern: '/admin/contests/:id/seb-sheet', name: 'contest-seb-sheet', auth: true, title: 'Organiser sheet', role: 'organiser', section: 'contests' },
   {
     pattern: '/admin/contests/:id/integrity/signals/:signal',
     name: 'integrity-pair',

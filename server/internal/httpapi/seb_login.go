@@ -282,9 +282,15 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 		header, unverified = d.sebKeyProblem(ctx, c, r, &userID)
 		out, err = d.Contests.SEBLogin(ctx, c, runID, userID, contests.SEBLoginIn{
 			ClientHash: d.clientHash(r), ConfigKey: header, BrowserExamKey: strings.TrimSpace(r.Header.Get(browserExamKeyHeader)),
-			KeyUnverified: unverified, SEBVersion: version, UserAgent: r.UserAgent(), IP: httpx.ClientIP(r)})
+			KeyUnverified: unverified, SEBVersion: version, UserAgent: r.UserAgent(), IP: httpx.ClientIP(r),
+			LastSeen: d.sebStreams.LastSeen, ProcessStart: d.sebProcessStart})
 		if errors.Is(err, contests.ErrRunGone) {
 			valid, err = false, nil
+		}
+		if errors.Is(err, contests.ErrSEBReconnectsUsed) {
+			th.Success(key)
+			httpx.WriteError(w, http.StatusForbidden, "reconnects_used", err.Error())
+			return
 		}
 		if err != nil {
 			d.internalError(w, r, err)
@@ -307,10 +313,10 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 
 // sebAfterLogin raises the second-login flag when the replaced session was
 // live in the last 60 s from another device, and tells the old window. A
-// replaced session whose stream had stopped for longer than the grace is a
-// relaunch without a PIN exit: crash, Wi-Fi loss or master code, which the
-// server cannot tell apart. It is flagged with the time heartbeats stopped
-// and costs nothing (V300-43). PIN exits arrive in stage D and skip this.
+// relaunch with no PIN exit before it (crash, kill, Wi-Fi loss or master
+// code, which the server cannot tell apart) raises seb_relaunch_no_pin with
+// the time heartbeats stopped (V300-43). Whether it cost a reconnect was
+// decided in contests.SEBLogin (V300-85).
 func (d Deps) sebAfterLogin(ctx context.Context, c *contests.Contest, r *http.Request, userID int64, out contests.SEBLoginOut) {
 	hash := d.clientHash(r)
 	now := d.now()
@@ -319,9 +325,15 @@ func (d Deps) sebAfterLogin(ctx context.Context, c *contests.Contest, r *http.Re
 		switch {
 		case seen && now.Sub(last) <= seb.SecondLoginWindow && p.ClientHash != hash:
 			d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagSecondLogin, Detail: "Second Safe Exam Browser login from another device within 60 seconds", ClientHash: hash})
-		case seen && now.Sub(last) > seb.StreamGrace:
-			d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagRelaunchNoPIN,
-				Detail: "Signed in again with no exit PIN. Heartbeats stopped at " + last.UTC().Format("15:04:05") + " UTC", ClientHash: hash})
+		case out.Relaunch == contests.SEBRelaunchNoPIN || out.Relaunch == contests.SEBRelaunchOutage:
+			detail := "Signed in again with no exit PIN."
+			if seen {
+				detail += " Heartbeats stopped at " + last.UTC().Format("15:04:05") + " UTC."
+			}
+			if out.Relaunch == contests.SEBRelaunchOutage {
+				detail += " The server restarted after that, so no reconnect was used."
+			}
+			d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagRelaunchNoPIN, Detail: detail, ClientHash: hash})
 		}
 		d.sebStreams.replace(p.SessionID)
 	}

@@ -26,6 +26,7 @@ const (
 	EventContest       = "contest"
 	EventSEBWaiver     = "seb_waiver"
 	EventSEBFlag       = "seb_flag"
+	EventSEBReconnect  = "seb_reconnect"
 )
 
 // notifyStandings sends {contest, contest_id, version} to the contest's

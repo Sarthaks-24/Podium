@@ -85,6 +85,17 @@
     }
   }
 
+  async function raise(run: SEBRun) {
+    revealError = '';
+    try {
+      await sendJSON('POST', `${base}/${run.user_id}/reconnects/raise`);
+      showToast(`One more reconnect: ${run.name}`);
+      await load();
+    } catch (e) {
+      revealError = errorText(e);
+    }
+  }
+
   async function revealPin(run: SEBRun) {
     revealError = '';
     try {
@@ -131,6 +142,8 @@
     <p class="muted small">Key unverified means Safe Exam Browser did not send the expected key. If most students show it, the settings in their copy differ: use Turn off SEB for everyone.</p>
   {/if}
 
+  <p class="muted small"><a href={`/admin/contests/${encodeURIComponent(id)}/seb-sheet`}>Open the organiser sheet</a> for the master code and the outage and crash steps. Opening it is logged.</p>
+
   <h3 class="sub">Stuck</h3>
   {#if stuck.length === 0}
     <p class="muted">Nobody is stuck.</p>
@@ -158,6 +171,9 @@
                     <span class="secret" aria-live="polite">{revealedPin[run.user_id]}</span>
                   {:else if run.has_pin}
                     <button type="button" class="btn btn-quiet btn-compact" onclick={() => revealPin(run)}>Show exit PIN<span class="visually-hidden"> for {run.name}</span></button>
+                  {/if}
+                  {#if s.raise}
+                    <button type="button" class="btn btn-quiet btn-compact" onclick={() => raise(run)}>Give one more reconnect<span class="visually-hidden"> to {run.name}</span></button>
                   {/if}
                   <button type="button" class="btn btn-quiet btn-compact" onclick={() => onbrowsermode(run)}>Browser mode<span class="visually-hidden"> for {run.name}</span></button>
                 </div>

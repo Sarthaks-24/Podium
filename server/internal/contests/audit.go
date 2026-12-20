@@ -99,6 +99,10 @@ const (
 	// AuditSEBBrowserMode records switching one student to or from browser mode:
 	// {"user_id", "browser_mode", "reason"}.
 	AuditSEBBrowserMode = "seb_browser_mode"
+	// AuditSEBReconnectRaise records staff giving a student one more reconnect.
+	AuditSEBReconnectRaise = "seb_reconnect_raise"
+	// AuditSEBSheetOpen records staff opening the printable organiser sheet.
+	AuditSEBSheetOpen = "seb_sheet_open"
 	// AuditSEBMasterReveal records a staff member revealing the contest master code.
 	// Details never carry the code itself.
 	AuditSEBMasterReveal = "seb_master_reveal"

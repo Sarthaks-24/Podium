@@ -27,6 +27,9 @@ export interface SEBRun {
   last_seen_at: number | null;
   /** Seconds this student's email must wait before the next SEB sign-in. */
   login_wait_s: number;
+  /** Relaunches used and allowed (V300-85). */
+  reconnects_used: number;
+  reconnect_limit: number;
 }
 
 /** One SEB flag about a student. */
@@ -56,6 +59,8 @@ export interface SEBOverview {
 export interface Stuck {
   reason: string;
   fix: 'reveal' | 'browser-mode' | null;
+  /** True when the student is out of reconnects and staff can give one more. */
+  raise?: boolean;
 }
 
 /** Ten minutes: a run password that long unused is worth a look. */
@@ -68,6 +73,9 @@ export const UNUSED_FOR_MS = 10 * 60_000;
 export function stuckReason(run: SEBRun, now: number, formatTime: (ms: number) => string): Stuck | null {
   if (run.ended_at !== null) return null;
   if (run.used_at === null) {
+    if (run.reconnects_used >= run.reconnect_limit) {
+      return { reason: `Reconnects used up, ${run.reconnects_used} of ${run.reconnect_limit}. The student sees Ask room staff.`, fix: 'browser-mode', raise: true };
+    }
     if (run.login_wait_s > 0) return { reason: `Sign-in failed several times. Next try in ${run.login_wait_s} s.`, fix: 'reveal' };
     if (now - run.made_at >= UNUSED_FOR_MS) return { reason: 'Run password made, Safe Exam Browser never signed in.', fix: 'browser-mode' };
     return null;
