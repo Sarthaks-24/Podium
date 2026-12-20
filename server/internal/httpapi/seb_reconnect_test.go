@@ -238,3 +238,23 @@ func TestSEBRevealsWriteAuditRows(t *testing.T) {
 		}
 	}
 }
+
+// A relaunch whose earlier session row is gone (expired or signed out, so
+// seb_runs.session_id is NULL) still costs a reconnect and raises the flag.
+func TestSEBRelaunchAfterSessionExpiredCostsOne(t *testing.T) {
+	s := newSEBSite(t)
+	s.firstRun("password-1")
+	if _, err := s.db.Exec(`UPDATE seb_runs SET session_id = NULL WHERE contest_id = ?`, s.id); err != nil {
+		t.Fatal(err)
+	}
+	s.clock.set(s.clock.now().Add(seb.StreamGrace + 10*time.Second))
+	if r := s.relaunch("password-r1"); r.code != 200 {
+		t.Fatalf("relaunch: %d %s", r.code, r.body)
+	}
+	if used, _ := s.reconnects(); used != 1 {
+		t.Fatalf("used = %d, want 1", used)
+	}
+	if got := s.flags(seb.FlagRelaunchNoPIN); got != 1 {
+		t.Fatalf("seb_relaunch_no_pin flags = %d, want 1", got)
+	}
+}

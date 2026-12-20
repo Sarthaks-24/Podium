@@ -258,7 +258,7 @@ func (s *Service) sebLogin(ctx context.Context, c *Contest, runID, userID int64,
 	}
 	defer tx.Rollback()
 	var out SEBLoginOut
-	var usedAts []int64
+	var prior []sebPriorRun
 	rows, err := tx.QueryContext(ctx, `SELECT coalesce(session_id, ''), client_hash, used_at FROM seb_runs
 		WHERE contest_id = ? AND user_id = ? AND used_at IS NOT NULL AND ended_at IS NULL`, c.ID, userID)
 	if err != nil {
@@ -271,7 +271,7 @@ func (s *Service) sebLogin(ctx context.Context, c *Contest, runID, userID int64,
 			rows.Close()
 			return SEBLoginOut{}, err
 		}
-		usedAts = append(usedAts, usedAt)
+		prior = append(prior, sebPriorRun{sessionID: p.SessionID, usedAt: usedAt})
 		if p.SessionID != "" {
 			out.Previous = append(out.Previous, p)
 		}
@@ -280,8 +280,8 @@ func (s *Service) sebLogin(ctx context.Context, c *Contest, runID, userID int64,
 	if err := rows.Err(); err != nil {
 		return SEBLoginOut{}, err
 	}
-	if len(usedAts) > 0 && !over {
-		if err := s.sebClassifyRelaunch(ctx, tx, c, userID, now, in, &out, usedAts); err != nil {
+	if len(prior) > 0 && !over {
+		if err := s.sebClassifyRelaunch(ctx, tx, c, userID, now, in, &out, prior); err != nil {
 			return SEBLoginOut{}, err
 		}
 	}
@@ -322,7 +322,15 @@ func (s *Service) sebLogin(ctx context.Context, c *Contest, runID, userID int64,
 // second login while the old session is live, or a session last seen before
 // this server process started, costs nothing. At no reconnects left it
 // refuses with ErrSEBReconnectsUsed and the run password stays unused.
-func (s *Service) sebClassifyRelaunch(ctx context.Context, tx *sql.Tx, c *Contest, userID int64, now time.Time, in SEBLoginIn, out *SEBLoginOut, usedAts []int64) error {
+// sebPriorRun is one open, used run seen at login. The session id is empty
+// when the session row was deleted (expired or signed out); such a run still
+// counts for the relaunch rule and is treated as never seen on a stream.
+type sebPriorRun struct {
+	sessionID string
+	usedAt    int64
+}
+
+func (s *Service) sebClassifyRelaunch(ctx context.Context, tx *sql.Tx, c *Contest, userID int64, now time.Time, in SEBLoginIn, out *SEBLoginOut, prior []sebPriorRun) error {
 	var state string
 	var pendingAt sql.NullInt64
 	var used, limit int
@@ -337,10 +345,10 @@ func (s *Service) sebClassifyRelaunch(ctx context.Context, tx *sql.Tx, c *Contes
 	if state == SEBExitPending && pendingAt.Valid && pendingAt.Int64 > now.UnixMilli()-seb.PendingExitTTL.Milliseconds() {
 		kind = SEBRelaunchPIN
 	}
-	for i, p := range out.Previous {
+	for _, p := range prior {
 		last, seen := time.Time{}, false
-		if in.LastSeen != nil {
-			last, seen = in.LastSeen(p.SessionID)
+		if in.LastSeen != nil && p.sessionID != "" {
+			last, seen = in.LastSeen(p.sessionID)
 		}
 		if seen {
 			t := last
@@ -349,7 +357,7 @@ func (s *Service) sebClassifyRelaunch(ctx context.Context, tx *sql.Tx, c *Contes
 		if kind != SEBRelaunchNone {
 			break
 		}
-		usedAt := time.UnixMilli(usedAts[i])
+		usedAt := time.UnixMilli(p.usedAt)
 		switch {
 		case seen && last.Before(in.ProcessStart), !seen && usedAt.Before(in.ProcessStart):
 			kind = SEBRelaunchOutage

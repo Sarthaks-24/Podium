@@ -61,7 +61,8 @@ func (s *Service) ServeSEBFile(ctx context.Context, c *Contest, token, method st
 	err := s.DB.QueryRowContext(ctx, `SELECT id, user_id, file_token_expires_at, file_fetched_at FROM seb_runs
 		WHERE contest_id = ? AND file_token = ? AND ended_at IS NULL`, c.ID, token).Scan(&runID, &userID, &exp, &fetched)
 	if errors.Is(err, sql.ErrNoRows) || token == "" {
-		s.recordSEBFetch(ctx, c.ID, sql.NullInt64{}, method, "refused", ua)
+		// An unknown token writes no row: the route is public, so a row per
+		// guess would let anyone grow the table.
 		return nil, ErrNotFound
 	}
 	if err != nil {
@@ -82,8 +83,11 @@ func (s *Service) ServeSEBFile(ctx context.Context, c *Contest, token, method st
 		return nil, ErrSEBSecretCleared
 	}
 	key, ok, err := s.ExpectedSEBConfigKey(ctx, c, baseURL)
-	if err != nil || !ok {
+	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		return nil, ErrSEBSecretCleared
 	}
 	data, err := seb.Build(cfg)
 	if err != nil {

@@ -320,22 +320,27 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 func (d Deps) sebAfterLogin(ctx context.Context, c *contests.Contest, r *http.Request, userID int64, out contests.SEBLoginOut) {
 	hash := d.clientHash(r)
 	now := d.now()
+	second := false
 	for _, p := range out.Previous {
-		last, seen := d.sebStreams.LastSeen(p.SessionID)
-		switch {
-		case seen && now.Sub(last) <= seb.SecondLoginWindow && p.ClientHash != hash:
-			d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagSecondLogin, Detail: "Second Safe Exam Browser login from another device within 60 seconds", ClientHash: hash})
-		case out.Relaunch == contests.SEBRelaunchNoPIN || out.Relaunch == contests.SEBRelaunchOutage:
-			detail := "Signed in again with no exit PIN."
-			if seen {
-				detail += " Heartbeats stopped at " + last.UTC().Format("15:04:05") + " UTC."
-			}
-			if out.Relaunch == contests.SEBRelaunchOutage {
-				detail += " The server restarted after that, so no reconnect was used."
-			}
-			d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagRelaunchNoPIN, Detail: detail, ClientHash: hash})
+		if last, seen := d.sebStreams.LastSeen(p.SessionID); seen && now.Sub(last) <= seb.SecondLoginWindow && p.ClientHash != hash {
+			second = true
 		}
 		d.sebStreams.replace(p.SessionID)
+	}
+	switch {
+	case second:
+		d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagSecondLogin, Detail: "Second Safe Exam Browser login from another device within 60 seconds", ClientHash: hash})
+	case out.Relaunch == contests.SEBRelaunchNoPIN || out.Relaunch == contests.SEBRelaunchOutage:
+		// Raised once per login, also when the earlier session row is gone
+		// and out.Previous is empty (V300-85).
+		detail := "Signed in again with no exit PIN."
+		if out.LastSeen != nil {
+			detail += " Heartbeats stopped at " + out.LastSeen.UTC().Format("15:04:05") + " UTC."
+		}
+		if out.Relaunch == contests.SEBRelaunchOutage {
+			detail += " The server restarted after that, so no reconnect was used."
+		}
+		d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagRelaunchNoPIN, Detail: detail, ClientHash: hash})
 	}
 }
 

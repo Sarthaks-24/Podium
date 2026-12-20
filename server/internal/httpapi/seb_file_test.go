@@ -61,6 +61,11 @@ func TestSEBFileRefusedGetsLeaveFreshTokenUnused(t *testing.T) {
 			t.Fatalf("refused GET %d: %d, want 404", i, code)
 		}
 	}
+	var rows int
+	s.db.QueryRow(`SELECT count(*) FROM seb_file_fetches WHERE contest_id = ?`, s.id).Scan(&rows)
+	if rows != 0 {
+		t.Fatalf("unknown tokens wrote %d fetch rows, want 0", rows)
+	}
 	if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 200 {
 		t.Fatalf("fresh token after refusals: %d, want 200", code)
 	}
@@ -123,7 +128,7 @@ func TestSEBFileEveryFetchRecordsUserAgentAndKey(t *testing.T) {
 		}
 		got = append(got, o)
 	}
-	if strings.Join(got, ",") != "head_ok,refused,served,gone" {
+	if strings.Join(got, ",") != "head_ok,served,gone" {
 		t.Fatalf("outcomes %v", got)
 	}
 	if n := s.flags(seb.FlagNotInSEB) + s.flags(seb.FlagEnvironment); n != 0 {
