@@ -27,6 +27,7 @@ import (
 	"github.com/Sarthaks-24/podium/internal/ops"
 	"github.com/Sarthaks-24/podium/internal/problems"
 	"github.com/Sarthaks-24/podium/internal/safego"
+	"github.com/Sarthaks-24/podium/internal/seb"
 	"github.com/Sarthaks-24/podium/internal/submissions"
 )
 
@@ -73,6 +74,9 @@ type Deps struct {
 	googleInFlight chan struct{}
 	known          *knownSessions
 	flows          *usedFlows
+	// sebStreams and sebThrottle serve the SEB login (seb_login.go); New sets them.
+	sebStreams  *sebStreams
+	sebThrottle *seb.LoginThrottle
 	// Mode is the run mode (testing, dev or production). Testing mode has
 	// no Google sign-in; instead anyone at this machine signs in with a
 	// form.
@@ -104,6 +108,12 @@ func New(d Deps) http.Handler {
 		d.known = newKnownSessions(nil)
 	}
 	d.flows = newUsedFlows()
+	if d.sebStreams == nil {
+		d.sebStreams = newSEBStreams()
+	}
+	if d.sebThrottle == nil {
+		d.sebThrottle = seb.NewLoginThrottle()
+	}
 	// A session the server ends takes its provider keys with it.
 	if d.Auth != nil && d.AI != nil && d.Auth.OnSessionsEnded == nil {
 		d.Auth.OnSessionsEnded = d.AI.ForgetSessions
@@ -126,7 +136,7 @@ func New(d Deps) http.Handler {
 	}
 	mux.HandleFunc("POST /api/auth/logout", d.preAuth(d.logout))
 	people := &auth.Handlers{Auth: d.Auth, Log: d.Log, Now: d.now}
-	mux.HandleFunc("GET /api/me", d.requireRole(auth.Student, people.Me))
+	mux.HandleFunc("GET /api/me", d.requireScopedRole(auth.Student, people.Me))
 	mux.HandleFunc("GET /api/me/profile", d.requireRole(auth.Student, people.MyProfile))
 	mux.HandleFunc("PUT /api/me/preferences", d.requireRole(auth.Student, people.SetPreferences))
 	mux.HandleFunc("PUT /api/me/leaderboards", d.requireRole(auth.Student, people.SetLeaderboards))
@@ -251,7 +261,7 @@ func New(d Deps) http.Handler {
 		mux.HandleFunc("GET /api/admin/metrics", organiser(health.Metrics))
 		mux.HandleFunc("GET /api/admin/live", admin(health.Live))
 	}
-	mux.HandleFunc("GET /api/events", d.requireRole(auth.Student, d.eventStream))
+	mux.HandleFunc("GET /api/events", d.requireScopedRole(auth.Student, d.eventStream))
 
 	battleSvc := d.battleService()
 	d.battleRoutes(mux, battleSvc, organiser)
@@ -261,6 +271,8 @@ func New(d Deps) http.Handler {
 		console := &contests.Handlers{Contests: d.Contests, Auth: d.Auth, Submissions: d.Submissions, Problems: d.Problems, Log: d.Log,
 			BaseURL: d.BaseURL, Battles: battleSvc}
 		d.contestRoutes(mux, console)
+		mux.HandleFunc("GET /seb/{slug}/login", d.sebLoginPage)
+		mux.HandleFunc("POST /api/seb/{slug}/login", d.sebLogin)
 		mux.HandleFunc("GET /api/admin/contests/{id}/audit", organiser(console.ContestAudit))
 		if d.Integrity != nil {
 			review := &integrity.Handlers{Integrity: d.Integrity, Contests: d.Contests, Organised: console.OrganisedContest, Log: d.Log, CodeViewed: d.queueCodeView}
@@ -291,21 +303,24 @@ func New(d Deps) http.Handler {
 func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	signedIn := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Student, h) }
 	organiser := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Organiser, h) }
+	scoped := func(h http.HandlerFunc) http.HandlerFunc { return d.requireScopedRole(auth.Student, h) }
 	admin := func(h http.HandlerFunc) http.HandlerFunc { return d.requireRole(auth.Admin, h) }
 	mux.HandleFunc("GET /api/contests", signedIn(d.limitReads(console.ListContests)))
 	mux.HandleFunc("GET /api/me/contests", signedIn(d.limitReads(console.MyContests)))
-	mux.HandleFunc("GET /api/contests/{slug}", signedIn(d.limitReads(console.GetContest)))
-	mux.HandleFunc("POST /api/contests/{slug}/start", signedIn(d.requireSEB(console.StartContest)))
-	mux.HandleFunc("GET /api/contests/{slug}/problems/{label}", signedIn(d.limitReads(d.requireSEB(console.GetContestWorkspace))))
-	mux.HandleFunc("PUT /api/contests/{slug}/problems/{label}/draft", signedIn(d.requireSEB(console.SaveContestDraft)))
-	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/run", signedIn(d.requireSEB(console.RunContestCode)))
-	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/submit", signedIn(d.requireSEB(console.SubmitContestCode)))
-	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/events", signedIn(d.requireSEB(console.RecordContestEvents)))
-	mux.HandleFunc("POST /api/contests/{slug}/exam/exit", signedIn(d.requireSEB(console.RecordExamExit)))
-	mux.HandleFunc("POST /api/contests/{slug}/exam/sign", signedIn(d.requireSEB(console.RecordExamSign)))
-	mux.HandleFunc("POST /api/contests/{slug}/exam/flag", signedIn(d.requireSEB(console.RecordExamFlag)))
-	mux.HandleFunc("POST /api/contests/{slug}/exam/window", signedIn(d.limitReads(d.requireSEB(console.ClaimExamWindow))))
+	mux.HandleFunc("GET /api/contests/{slug}", scoped(d.limitReads(console.GetContest)))
+	mux.HandleFunc("POST /api/contests/{slug}/start", scoped(d.requireSEB(console.StartContest)))
+	mux.HandleFunc("GET /api/contests/{slug}/problems/{label}", scoped(d.limitReads(d.requireSEB(console.GetContestWorkspace))))
+	mux.HandleFunc("PUT /api/contests/{slug}/problems/{label}/draft", scoped(d.requireSEB(console.SaveContestDraft)))
+	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/run", scoped(d.requireSEB(console.RunContestCode)))
+	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/submit", scoped(d.requireSEB(console.SubmitContestCode)))
+	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/events", scoped(d.requireSEB(console.RecordContestEvents)))
+	mux.HandleFunc("POST /api/contests/{slug}/exam/exit", scoped(d.requireSEB(console.RecordExamExit)))
+	mux.HandleFunc("POST /api/contests/{slug}/exam/sign", scoped(d.requireSEB(console.RecordExamSign)))
+	mux.HandleFunc("POST /api/contests/{slug}/exam/flag", scoped(d.requireSEB(console.RecordExamFlag)))
+	mux.HandleFunc("POST /api/contests/{slug}/exam/window", scoped(d.limitReads(d.requireSEB(console.ClaimExamWindow))))
 	mux.HandleFunc("GET /api/contests/{slug}/standings", signedIn(d.limitReads(console.GetStandings)))
+	mux.HandleFunc("POST /api/contests/{slug}/seb/run-password", signedIn(console.CreateRunPassword))
+	mux.HandleFunc("GET /api/contests/{slug}/seb/run", signedIn(console.GetRunPassword))
 	mux.HandleFunc("POST /api/contests/{slug}/clarifications", signedIn(console.AskClarification))
 
 	mux.HandleFunc("GET /api/admin/contests", organiser(console.ListAdminContests))
@@ -344,6 +359,7 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("GET /api/admin/contests/{id}/seb/file", organiser(console.DownloadSEBFile))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/turn-off", organiser(console.SetSEBTurnOff))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/{user}/browser-mode", organiser(console.SetSEBBrowserMode))
+	mux.HandleFunc("POST /api/admin/contests/{id}/seb/{user}/run-password/reveal", organiser(console.RevealRunPassword))
 	mux.HandleFunc("POST /api/admin/contests/{id}/pause", organiser(console.PauseContest(true)))
 	mux.HandleFunc("POST /api/admin/contests/{id}/resume", organiser(console.PauseContest(false)))
 	mux.HandleFunc("GET /api/admin/contests/{id}/submissions", organiser(console.ContestFeed))

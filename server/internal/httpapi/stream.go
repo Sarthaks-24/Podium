@@ -77,7 +77,9 @@ func (d Deps) eventStream(w http.ResponseWriter, r *http.Request) {
 	}
 	u := auth.UserFrom(r.Context())
 	tag := d.streamTag(r)
-	if d.Contests != nil && u.Role == auth.Student {
+	// A SEB exam session sits beside the student's normal browser tab by design,
+	// so it never counts as a second session; seb_second_login covers it.
+	if d.Contests != nil && u.Role == auth.Student && u.ScopeContestID == 0 {
 		for _, other := range d.Hub.Tags(u.ID) {
 			if other != tag {
 				if err := d.Contests.RecordSecondSession(r.Context(), u.ID); err != nil {
@@ -87,6 +89,7 @@ func (d Deps) eventStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	tickSEB := func() {}
 	c, err := d.Hub.SubscribeTagged(u.ID, tag)
 	if err != nil {
 		w.Header().Set("Retry-After", "30")
@@ -94,6 +97,16 @@ func (d Deps) eventStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer d.Hub.Unsubscribe(c)
+	var replaced <-chan struct{}
+	if u.ScopeContestID != 0 {
+		sid := auth.SessionID(d.sessionToken(r))
+		d.sebStreams.touch(sid, d.now())
+		var stop func()
+		replaced, stop = d.sebStreams.watch(sid)
+		defer stop()
+		defer func() { d.sebStreams.touch(sid, d.now()) }()
+		tickSEB = func() { d.sebStreams.touch(sid, d.now()) }
+	}
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
@@ -127,11 +140,15 @@ func (d Deps) eventStream(w http.ResponseWriter, r *http.Request) {
 				write("event: replaced\ndata: {}\n\n")
 			}
 			return // too slow (the browser reconnects), or replaced
+		case <-replaced:
+			write("event: seb_signed_elsewhere\ndata: {}\n\n")
+			return
 		case ev := <-c.C:
 			if !write("event: %s\ndata: %s\n\n", ev.Type, ev.Data) {
 				return
 			}
 		case <-t.C:
+			tickSEB()
 			if !d.sessionLive(r) || !clock() {
 				return
 			}

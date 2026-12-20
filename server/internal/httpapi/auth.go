@@ -402,6 +402,18 @@ func (d Deps) setKeep(w http.ResponseWriter, r *http.Request) {
 // requireRole wraps h so it runs only for a signed-in user holding at least
 // min. The role comes from the database on every request.
 func (d Deps) requireRole(min auth.Role, h http.HandlerFunc) http.HandlerFunc {
+	return d.requireRoleScope(min, false, h)
+}
+
+// requireScopedRole is requireRole for the routes a contest-scoped SEB exam
+// session may reach (V300-63): the exam routes of its own contest, the contest
+// page, the student's own account summary and the live stream. A scoped
+// session on a route with a {slug} for another contest is refused.
+func (d Deps) requireScopedRole(min auth.Role, h http.HandlerFunc) http.HandlerFunc {
+	return d.requireRoleScope(min, true, h)
+}
+
+func (d Deps) requireRoleScope(min auth.Role, scoped bool, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !d.localOnly(w, r) {
 			return
@@ -436,6 +448,10 @@ func (d Deps) requireRole(min auth.Role, h http.HandlerFunc) http.HandlerFunc {
 		}
 		if !u.Role.AtLeast(min) {
 			httpx.WriteError(w, http.StatusForbidden, "forbidden", "You do not have access to this. Ask an admin or an owner if you need it.")
+			return
+		}
+		if u.ScopeContestID != 0 && !(scoped && d.scopeAllows(r, u.ScopeContestID)) {
+			httpx.WriteError(w, http.StatusForbidden, "scoped_session", "This sign-in is for one Safe Exam Browser contest only. Sign in again in your normal browser for anything else.")
 			return
 		}
 		if !renewed.IsZero() {

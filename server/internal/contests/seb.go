@@ -47,6 +47,10 @@ type SEBOverview struct {
 	TurnedOffAt     *int64      `json:"turned_off_at"`
 	SettingsVersion int         `json:"settings_version"`
 	Waivers         []SEBWaiver `json:"waivers"`
+	// Runs is each student's latest run password state; KeyUnverified counts
+	// logins whose Config Key did not match (V300-55). No run secret is here.
+	Runs          []SEBRunRow `json:"runs"`
+	KeyUnverified int         `json:"key_unverified"`
 }
 
 // SEBFlagInput is one SEB event recorded in seb_flags (V300-58).
@@ -91,6 +95,7 @@ func (s *Service) SEBState(ctx context.Context, c *Contest) (SEBOverview, error)
 		SEBRequired:     c.SEBRequired,
 		SettingsVersion: c.SEBSettingsVersion,
 		Waivers:         []SEBWaiver{},
+		Runs:            []SEBRunRow{},
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT w.id, w.user_id, coalesce(u.name, ''), coalesce(u.email, ''), w.granted_by, w.granted_at, w.reason
 		FROM seb_waivers w
@@ -124,7 +129,12 @@ func (s *Service) SEBState(ctx context.Context, c *Contest) (SEBOverview, error)
 			out.Waivers = append(out.Waivers, w)
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return SEBOverview{}, err
+	}
+	rows.Close()
+	out.Runs, out.KeyUnverified, err = s.SEBRuns(ctx, c.ID)
+	return out, err
 }
 
 // SetSEBTurnOff turns Safe Exam Browser off for everyone in c (off = true)

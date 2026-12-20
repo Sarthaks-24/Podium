@@ -75,6 +75,11 @@ type User struct {
 	// LeaderboardsHidden is the student's choice to stay off public
 	// leaderboards (leaderboards.go).
 	LeaderboardsHidden bool `json:"leaderboards_hidden"`
+	// ScopeContestID is the contest a SEB exam session is limited to, or 0
+	// for an ordinary session (V300-63). The web app reads it to tell the
+	// two apart; the server refuses a scoped session on every route that
+	// does not opt in.
+	ScopeContestID int64 `json:"seb_contest_id,omitempty"`
 }
 
 // SessionTTL is how long an ordinary session lasts: 12 hours from sign-in,
@@ -309,9 +314,10 @@ func (s *Service) authenticate(ctx context.Context, token string, renew bool) (u
 	var created, expires, lastSeen int64
 	var custom string
 	err = s.DB.QueryRowContext(ctx, `SELECT u.id, u.email, u.name, u.avatar_url, u.role, u.disabled, u.theme, u.verdicts,
-		u.editor_colours, u.theme_custom, u.leaderboards_hidden, s.created_at, s.expires_at, s.remember, coalesce(s.last_seen_at, s.created_at)
+		u.editor_colours, u.theme_custom, u.leaderboards_hidden, s.created_at, s.expires_at, s.remember, coalesce(s.last_seen_at, s.created_at),
+		coalesce(s.scope_contest_id, 0)
 		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`, id).
-		Scan(&u.ID, &u.Email, &u.Name, &u.AvatarURL, &u.Role, &u.Disabled, &u.Theme, &u.Verdicts, &u.EditorColours, &custom, &u.LeaderboardsHidden, &created, &expires, &u.Remembered, &lastSeen)
+		Scan(&u.ID, &u.Email, &u.Name, &u.AvatarURL, &u.Role, &u.Disabled, &u.Theme, &u.Verdicts, &u.EditorColours, &custom, &u.LeaderboardsHidden, &created, &expires, &u.Remembered, &lastSeen, &u.ScopeContestID)
 	u.ThemeCustom = customJSON(custom)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, time.Time{}, ErrNoSession

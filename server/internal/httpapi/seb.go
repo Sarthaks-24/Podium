@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -11,11 +10,11 @@ import (
 	"github.com/Sarthaks-24/podium/internal/httpx"
 )
 
-// hasSEBExamSession reports whether the caller's session is a contest-scoped
-// SEB exam session for contestID. Stubbed to always deny in stage A until
-// stage C mints scoped exam sessions (V300-62).
-func (d Deps) hasSEBExamSession(_ context.Context, _ int64) bool {
-	return false
+// hasSEBExamSession reports whether the caller's session is the contest-scoped
+// SEB exam session for contestID that a run password login mints (V300-62,
+// V300-63).
+func hasSEBExamSession(u auth.User, contestID int64) bool {
+	return u.ScopeContestID != 0 && u.ScopeContestID == contestID
 }
 
 // requireSEB gates student exam routes on contests that require Safe Exam
@@ -73,7 +72,7 @@ func (d Deps) requireSEB(next http.HandlerFunc) http.HandlerFunc {
 			d.internalError(w, r, err)
 			return
 		}
-		if waived || d.hasSEBExamSession(r.Context(), c.ID) {
+		if waived || hasSEBExamSession(u, c.ID) {
 			next(w, r)
 			return
 		}
