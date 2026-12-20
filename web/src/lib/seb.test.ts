@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { sebFlagText, sebStateLine, stuckReason, UNUSED_FOR_MS, type SEBRun } from './seb';
+
+const base: SEBRun = {
+  user_id: 1, name: 'Asha Rao', email: 'asha@college.edu', made_at: 0, used_at: null, ended_at: null,
+  has_password: true, key_unverified: false, seb_version: '', live: false, last_seen_at: null, login_wait_s: 0,
+};
+const t = (ms: number) => `t${ms}`;
+
+describe('stuckReason', () => {
+  it('leaves a fresh unused run and a live session alone', () => {
+    expect(stuckReason(base, 1000, t)).toBeNull();
+    expect(stuckReason({ ...base, used_at: 5, live: true, last_seen_at: 9 }, 10, t)).toBeNull();
+  });
+  it('names a run password that never reached Safe Exam Browser', () => {
+    expect(stuckReason(base, UNUSED_FOR_MS, t)).toEqual({ reason: 'Run password made, Safe Exam Browser never signed in.', fix: 'browser-mode' });
+  });
+  it('offers the run password when sign-in keeps failing', () => {
+    expect(stuckReason({ ...base, login_wait_s: 10 }, 1000, t)?.fix).toBe('reveal');
+  });
+  it('says heartbeats stopped, never quit', () => {
+    const s = stuckReason({ ...base, used_at: 5, live: false, last_seen_at: 42 }, 1000, t);
+    expect(s?.reason).toBe('Heartbeats stopped at t42.');
+    expect(s?.reason).not.toMatch(/quit|left/i);
+  });
+  it('ignores ended runs', () => {
+    expect(stuckReason({ ...base, ended_at: 9 }, UNUSED_FOR_MS * 2, t)).toBeNull();
+  });
+});
+
+describe('copy', () => {
+  it('names every flag kind in plain words', () => {
+    for (const k of ['seb_second_login', 'seb_relaunch_no_pin', 'seb_environment', 'seb_not_in_seb']) expect(sebFlagText(k)).not.toBe(k);
+  });
+  it('writes one sentence of state', () => {
+    expect(sebStateLine({ runs: [{ ...base, used_at: 1 }], key_unverified: 2 }, 3)).toBe('1 signed in to Safe Exam Browser, 3 in browser mode, 2 key unverified.');
+  });
+});

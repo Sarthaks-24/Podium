@@ -56,12 +56,13 @@ func (s *sebStreams) touch(sid string, now time.Time) {
 	}
 }
 
-// activeWithin reports whether sid had a stream in the last window.
-func (s *sebStreams) activeWithin(sid string, now time.Time, window time.Duration) bool {
+// LastSeen is when session sid last had a live event stream: for the
+// second-login and relaunch rules and the staff SEB page.
+func (s *sebStreams) LastSeen(sid string) (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.last[sid]
-	return ok && now.Sub(t) <= window
+	return t, ok
 }
 
 // watch returns a channel that closes when a newer login replaces sid, and a
@@ -307,14 +308,32 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 // sebAfterLogin raises the second-login flag when the replaced session was
-// live in the last 60 s from another device, and tells the old window.
+// live in the last 60 s from another device, and tells the old window. A
+// replaced session whose stream had stopped for longer than the grace is a
+// relaunch without a PIN exit: crash, Wi-Fi loss or master code, which the
+// server cannot tell apart. It is flagged with the time heartbeats stopped
+// and costs nothing (V300-43). PIN exits arrive in stage D and skip this.
 func (d Deps) sebAfterLogin(ctx context.Context, c *contests.Contest, r *http.Request, userID int64, out contests.SEBLoginOut) {
 	hash := d.clientHash(r)
 	now := d.now()
 	for _, p := range out.Previous {
-		if d.sebStreams.activeWithin(p.SessionID, now, seb.SecondLoginWindow) && p.ClientHash != hash {
+		last, seen := d.sebStreams.LastSeen(p.SessionID)
+		switch {
+		case seen && now.Sub(last) <= seb.SecondLoginWindow && p.ClientHash != hash:
 			d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagSecondLogin, Detail: "Second Safe Exam Browser login from another device within 60 seconds", ClientHash: hash})
+		case seen && now.Sub(last) > seb.StreamGrace:
+			d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagRelaunchNoPIN,
+				Detail: "Signed in again with no exit PIN. Heartbeats stopped at " + last.UTC().Format("15:04:05") + " UTC", ClientHash: hash})
 		}
 		d.sebStreams.replace(p.SessionID)
 	}
+}
+
+// sebLive gives the staff SEB page what this layer holds in memory.
+type sebLive struct{ d Deps }
+
+func (l sebLive) LastSeen(sid string) (time.Time, bool) { return l.d.sebStreams.LastSeen(sid) }
+
+func (l sebLive) LoginWait(email string) time.Duration {
+	return l.d.sebThrottle.Wait(strings.ToLower(strings.TrimSpace(email)))
 }

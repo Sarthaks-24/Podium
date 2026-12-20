@@ -269,7 +269,7 @@ func New(d Deps) http.Handler {
 	d.bansRoutes(mux, organiser)
 	if d.Contests != nil {
 		console := &contests.Handlers{Contests: d.Contests, Auth: d.Auth, Submissions: d.Submissions, Problems: d.Problems, Log: d.Log,
-			BaseURL: d.BaseURL, Battles: battleSvc}
+			BaseURL: d.BaseURL, Battles: battleSvc, SEBLive: sebLive{d}}
 		d.contestRoutes(mux, console)
 		mux.HandleFunc("GET /seb/{slug}/login", d.sebLoginPage)
 		mux.HandleFunc("POST /api/seb/{slug}/login", d.sebLogin)
@@ -360,6 +360,7 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/turn-off", organiser(console.SetSEBTurnOff))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/{user}/browser-mode", organiser(console.SetSEBBrowserMode))
 	mux.HandleFunc("POST /api/admin/contests/{id}/seb/{user}/run-password/reveal", organiser(console.RevealRunPassword))
+	mux.HandleFunc("POST /api/admin/contests/{id}/seb/flags/{flag}/review", organiser(console.ReviewSEBFlag))
 	mux.HandleFunc("POST /api/admin/contests/{id}/pause", organiser(console.PauseContest(true)))
 	mux.HandleFunc("POST /api/admin/contests/{id}/resume", organiser(console.PauseContest(false)))
 	mux.HandleFunc("GET /api/admin/contests/{id}/submissions", organiser(console.ContestFeed))

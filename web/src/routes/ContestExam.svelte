@@ -17,6 +17,7 @@
   import MonoDigits from '../components/MonoDigits.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PageState from '../components/PageState.svelte';
+  import SEBStaffPanel from '../components/SEBStaffPanel.svelte';
   import { ApiError, errorText, getJSON, isSignedOut, sendJSON } from '../lib/api';
   import type { AdminContest, ExamFlag, FlagPolicy, PanelMode } from '../lib/contests';
   import { formatDateTime } from '../lib/format';
@@ -94,6 +95,7 @@
   let loadError = $state('');
   let attentionOnly = $state(false);
   let lookupEmail = $state('');
+  let sebReload = $state(0);
   let lookupError = $state('');
   let lookupBusy = $state(false);
 
@@ -224,6 +226,22 @@
     error = '';
   }
 
+  /** The student row for an account, or a not-started row for someone not in the list yet. */
+  function studentFor(a: { user_id: number; name: string; email: string }): Student {
+    return (data?.students ?? []).find((s) => s.user_id === a.user_id) ?? {
+      ...a,
+      state: 'not_started',
+      exits: 0,
+      allowed: data?.limit ?? 0,
+      last_exit_at: 0,
+      signs: 0,
+      ended: false,
+      ended_at: 0,
+      exempt: false,
+      seb_browser_mode: false,
+    };
+  }
+
   async function lookupForBrowserMode(event: SubmitEvent) {
     event.preventDefault();
     const email = lookupEmail.trim();
@@ -235,21 +253,7 @@
         `/api/admin/accounts?email=${encodeURIComponent(email)}`,
       );
       const a = res.account;
-      const existing = (data?.students ?? []).find((s) => s.user_id === a.id);
-      const target: Student = existing ?? {
-        user_id: a.id,
-        name: a.name || a.email,
-        email: a.email,
-        state: 'not_started',
-        exits: 0,
-        allowed: data?.limit ?? 0,
-        last_exit_at: 0,
-        signs: 0,
-        ended: false,
-        ended_at: 0,
-        exempt: false,
-        seb_browser_mode: false,
-      };
+      const target = studentFor({ user_id: a.id, name: a.name || a.email, email: a.email });
       lookupEmail = '';
       open(target.seb_browser_mode ? 'seb-require-again' : 'seb-browser-mode', target);
     } catch (e) {
@@ -354,6 +358,7 @@
       await sendJSON<unknown>(method, `${base}${path}`, body);
       showToast(`${word}${student ? `: ${student.name}` : flag ? `: ${flag.name}` : ''}`);
       acting = null;
+      sebReload++;
       await loadExam();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return;
@@ -449,6 +454,8 @@
           <button type="submit" class="btn btn-secondary btn-compact" disabled={lookupBusy || lookupEmail.trim() === ''}>Browser mode</button>
         </form>
         {#if lookupError}<p id="seb-lookup-error" class="field-error" role="alert">{lookupError}</p>{/if}
+
+        <SEBStaffPanel {id} browserMode={browserModeCount} reload={sebReload} onbrowsermode={(s) => open('seb-browser-mode', studentFor(s))} />
 
         {#if !data.exam_mode}
           {#if data.students.length === 0}

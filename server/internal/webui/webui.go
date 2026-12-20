@@ -152,7 +152,7 @@ func handlerFor(base string, dist fs.FS) http.Handler {
 // for (web/src/lib/routing.ts); TestRoutesMatchRouter keeps them in step.
 var (
 	appPaths    = []string{"/", "/signin", "/privacy", "/me", "/battles", "/points"}
-	appPrefixes = []string{"/contests/", "/admin/", "/battles/"}
+	appPrefixes = []string{"/contests/", "/admin/", "/battles/", "/seb/"}
 
 	retiredPaths = []string{"progress", "notices", "contact", "integrity"}
 )

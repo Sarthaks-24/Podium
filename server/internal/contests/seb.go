@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Sarthaks-24/podium/internal/httpx"
 	"github.com/Sarthaks-24/podium/internal/seb"
@@ -51,6 +52,18 @@ type SEBOverview struct {
 	// logins whose Config Key did not match (V300-55). No run secret is here.
 	Runs          []SEBRunRow `json:"runs"`
 	KeyUnverified int         `json:"key_unverified"`
+	// Flags are the SEB flags about one student, newest first; OutsideSEB
+	// counts sign-in page requests from a browser that is not SEB.
+	Flags      []SEBFlag `json:"flags"`
+	OutsideSEB int       `json:"outside_seb"`
+}
+
+// SEBLiveState answers what only the HTTP layer holds in memory for the staff
+// SEB page: when an exam session last had a live event stream, and how long
+// an email must wait before its next SEB sign-in (V300-56, V300-60).
+type SEBLiveState interface {
+	LastSeen(sessionID string) (time.Time, bool)
+	LoginWait(email string) time.Duration
 }
 
 // SEBFlagInput is one SEB event recorded in seb_flags (V300-58).
@@ -66,6 +79,8 @@ type SEBFlag struct {
 	ID         int64  `json:"id"`
 	ContestID  int64  `json:"contest_id"`
 	UserID     *int64 `json:"user_id"`
+	Name       string `json:"name"`
+	Email      string `json:"email"`
 	Kind       string `json:"kind"`
 	Detail     string `json:"detail"`
 	ClientHash string `json:"client_hash"`
@@ -382,8 +397,10 @@ func (s *Service) RecordSEBFlag(ctx context.Context, c *Contest, in SEBFlagInput
 
 // SEBFlags returns every seb_flags row for contestID, newest first.
 func (s *Service) SEBFlags(ctx context.Context, contestID int64) ([]SEBFlag, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, contest_id, user_id, kind, detail, client_hash, created_at, state, auto, reviewed_by, reviewed_at, reason
-		FROM seb_flags WHERE contest_id = ? ORDER BY created_at DESC, id DESC`, contestID)
+	rows, err := s.DB.QueryContext(ctx, `SELECT f.id, f.contest_id, f.user_id, coalesce(u.name, ''), coalesce(u.email, ''), f.kind, f.detail, f.client_hash,
+		f.created_at, f.state, f.auto, f.reviewed_by, f.reviewed_at, f.reason
+		FROM seb_flags f LEFT JOIN users u ON u.id = f.user_id
+		WHERE f.contest_id = ? ORDER BY f.created_at DESC, f.id DESC`, contestID)
 	if err != nil {
 		return nil, fmt.Errorf("seb flags: %w", err)
 	}
@@ -393,7 +410,7 @@ func (s *Service) SEBFlags(ctx context.Context, contestID int64) ([]SEBFlag, err
 		var f SEBFlag
 		var uid, revBy, revAt sql.NullInt64
 		var auto int
-		if err := rows.Scan(&f.ID, &f.ContestID, &uid, &f.Kind, &f.Detail, &f.ClientHash, &f.CreatedAt, &f.State, &auto, &revBy, &revAt, &f.Reason); err != nil {
+		if err := rows.Scan(&f.ID, &f.ContestID, &uid, &f.Name, &f.Email, &f.Kind, &f.Detail, &f.ClientHash, &f.CreatedAt, &f.State, &auto, &revBy, &revAt, &f.Reason); err != nil {
 			return nil, fmt.Errorf("seb flags: %w", err)
 		}
 		f.Auto = auto != 0
@@ -421,11 +438,52 @@ func (d *Handlers) SEBPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, err := d.Contests.SEBState(r.Context(), c)
+	if err == nil {
+		err = d.addSEBFlags(r, c, &st)
+	}
 	if err != nil {
 		d.contestError(w, r, err)
 		return
 	}
+	if d.SEBLive != nil {
+		now := d.Contests.now()
+		for i := range st.Runs {
+			run := &st.Runs[i]
+			if run.UsedAt == nil && run.EndedAt == nil {
+				run.LoginWaitS = int((d.SEBLive.LoginWait(run.Email) + time.Second - 1) / time.Second)
+			}
+			if run.sessionID == "" || run.EndedAt != nil {
+				continue
+			}
+			if at, ok := d.SEBLive.LastSeen(run.sessionID); ok {
+				ms := at.UnixMilli()
+				run.LastSeenAt = &ms
+				run.Live = now.Sub(at) <= seb.StreamGrace
+			}
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
 	httpx.WriteJSON(w, http.StatusOK, st)
+}
+
+// addSEBFlags splits the contest's SEB flags into the per-student list and
+// the count of sign-in page requests from outside SEB.
+func (d *Handlers) addSEBFlags(r *http.Request, c *Contest, st *SEBOverview) error {
+	flags, err := d.Contests.SEBFlags(r.Context(), c.ID)
+	if err != nil {
+		return err
+	}
+	st.Flags = []SEBFlag{}
+	for _, f := range flags {
+		if f.UserID == nil {
+			if f.Kind == seb.FlagNotInSEB {
+				st.OutsideSEB++
+			}
+			continue
+		}
+		st.Flags = append(st.Flags, f)
+	}
+	return nil
 }
 
 // SetSEBTurnOff is PUT /api/admin/contests/{id}/seb/turn-off.
@@ -602,4 +660,70 @@ func (d *Handlers) SetSEBBrowserMode(w http.ResponseWriter, r *http.Request) {
 	}
 	err := d.Contests.SetSEBBrowserMode(r.Context(), c, userID, req.BrowserMode, req.Reason, actor(r))
 	d.examDone(w, r, c, userID, AuditSEBBrowserMode, err)
+}
+
+// ReviewSEBFlag records the first human review of a pending SEB flag. It uses
+// the same audit action and states as exam flags, so the audit log reads the
+// same (V300-58).
+func (s *Service) ReviewSEBFlag(ctx context.Context, c *Contest, flagID int64, state, reason string, by Actor) error {
+	reason, err := examReason(reason)
+	if err != nil {
+		return err
+	}
+	nowMS := s.now().UnixMilli()
+	return s.audited(ctx, c.ID, by, AuditExamFlagReviewed, func(tx *sql.Tx) (any, bool, error) {
+		var userID sql.NullInt64
+		var kind string
+		if err := tx.QueryRowContext(ctx, `SELECT user_id, kind FROM seb_flags WHERE id = ? AND contest_id = ?`, flagID, c.ID).
+			Scan(&userID, &kind); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, false, ErrNotFound
+			}
+			return nil, false, err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE seb_flags SET state = ?, auto = 0, reviewed_by = ?, reviewed_at = ?, reason = ?
+			WHERE id = ? AND contest_id = ? AND state = 'pending'`, state, by.ID, nowMS, reason, flagID, c.ID)
+		if err != nil {
+			return nil, false, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil, false, ErrAlreadyReviewed
+		}
+		return map[string]any{"flag_id": flagID, "user_id": userID.Int64, "kind": kind, "state": state, "reason": reason}, true, nil
+	})
+}
+
+// ReviewSEBFlag is POST /api/admin/contests/{id}/seb/flags/{flag}/review.
+func (d *Handlers) ReviewSEBFlag(w http.ResponseWriter, r *http.Request) {
+	c, ok := d.OrganisedContest(w, r)
+	if !ok {
+		return
+	}
+	flagID, ok := httpx.ParseID(r.PathValue("flag"))
+	if !ok {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "There is no such flag in this contest.")
+		return
+	}
+	var req struct {
+		State  string `json:"state"`
+		Reason string `json:"reason"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if req.State != "approved" && req.State != "declined" {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_flag", "Choose approved or declined.")
+		return
+	}
+	err := d.Contests.ReviewSEBFlag(r.Context(), c, flagID, req.State, req.Reason, actor(r))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "There is no such flag in this contest.")
+	case errors.Is(err, ErrAlreadyReviewed):
+		httpx.WriteError(w, http.StatusConflict, "already_reviewed", err.Error())
+	case err != nil:
+		d.contestError(w, r, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }

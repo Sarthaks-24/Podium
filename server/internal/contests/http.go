@@ -111,6 +111,9 @@ type Handlers struct {
 	Log         *slog.Logger
 	// BaseURL is the public server origin, used to build contest .seb files.
 	BaseURL string
+	// SEBLive, when set, adds live stream and sign-in wait state to the staff
+	// SEB page. The HTTP layer owns that memory and passes it in.
+	SEBLive SEBLiveState
 	// Battles, when set, tells the add-problem route whether a problem is
 	// in a battle. It is optional: without it the note is empty.
 	Battles BattleNoter

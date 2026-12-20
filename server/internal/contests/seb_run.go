@@ -62,6 +62,13 @@ type SEBRunRow struct {
 	HasPassword   bool   `json:"has_password"`
 	KeyUnverified bool   `json:"key_unverified"`
 	SEBVersion    string `json:"seb_version"`
+	// Live, LastSeenAt and LoginWaitS come from server memory (SEBLiveState)
+	// and are filled by the SEB page handler. LastSeenAt is when the exam
+	// session last had an event stream, nil when unknown (V300-43, V300-56).
+	Live       bool   `json:"live"`
+	LastSeenAt *int64 `json:"last_seen_at"`
+	LoginWaitS int    `json:"login_wait_s"`
+	sessionID  string
 }
 
 // SEBLoginIn is what the login handler knows about the request.
@@ -290,7 +297,7 @@ func (s *Service) RevealSEBRunPassword(ctx context.Context, c *Contest, userID i
 
 // SEBRuns lists each student's latest run for the staff SEB page.
 func (s *Service) SEBRuns(ctx context.Context, contestID int64) ([]SEBRunRow, int, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT r.user_id, u.name, u.email, r.made_at, r.used_at, r.ended_at, r.password IS NOT NULL, r.key_unverified, r.seb_version
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.user_id, u.name, u.email, r.made_at, r.used_at, r.ended_at, r.password IS NOT NULL, r.key_unverified, r.seb_version, coalesce(r.session_id, '')
 		FROM seb_runs r JOIN users u ON u.id = r.user_id
 		WHERE r.contest_id = ? AND r.id = (SELECT max(id) FROM seb_runs WHERE contest_id = r.contest_id AND user_id = r.user_id)
 		ORDER BY r.made_at DESC, r.id DESC LIMIT 2000`, contestID)
@@ -303,7 +310,7 @@ func (s *Service) SEBRuns(ctx context.Context, contestID int64) ([]SEBRunRow, in
 		var r SEBRunRow
 		var used, ended sql.NullInt64
 		var unverified int
-		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &r.MadeAt, &used, &ended, &r.HasPassword, &unverified, &r.SEBVersion); err != nil {
+		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &r.MadeAt, &used, &ended, &r.HasPassword, &unverified, &r.SEBVersion, &r.sessionID); err != nil {
 			return nil, 0, fmt.Errorf("seb runs: %w", err)
 		}
 		if used.Valid {
