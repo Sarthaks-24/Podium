@@ -640,6 +640,15 @@ export interface ContestSettings extends ExamOptions {
   panel_mode?: PanelMode;
   /** Require Safe Exam Browser for the contest (v3.0.0 Sheru). */
   seb_required?: boolean;
+  /** The organiser's Safe Exam Browser options (v3.0.0 Sheru). */
+  seb_settings?: SEBSettings;
+}
+
+/** The organiser's Safe Exam Browser options (V300-27, V300-38). Spell check and zoom are always off and have no field. */
+export interface SEBSettings {
+  block_vm: boolean;
+  allow_second_screen: boolean;
+  allow_external_clipboard: boolean;
 }
 
 /** A contest's "Locked code" setting: shown as always, folded, or hidden from students. */
@@ -679,7 +688,10 @@ export interface AdminContest extends ContestSettings {
   flag_policy: FlagPolicy;
   panel_mode: PanelMode;
   seb_required?: boolean;
+  seb_settings?: SEBSettings;
   seb_settings_version?: number;
+  /** When the master code was fixed by the first file download, or null. */
+  seb_master_frozen_at?: number | null;
   state: ContestState;
   archived: boolean;
   paused: boolean;
@@ -820,6 +832,7 @@ const AUDIT_FIELDS: Record<string, string> = {
   flag_policy: 'incoming flags',
   panel_mode: 'side panel check',
   seb_required: 'require Safe Exam Browser',
+  seb_settings: 'Safe Exam Browser options',
 };
 
 function auditValue(field: string, v: unknown): string {

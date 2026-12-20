@@ -3,6 +3,7 @@ package contests
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,6 +15,15 @@ import (
 
 // ErrNotSEB refuses SEB actions on a contest that does not require SEB.
 var ErrNotSEB = errors.New("Safe Exam Browser is not required for this contest.")
+
+// ErrSEBSettingsLocked refuses SEB settings edits after the contest starts.
+var ErrSEBSettingsLocked = errors.New("Safe Exam Browser settings cannot change after the contest starts.")
+
+// ErrSEBFileExpired refuses .seb downloads after end time plus seb.FileEndGrace.
+var ErrSEBFileExpired = errors.New("This contest has ended, so its Safe Exam Browser file is no longer available. Extend the contest to download it again.")
+
+// ErrSEBSecretCleared refuses master code or file operations after secrets were cleared.
+var ErrSEBSecretCleared = errors.New("Safe Exam Browser secrets are no longer available for this contest.")
 
 // ErrBadSEBFlag refuses an unregistered SEB flag kind or invalid user id.
 var ErrBadSEBFlag = errors.New("Unknown Safe Exam Browser flag kind.")
@@ -423,6 +433,148 @@ func (d *Handlers) SetSEBTurnOff(w http.ResponseWriter, r *http.Request) {
 	}
 	err := d.Contests.SetSEBTurnOff(r.Context(), c, req.Off, req.Reason, actor(r))
 	d.examDone(w, r, c, 0, AuditSEBTurnOff, err)
+}
+
+// RevealSEBMasterCode returns the contest's master quit code for staff and
+// writes an AuditSEBMasterReveal row in the same transaction. The code itself
+// is never written to the audit log.
+func (s *Service) RevealSEBMasterCode(ctx context.Context, c *Contest, by Actor) (string, *int64, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	defer tx.Rollback()
+
+	var req int
+	var code sql.NullString
+	var frozen sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT seb_required, seb_master_code, seb_master_frozen_at FROM contests WHERE id = ?`, c.ID).
+		Scan(&req, &code, &frozen); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil, ErrNotFound
+		}
+		return "", nil, err
+	}
+	if req == 0 {
+		return "", nil, ErrNotSEB
+	}
+	if !code.Valid || code.String == "" {
+		return "", nil, ErrSEBSecretCleared
+	}
+	if err := s.recordTx(ctx, tx, c.ID, by, AuditSEBMasterReveal, map[string]any{}); err != nil {
+		return "", nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", nil, err
+	}
+	var frozenAt *int64
+	if frozen.Valid {
+		v := frozen.Int64
+		frozenAt = &v
+	}
+	return code.String, frozenAt, nil
+}
+
+// BuildOrganiserSEBFile builds the contest's .seb file for an organiser or
+// admin, freezes seb_master_frozen_at on the first download, and writes an
+// AuditSEBFileDownload row. It refuses the download after c.Final() plus
+// seb.FileEndGrace, and works again if the contest is extended (V300-2, V300-8, V300-77).
+func (s *Service) BuildOrganiserSEBFile(ctx context.Context, c *Contest, baseURL string, by Actor) ([]byte, error) {
+	now := s.now()
+	if now.After(c.Final().Add(seb.FileEndGrace)) {
+		return nil, ErrSEBFileExpired
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var req, version int
+	var settingsJSON string
+	var masterCode, quitPath sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT seb_required, seb_settings, seb_settings_version, seb_master_code, seb_quit_path FROM contests WHERE id = ?`, c.ID).
+		Scan(&req, &settingsJSON, &version, &masterCode, &quitPath); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if req == 0 {
+		return nil, ErrNotSEB
+	}
+	if !masterCode.Valid || masterCode.String == "" || !quitPath.Valid || quitPath.String == "" {
+		return nil, ErrSEBSecretCleared
+	}
+	settings := seb.DefaultSettings()
+	if strings.TrimSpace(settingsJSON) != "" {
+		if err := json.Unmarshal([]byte(settingsJSON), &settings); err != nil {
+			return nil, fmt.Errorf("contest %d: seb_settings: %w", c.ID, err)
+		}
+	}
+	data, err := seb.Build(seb.Config{
+		BaseURL:         baseURL,
+		ContestSlug:     c.Slug,
+		SettingsVersion: version,
+		MasterCode:      masterCode.String,
+		QuitPath:        quitPath.String,
+		Settings:        settings,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE contests SET seb_master_frozen_at = ? WHERE id = ? AND seb_master_frozen_at IS NULL`,
+		now.UnixMilli(), c.ID)
+	if err != nil {
+		return nil, err
+	}
+	frozeMaster := false
+	if n, _ := res.RowsAffected(); n > 0 {
+		frozeMaster = true
+	}
+	if err := s.recordTx(ctx, tx, c.ID, by, AuditSEBFileDownload, map[string]any{
+		"settings_version": version,
+		"froze_master":     frozeMaster,
+	}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// RevealSEBMasterCode is POST /api/admin/contests/{id}/seb/master-code.
+func (d *Handlers) RevealSEBMasterCode(w http.ResponseWriter, r *http.Request) {
+	c, ok := d.OrganisedContest(w, r)
+	if !ok {
+		return
+	}
+	code, frozenAt, err := d.Contests.RevealSEBMasterCode(r.Context(), c, actor(r))
+	if err != nil {
+		d.contestError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"master_code": code,
+		"frozen_at":   frozenAt,
+	})
+}
+
+// DownloadSEBFile is GET /api/admin/contests/{id}/seb/file.
+func (d *Handlers) DownloadSEBFile(w http.ResponseWriter, r *http.Request) {
+	c, ok := d.OrganisedContest(w, r)
+	if !ok {
+		return
+	}
+	data, err := d.Contests.BuildOrganiserSEBFile(r.Context(), c, d.BaseURL, actor(r))
+	if err != nil {
+		d.contestError(w, r, err)
+		return
+	}
+	httpx.Attachment(w, "application/seb", c.Slug+".seb")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 // SetSEBBrowserMode is PUT /api/admin/contests/{id}/seb/{user}/browser-mode.

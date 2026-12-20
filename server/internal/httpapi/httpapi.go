@@ -259,7 +259,7 @@ func New(d Deps) http.Handler {
 	d.bansRoutes(mux, organiser)
 	if d.Contests != nil {
 		console := &contests.Handlers{Contests: d.Contests, Auth: d.Auth, Submissions: d.Submissions, Problems: d.Problems, Log: d.Log,
-			Battles: battleSvc}
+			BaseURL: d.BaseURL, Battles: battleSvc}
 		d.contestRoutes(mux, console)
 		mux.HandleFunc("GET /api/admin/contests/{id}/audit", organiser(console.ContestAudit))
 		if d.Integrity != nil {
@@ -340,6 +340,8 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("PUT /api/admin/contests/{id}/exam/flags/{flag}/edit", admin(console.EditExamFlagReview))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/exam/panel-mode", organiser(console.SetExamPanelMode))
 	mux.HandleFunc("GET /api/admin/contests/{id}/seb", organiser(console.SEBPage))
+	mux.HandleFunc("POST /api/admin/contests/{id}/seb/master-code", organiser(console.RevealSEBMasterCode))
+	mux.HandleFunc("GET /api/admin/contests/{id}/seb/file", organiser(console.DownloadSEBFile))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/turn-off", organiser(console.SetSEBTurnOff))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/{user}/browser-mode", organiser(console.SetSEBBrowserMode))
 	mux.HandleFunc("POST /api/admin/contests/{id}/pause", organiser(console.PauseContest(true)))

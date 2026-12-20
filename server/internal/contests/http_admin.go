@@ -19,6 +19,7 @@ import (
 
 	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/httpx"
+	"github.com/Sarthaks-24/podium/internal/seb"
 	"github.com/Sarthaks-24/podium/internal/submissions"
 )
 
@@ -45,37 +46,39 @@ type adminProblemJSON struct {
 // adminContestJSON is AdminContest in docs/API.md: every setting, the
 // problems with their pins, and extensions.
 type adminContestJSON struct {
-	ID                   int64    `json:"id"`
-	Slug                 string   `json:"slug"`
-	Title                string   `json:"title"`
-	DescriptionMD        string   `json:"description_md"`
-	StartsAt             int64    `json:"starts_at"`
-	EndsAt               int64    `json:"ends_at"`
-	CloseAt              int64    `json:"close_at"`
-	FreezeMinutes        int      `json:"freeze_minutes"`
-	Published            bool     `json:"published"`
-	PracticeAfterEnd     bool     `json:"practice_after_end"`
-	Audience             string   `json:"audience"`
-	ContactEmail         string   `json:"contact_email"`
-	LockedCode           string   `json:"locked_code"`
-	Graded               bool     `json:"graded"`
-	FlagPolicy           string   `json:"flag_policy"`
-	PanelMode            string   `json:"panel_mode"`
-	SEBRequired          bool     `json:"seb_required"`
-	SEBSettingsVersion   int      `json:"seb_settings_version"`
-	MinGapS              int      `json:"min_gap_s"`
-	MaxPerProblem        int      `json:"max_per_problem"`
-	UnlimitedSubmissions bool     `json:"unlimited_submissions"`
-	Languages            []string `json:"languages"`
-	HonourText           string   `json:"honour_text"`
-	DefaultHonourText    string   `json:"default_honour_text"`
-	HoldReveal           bool     `json:"hold_reveal"`
-	EditorialMD          string   `json:"editorial_md"`
-	EditorialPublished   bool     `json:"editorial_published"`
-	Paused               bool     `json:"paused"`
-	ExtendedMinutes      int      `json:"extended_minutes"`
-	RevealedAt           *int64   `json:"revealed_at"`
-	Archived             bool     `json:"archived"`
+	ID                   int64        `json:"id"`
+	Slug                 string       `json:"slug"`
+	Title                string       `json:"title"`
+	DescriptionMD        string       `json:"description_md"`
+	StartsAt             int64        `json:"starts_at"`
+	EndsAt               int64        `json:"ends_at"`
+	CloseAt              int64        `json:"close_at"`
+	FreezeMinutes        int          `json:"freeze_minutes"`
+	Published            bool         `json:"published"`
+	PracticeAfterEnd     bool         `json:"practice_after_end"`
+	Audience             string       `json:"audience"`
+	ContactEmail         string       `json:"contact_email"`
+	LockedCode           string       `json:"locked_code"`
+	Graded               bool         `json:"graded"`
+	FlagPolicy           string       `json:"flag_policy"`
+	PanelMode            string       `json:"panel_mode"`
+	SEBRequired          bool         `json:"seb_required"`
+	SEBSettings          seb.Settings `json:"seb_settings"`
+	SEBSettingsVersion   int          `json:"seb_settings_version"`
+	SEBMasterFrozenAt    *int64       `json:"seb_master_frozen_at"`
+	MinGapS              int          `json:"min_gap_s"`
+	MaxPerProblem        int          `json:"max_per_problem"`
+	UnlimitedSubmissions bool         `json:"unlimited_submissions"`
+	Languages            []string     `json:"languages"`
+	HonourText           string       `json:"honour_text"`
+	DefaultHonourText    string       `json:"default_honour_text"`
+	HoldReveal           bool         `json:"hold_reveal"`
+	EditorialMD          string       `json:"editorial_md"`
+	EditorialPublished   bool         `json:"editorial_published"`
+	Paused               bool         `json:"paused"`
+	ExtendedMinutes      int          `json:"extended_minutes"`
+	RevealedAt           *int64       `json:"revealed_at"`
+	Archived             bool         `json:"archived"`
 	// ArchivedSlug is the original slug of an archived contest; "" otherwise.
 	ArchivedSlug string             `json:"archived_slug"`
 	State        string             `json:"state"`
@@ -107,7 +110,7 @@ func (d *Handlers) adminContestBase(c *Contest) *adminContestJSON {
 	out := &adminContestJSON{ID: c.ID, Slug: c.Slug, Title: c.Title, DescriptionMD: c.Description,
 		StartsAt: c.Schedule.StartsAt.UnixMilli(), EndsAt: c.Schedule.EndsAt.UnixMilli(), CloseAt: c.Schedule.Close().UnixMilli(),
 		FreezeMinutes: int(c.Schedule.Freeze / time.Minute), Published: c.Published,
-		PracticeAfterEnd: c.PracticeAfterEnd, Audience: c.Audience, ContactEmail: c.ContactEmail, LockedCode: c.LockedCode, Graded: c.Graded, FlagPolicy: c.FlagPolicy, PanelMode: c.PanelMode, SEBRequired: c.SEBRequired, SEBSettingsVersion: c.SEBSettingsVersion, MinGapS: int(c.MinGap / time.Second),
+		PracticeAfterEnd: c.PracticeAfterEnd, Audience: c.Audience, ContactEmail: c.ContactEmail, LockedCode: c.LockedCode, Graded: c.Graded, FlagPolicy: c.FlagPolicy, PanelMode: c.PanelMode, SEBRequired: c.SEBRequired, SEBSettings: c.SEBSettings, SEBSettingsVersion: c.SEBSettingsVersion, SEBMasterFrozenAt: httpx.Millis(c.SEBMasterFrozenAt), MinGapS: int(c.MinGap / time.Second),
 		MaxPerProblem: c.MaxPerProblem, UnlimitedSubmissions: c.UnlimitedSubmissions,
 		Languages: c.Languages, HonourText: c.HonourText, DefaultHonourText: DefaultHonour,
 		HoldReveal: c.HoldReveal, ExamOptions: c.Exam, EditorialMD: c.Editorial, EditorialPublished: c.EditorialPublished, Paused: c.Paused,
@@ -220,36 +223,38 @@ func (d *Handlers) ListAdminContests(w http.ResponseWriter, r *http.Request) {
 // contestEdit is the body of create and update: every field of the form.
 // Fields left out keep their current value (defaults on create).
 type contestEdit struct {
-	Slug                 string   `json:"slug"`
-	Title                string   `json:"title"`
-	DescriptionMD        string   `json:"description_md"`
-	StartsAt             int64    `json:"starts_at"`
-	EndsAt               int64    `json:"ends_at"`
-	FreezeMinutes        int      `json:"freeze_minutes"`
-	Published            bool     `json:"published"`
-	PracticeAfterEnd     bool     `json:"practice_after_end"`
-	MinGapS              int      `json:"min_gap_s"`
-	MaxPerProblem        int      `json:"max_per_problem"`
-	UnlimitedSubmissions bool     `json:"unlimited_submissions"`
-	Languages            []string `json:"languages"`
-	HonourText           string   `json:"honour_text"`
-	HoldReveal           bool     `json:"hold_reveal"`
-	Audience             string   `json:"audience"`
-	ContactEmail         string   `json:"contact_email"`
-	LockedCode           string   `json:"locked_code"`
-	Graded               bool     `json:"graded"`
-	FlagPolicy           string   `json:"flag_policy"`
-	PanelMode            string   `json:"panel_mode"`
-	SEBRequired          bool     `json:"seb_required"`
+	Slug                 string       `json:"slug"`
+	Title                string       `json:"title"`
+	DescriptionMD        string       `json:"description_md"`
+	StartsAt             int64        `json:"starts_at"`
+	EndsAt               int64        `json:"ends_at"`
+	FreezeMinutes        int          `json:"freeze_minutes"`
+	Published            bool         `json:"published"`
+	PracticeAfterEnd     bool         `json:"practice_after_end"`
+	MinGapS              int          `json:"min_gap_s"`
+	MaxPerProblem        int          `json:"max_per_problem"`
+	UnlimitedSubmissions bool         `json:"unlimited_submissions"`
+	Languages            []string     `json:"languages"`
+	HonourText           string       `json:"honour_text"`
+	HoldReveal           bool         `json:"hold_reveal"`
+	Audience             string       `json:"audience"`
+	ContactEmail         string       `json:"contact_email"`
+	LockedCode           string       `json:"locked_code"`
+	Graded               bool         `json:"graded"`
+	FlagPolicy           string       `json:"flag_policy"`
+	PanelMode            string       `json:"panel_mode"`
+	SEBRequired          bool         `json:"seb_required"`
+	SEBSettings          seb.Settings `json:"seb_settings"`
 	ExamOptions
 }
 
 func (e contestEdit) edit() Edit {
+	s := e.SEBSettings
 	return Edit{Slug: strings.TrimSpace(e.Slug), Title: e.Title, Description: e.DescriptionMD,
 		StartsAt: time.UnixMilli(e.StartsAt), EndsAt: time.UnixMilli(e.EndsAt),
 		FreezeMinutes: e.FreezeMinutes, Published: e.Published, PracticeAfterEnd: e.PracticeAfterEnd, MinGapS: e.MinGapS, MaxPerProblem: e.MaxPerProblem,
 		UnlimitedSubmissions: e.UnlimitedSubmissions, Languages: e.Languages,
-		HonourText: e.HonourText, HoldReveal: e.HoldReveal, Exam: e.ExamOptions, Audience: e.Audience, ContactEmail: e.ContactEmail, LockedCode: e.LockedCode, Graded: e.Graded, FlagPolicy: e.FlagPolicy, PanelMode: e.PanelMode, SEBRequired: e.SEBRequired}
+		HonourText: e.HonourText, HoldReveal: e.HoldReveal, Exam: e.ExamOptions, Audience: e.Audience, ContactEmail: e.ContactEmail, LockedCode: e.LockedCode, Graded: e.Graded, FlagPolicy: e.FlagPolicy, PanelMode: e.PanelMode, SEBRequired: e.SEBRequired, SEBSettings: &s}
 }
 
 func editOf(c *Contest) contestEdit {
@@ -258,7 +263,7 @@ func editOf(c *Contest) contestEdit {
 		Published: c.Published, PracticeAfterEnd: c.PracticeAfterEnd,
 		MinGapS: int(c.MinGap / time.Second), MaxPerProblem: c.MaxPerProblem, UnlimitedSubmissions: c.UnlimitedSubmissions,
 		Languages: c.Languages, HonourText: c.HonourText,
-		HoldReveal: c.HoldReveal, ExamOptions: c.Exam, Audience: c.Audience, ContactEmail: c.ContactEmail, LockedCode: c.LockedCode, Graded: c.Graded, FlagPolicy: c.FlagPolicy, PanelMode: c.PanelMode, SEBRequired: c.SEBRequired}
+		HoldReveal: c.HoldReveal, ExamOptions: c.Exam, Audience: c.Audience, ContactEmail: c.ContactEmail, LockedCode: c.LockedCode, Graded: c.Graded, FlagPolicy: c.FlagPolicy, PanelMode: c.PanelMode, SEBRequired: c.SEBRequired, SEBSettings: c.SEBSettings}
 }
 
 func (d *Handlers) CreateContest(w http.ResponseWriter, r *http.Request) {
@@ -269,7 +274,8 @@ func (d *Handlers) CreateContest(w http.ResponseWriter, r *http.Request) {
 	}
 	req.contestEdit = contestEdit{PracticeAfterEnd: true, MinGapS: 30, MaxPerProblem: 15,
 		ExamOptions: ExamOptions{ExamExitLimit: 3},
-		Languages:   []string{"cpp17", "java21", "python3", "node22"}}
+		Languages:   []string{"cpp17", "java21", "python3", "node22"},
+		SEBSettings: seb.DefaultSettings()}
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}

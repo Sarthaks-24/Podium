@@ -75,6 +75,19 @@ func TestSEBGateWaiversAndSSE(t *testing.T) {
 	if code, _ := asha.do("PUT", sebBase+"/turn-off", map[string]any{"off": true, "reason": "Student should be refused"}, s.srv.URL); code != 403 {
 		t.Errorf("student turn-off: %d, want 403", code)
 	}
+	// The contest file and the master code are for staff of this contest only (V300-77).
+	for _, who := range []struct {
+		name string
+		c    *browser
+		want int
+	}{{"student", asha, 403}, {"unrelated organiser", otherOrg, 404}} {
+		if code, _ := who.c.do("GET", sebBase+"/file", nil, ""); code != who.want {
+			t.Errorf("%s GET seb file: %d, want %d", who.name, code, who.want)
+		}
+		if code, _ := who.c.do("POST", sebBase+"/master-code", nil, s.srv.URL); code != who.want {
+			t.Errorf("%s POST master code: %d, want %d", who.name, code, who.want)
+		}
+	}
 	if code, _ := otherOrg.do("PUT", ashaBrowser, map[string]any{"browser_mode": true, "reason": "Unrelated organiser refused"}, s.srv.URL); code != 404 {
 		t.Errorf("unrelated organiser browser-mode: %d, want 404", code)
 	}

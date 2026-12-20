@@ -45,6 +45,7 @@
     type ContestOrganisersAnswer,
     type OrganiserCandidate,
     type ContestSettings,
+    type SEBSettings,
   } from '../lib/contests';
   import { focusFirstInvalid, keepHeadingFocus } from '../lib/focus';
   import { countOf, formatDateTime } from '../lib/format';
@@ -81,6 +82,7 @@
     | 'panel_mode'
     | 'flag_policy'
     | 'seb_required'
+    | 'seb_settings'
     | 'description_md'
     | 'honour_text';
 
@@ -110,9 +112,19 @@
     panel_mode: PanelMode;
     flag_policy: FlagPolicy;
     seb_required: boolean;
+    seb_settings: SEBSettings;
     description_md: string;
     honour_text: string;
   }
+
+  type SEBKey = keyof SEBSettings;
+  const SEB_DEFAULTS: SEBSettings = { block_vm: true, allow_second_screen: false, allow_external_clipboard: false };
+  /** The Safe Exam Browser options (V300-27). Spell check and zoom are always off and have no switch (V300-38). */
+  const SEB_OPTIONS: readonly { key: SEBKey; label: string; help: string; unverified: boolean }[] = [
+    { key: 'block_vm', label: 'Block virtual machines', help: 'Not yet tested against a real virtual machine. If it stops an honest student, switch them to browser mode.', unverified: true },
+    { key: 'allow_second_screen', label: 'Allow a second screen', help: 'Not yet tested with a second monitor.', unverified: true },
+    { key: 'allow_external_clipboard', label: 'Allow copy and paste with other apps', help: 'Copy and paste inside the exam page always works.', unverified: false },
+  ];
 
   type ExamKey = 'full_screen' | 'count_focus' | 'block_paste' | 'block_copy';
   /** The exam options, each a switch that is off by default, with what it does. */
@@ -155,6 +167,7 @@
     'panel_mode',
     'flag_policy',
     'seb_required',
+    'seb_settings',
     'description_md',
     'honour_text',
   ];
@@ -262,6 +275,25 @@
     cancel?: () => void;
   }>(null);
   let confirmBusy = $state(false);
+  let masterCode = $state('');
+  let masterBusy = $state(false);
+  let masterError = $state('');
+  let sebDownloadLine = $state('');
+
+  /** Shows the contest's master code. The server writes an audit row for every reveal. */
+  async function showMasterCode() {
+    if (!contest) return;
+    masterBusy = true;
+    masterError = '';
+    try {
+      const out = await sendJSON<{ master_code: string; frozen_at: number | null }>('POST', `/api/admin/contests/${contest.id}/seb/master-code`);
+      masterCode = out.master_code;
+    } catch (e) {
+      masterError = errorText(e);
+    } finally {
+      masterBusy = false;
+    }
+  }
 
   const isOrganiser = $derived(organises(session.user?.role));
   const base = $derived(`/api/admin/contests/${encodeURIComponent(id)}`);
@@ -373,6 +405,7 @@
       panel_mode: c.panel_mode ?? 'flag',
       flag_policy: c.flag_policy ?? 'review',
       seb_required: c.seb_required ?? false,
+      seb_settings: { ...(c.seb_settings ?? SEB_DEFAULTS) },
       description_md: c.description_md ?? '',
       honour_text: c.honour_text ?? '',
     };
@@ -484,6 +517,7 @@
       else if (k === 'contact_email') body.contact_email = f.contact_email.trim();
       else if (k === 'freeze_minutes' || k === 'exam_exit_limit' || k === 'min_gap_s' || k === 'max_per_problem') body[k] = whole(f[k]);
       else if (k === 'languages') body.languages = [...f.languages];
+      else if (k === 'seb_settings') body.seb_settings = { ...f.seb_settings };
       else body[k] = f[k] as never;
     }
     return body;
@@ -1499,6 +1533,47 @@
                 {/if}
               </p>
               {@render err('seb_required')}
+              {#if form.seb_required}
+                {#each SEB_OPTIONS as x (x.key)}
+                  <label class="choice" class:off={startedOrOver}>
+                    <input
+                      type="checkbox"
+                      checked={form.seb_settings[x.key]}
+                      disabled={startedOrOver}
+                      aria-describedby="f-seb-{x.key}-help"
+                      onchange={(e) => {
+                        if (form) form.seb_settings = { ...form.seb_settings, [x.key]: e.currentTarget.checked };
+                        change(['seb_settings'], true);
+                      }}
+                    />
+                    {x.label}
+                    {#if x.unverified}<Badge tone="part">Not verified</Badge>{/if}
+                  </label>
+                  <p id="f-seb-{x.key}-help" class="field-help exam-help">{x.help}</p>
+                {/each}
+                {@render err('seb_settings')}
+                <h3 class="seb-sub">Master code</h3>
+                <p class="field-help">Quits Safe Exam Browser for any student. Used only when the server or Wi-Fi is down. Fixed from the first time the contest file is downloaded.</p>
+                <p class="seb-master">
+                  {#if masterCode}
+                    <span class="seb-code">{masterCode}</span>
+                  {:else}
+                    <button class="btn btn-quiet btn-compact" type="button" disabled={masterBusy} onclick={showMasterCode}>Show master code</button>
+                    <span class="muted small">Showing it is logged.</span>
+                  {/if}
+                </p>
+                {#if masterError}<p class="field-error" role="alert">{masterError}</p>{/if}
+                <p>
+                  <a
+                    class="btn btn-secondary"
+                    href="/api/admin/contests/{contest.id}/seb/file"
+                    download="{contest.slug}.seb"
+                    onclick={() => (sebDownloadLine = `Downloading ${contest?.slug}.seb to your browser's downloads. Share it only with the student who needs it.`)}
+                    ><Icon name="download" /> Download contest file for a student</a
+                  >
+                </p>
+                <p class="field-help" aria-live="polite">{sebDownloadLine}</p>
+              {/if}
             </fieldset>
 
             <fieldset class="group" aria-describedby="f-locked-help{fields.locked_code ? ' f-locked_code-error' : ''}">
@@ -1802,6 +1877,20 @@
   }
 
   .hold-help,
+  .seb-sub {
+    margin-block: var(--space-4) var(--space-1);
+    font-size: var(--fs-1);
+  }
+  .seb-master {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .seb-code {
+    font-family: var(--font-mono);
+    letter-spacing: 0.08em;
+  }
   .exam-help {
     margin-top: calc(-1 * var(--space-2));
     padding-left: var(--space-6);

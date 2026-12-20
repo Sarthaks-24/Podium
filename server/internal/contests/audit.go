@@ -99,6 +99,12 @@ const (
 	// AuditSEBBrowserMode records switching one student to or from browser mode:
 	// {"user_id", "browser_mode", "reason"}.
 	AuditSEBBrowserMode = "seb_browser_mode"
+	// AuditSEBMasterReveal records a staff member revealing the contest master code.
+	// Details never carry the code itself.
+	AuditSEBMasterReveal = "seb_master_reveal"
+	// AuditSEBFileDownload records an organiser or admin downloading the contest .seb file:
+	// {"settings_version", "froze_master"}.
+	AuditSEBFileDownload = "seb_file_download"
 )
 
 // Actor is the person an audit row names.
@@ -223,6 +229,9 @@ func settingChanges(c *Contest, e Edit) map[string]change {
 	add("flag_policy", c.FlagPolicy, e.FlagPolicy)
 	add("panel_mode", c.PanelMode, e.PanelMode)
 	add("seb_required", c.SEBRequired, e.SEBRequired)
+	if e.SEBSettings != nil {
+		add("seb_settings", c.SEBSettings, *e.SEBSettings)
+	}
 	return out
 }
 

@@ -156,6 +156,8 @@ var routeRoles = map[string]string{
 	"GET /api/admin/contests/{id}/seb":                              "organiser",
 	"PUT /api/admin/contests/{id}/seb/turn-off":                     "organiser",
 	"PUT /api/admin/contests/{id}/seb/{user}/browser-mode":          "organiser",
+	"GET /api/admin/contests/{id}/seb/file":                         "organiser",
+	"POST /api/admin/contests/{id}/seb/master-code":                 "organiser",
 	"POST /api/admin/contests/{id}/pause":                           "organiser",
 	"POST /api/admin/contests/{id}/resume":                          "organiser",
 	"GET /api/admin/contests/{id}/submissions":                      "organiser",

@@ -19,6 +19,7 @@ import (
 	"github.com/Sarthaks-24/podium/internal/events"
 	"github.com/Sarthaks-24/podium/internal/judge"
 	"github.com/Sarthaks-24/podium/internal/problems"
+	"github.com/Sarthaks-24/podium/internal/seb"
 )
 
 // Errors the API maps to status codes.
@@ -108,13 +109,19 @@ type Contest struct {
 	// SEBRequired requires Safe Exam Browser for the contest (v3.0.0 Sheru).
 	// Editable until the contest starts; staff can still waive it during the exam.
 	SEBRequired bool
+	// SEBSettings holds the organiser-configurable SEB policy options.
+	// Editable until the contest starts.
+	SEBSettings seb.Settings
 	// SEBSettingsVersion increments on SEB settings changes and when SEB is
 	// turned back on after a contest-wide waiver.
 	SEBSettingsVersion int
-	CreatedBy          int64
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	Problems           []ContestProblem
+	// SEBMasterFrozenAt records when the contest master code froze at the first
+	// file fetch or organiser download.
+	SEBMasterFrozenAt time.Time
+	CreatedBy         int64
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Problems          []ContestProblem
 }
 
 // ExamOptions are the measures an organiser can turn on for an
@@ -232,6 +239,9 @@ type Edit struct {
 	// SEBRequired requires Safe Exam Browser for the contest. Editable until
 	// the contest starts.
 	SEBRequired bool
+	// SEBSettings holds the organiser-configurable SEB options. Nil on create
+	// uses seb.DefaultSettings(); nil on update preserves the stored value.
+	SEBSettings *seb.Settings
 }
 
 // Incoming suspicious flag policies (v2.2.7, stage I).
@@ -455,6 +465,26 @@ func (s *Service) Create(ctx context.Context, e Edit, by int64, key string) (*Co
 	}
 	now := s.now().UnixMilli()
 	langs, _ := json.Marshal(e.Languages)
+	sebSettings := seb.DefaultSettings()
+	if e.SEBSettings != nil {
+		sebSettings = *e.SEBSettings
+	}
+	sebSettingsJSON, err := json.Marshal(sebSettings)
+	if err != nil {
+		return nil, err
+	}
+	var sebMasterCode, sebQuitPath any
+	if e.SEBRequired {
+		mc, err := seb.GenerateMasterCode()
+		if err != nil {
+			return nil, err
+		}
+		qp, err := seb.GenerateQuitPath()
+		if err != nil {
+			return nil, err
+		}
+		sebMasterCode, sebQuitPath = mc, qp
+	}
 	base := Slugify(e.Title)
 	for n := 1; n <= 100; n++ {
 		slug := base
@@ -468,12 +498,12 @@ func (s *Service) Create(ctx context.Context, e Edit, by int64, key string) (*Co
 		var id int64
 		err = tx.QueryRowContext(ctx, `INSERT INTO contests (slug, title, description_md, starts_at, ends_at,
 			freeze_minutes, published, practice_after_end, min_gap_s, max_per_problem, unlimited_submissions, languages, honour_text, hold_reveal,
-			full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded, flag_policy, panel_mode, seb_required)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, created_by, created_at, updated_at, client_key, audience, contact_email, locked_code, graded, flag_policy, panel_mode, seb_required, seb_settings, seb_master_code, seb_quit_path)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
 			slug, e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 			e.FreezeMinutes, e.PracticeAfterEnd, e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
 			e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit,
-			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded, flagPolicyOrDefault(e.FlagPolicy), panelModeOrDefault(e.PanelMode), e.SEBRequired).Scan(&id)
+			nullID(by), now, now, key, e.Audience, e.ContactEmail, lockedOrDefault(e.LockedCode), e.Graded, flagPolicyOrDefault(e.FlagPolicy), panelModeOrDefault(e.PanelMode), e.SEBRequired, string(sebSettingsJSON), sebMasterCode, sebQuitPath).Scan(&id)
 		if db.IsUnique(err) {
 			tx.Rollback()
 			// Either the slug is taken or an earlier copy of this request
@@ -558,6 +588,11 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 	if e.Graded != c.Graded && !s.now().Before(c.Schedule.StartsAt) {
 		return nil, FieldErrors{"graded": "Graded can't change after the contest starts."}
 	}
+	sebSettings := c.SEBSettings
+	if e.SEBSettings != nil {
+		sebSettings = *e.SEBSettings
+	}
+	sebSettingsChanged := sebSettings != c.SEBSettings
 	// Exam mode and its limit are part of what students sign up for, so they
 	// are fixed once the contest has started. What happens at the limit is not.
 	if !s.now().Before(c.Schedule.StartsAt) {
@@ -569,6 +604,9 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 		}
 		if e.SEBRequired != c.SEBRequired {
 			return nil, FieldErrors{"seb_required": "Require Safe Exam Browser can't change after the contest starts."}
+		}
+		if sebSettingsChanged {
+			return nil, ErrSEBSettingsLocked
 		}
 	}
 	// The slug was derived at create and stays, so links keep working.
@@ -582,14 +620,48 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 	if e.PanelMode == "" {
 		e.PanelMode = c.PanelMode
 	}
+	e.SEBSettings = &sebSettings
 	langs, _ := json.Marshal(e.Languages)
+	sebSettingsJSON, err := json.Marshal(sebSettings)
+	if err != nil {
+		return nil, err
+	}
+	versionBump := 0
+	if sebSettingsChanged {
+		versionBump = 1
+	}
+	if e.SEBRequired && s.now().Before(c.Schedule.StartsAt) {
+		var curMaster, curQuit sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, id).
+			Scan(&curMaster, &curQuit); err != nil {
+			return nil, err
+		}
+		if !curMaster.Valid || curMaster.String == "" {
+			mc, err := seb.GenerateMasterCode()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE contests SET seb_master_code = ? WHERE id = ?`, mc, id); err != nil {
+				return nil, err
+			}
+		}
+		if !curQuit.Valid || curQuit.String == "" {
+			qp, err := seb.GenerateQuitPath()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE contests SET seb_quit_path = ? WHERE id = ?`, qp, id); err != nil {
+				return nil, err
+			}
+		}
+	}
 	_, err = tx.ExecContext(ctx, `UPDATE contests SET title = ?, description_md = ?, starts_at = ?, ends_at = ?,
 		freeze_minutes = ?, published = ?, practice_after_end = ?, min_gap_s = ?, max_per_problem = ?, unlimited_submissions = ?, languages = ?, honour_text = ?,
-		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, exam_mode = ?, exam_exit_limit = ?, exam_on_limit = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, flag_policy = ?, panel_mode = ?, seb_required = ?, updated_at = ? WHERE id = ?`,
+		hold_reveal = ?, full_screen = ?, count_focus = ?, block_paste = ?, block_copy = ?, exam_mode = ?, exam_exit_limit = ?, exam_on_limit = ?, audience = ?, contact_email = ?, locked_code = ?, graded = ?, flag_policy = ?, panel_mode = ?, seb_required = ?, seb_settings = ?, seb_settings_version = seb_settings_version + ?, updated_at = ? WHERE id = ?`,
 		e.Title, e.Description, e.StartsAt.UnixMilli(), e.EndsAt.UnixMilli(),
 		e.FreezeMinutes, e.Published, e.PracticeAfterEnd,
 		e.MinGapS, e.MaxPerProblem, e.UnlimitedSubmissions, string(langs), e.HonourText, e.HoldReveal,
-		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, e.FlagPolicy, e.PanelMode, e.SEBRequired, s.now().UnixMilli(), id)
+		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy, e.Exam.ExamMode, e.Exam.ExamExitLimit, e.Exam.ExamOnLimit, e.Audience, e.ContactEmail, e.LockedCode, e.Graded, e.FlagPolicy, e.PanelMode, e.SEBRequired, string(sebSettingsJSON), versionBump, s.now().UnixMilli(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -644,17 +716,17 @@ const contestColumns = `id, slug, title, description_md, starts_at, ends_at, fre
 	languages, honour_text, editorial_md, editorial_published, paused, extended_minutes, hold_reveal, coalesce(revealed_at, 0),
 	full_screen, count_focus, block_paste, block_copy, exam_mode, exam_exit_limit, exam_on_limit, archived,
 	coalesce(created_by, 0), created_at, updated_at,
-	(SELECT coalesce(max(minutes), 0) FROM contest_extensions e WHERE e.contest_id = contests.id), audience, archived_slug, contact_email, locked_code, graded, flag_policy, panel_mode, seb_required, seb_settings_version`
+	(SELECT coalesce(max(minutes), 0) FROM contest_extensions e WHERE e.contest_id = contests.id), audience, archived_slug, contact_email, locked_code, graded, flag_policy, panel_mode, seb_required, seb_settings, seb_settings_version, coalesce(seb_master_frozen_at, 0)`
 
 func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	var c Contest
-	var starts, ends, revealed, created, updated int64
+	var starts, ends, revealed, created, updated, sebMasterFrozen int64
 	var freeze, gap, extended, maxExt int
-	var langs string
+	var langs, sebSettingsJSON string
 	err := sc.Scan(&c.ID, &c.Slug, &c.Title, &c.Description, &starts, &ends, &freeze,
 		&c.Published, &c.PracticeAfterEnd, &gap,
 		&c.MaxPerProblem, &c.UnlimitedSubmissions, &langs, &c.HonourText, &c.Editorial, &c.EditorialPublished, &c.Paused, &extended, &c.HoldReveal, &revealed,
-		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Exam.ExamMode, &c.Exam.ExamExitLimit, &c.Exam.ExamOnLimit, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded, &c.FlagPolicy, &c.PanelMode, &c.SEBRequired, &c.SEBSettingsVersion)
+		&c.Exam.FullScreen, &c.Exam.CountFocus, &c.Exam.BlockPaste, &c.Exam.BlockCopy, &c.Exam.ExamMode, &c.Exam.ExamExitLimit, &c.Exam.ExamOnLimit, &c.Archived, &c.CreatedBy, &created, &updated, &maxExt, &c.Audience, &c.ArchivedSlug, &c.ContactEmail, &c.LockedCode, &c.Graded, &c.FlagPolicy, &c.PanelMode, &c.SEBRequired, &sebSettingsJSON, &c.SEBSettingsVersion, &sebMasterFrozen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -668,6 +740,15 @@ func scanContest(sc interface{ Scan(...any) error }) (*Contest, error) {
 	c.MaxExtension = time.Duration(maxExt) * time.Minute
 	if err := json.Unmarshal([]byte(langs), &c.Languages); err != nil {
 		return nil, fmt.Errorf("contest %d: languages: %w", c.ID, err)
+	}
+	c.SEBSettings = seb.DefaultSettings()
+	if strings.TrimSpace(sebSettingsJSON) != "" {
+		if err := json.Unmarshal([]byte(sebSettingsJSON), &c.SEBSettings); err != nil {
+			return nil, fmt.Errorf("contest %d: seb_settings: %w", c.ID, err)
+		}
+	}
+	if sebMasterFrozen > 0 {
+		c.SEBMasterFrozenAt = time.UnixMilli(sebMasterFrozen)
 	}
 	if revealed > 0 {
 		c.RevealedAt = time.UnixMilli(revealed)

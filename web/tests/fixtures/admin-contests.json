@@ -73,7 +73,13 @@
       ],
       "published": true,
       "revealed_at": null,
+      "seb_master_frozen_at": null,
       "seb_required": false,
+      "seb_settings": {
+        "allow_external_clipboard": false,
+        "allow_second_screen": false,
+        "block_vm": true
+      },
       "seb_settings_version": 1,
       "server_now": 1800006660000,
       "slug": "mini",

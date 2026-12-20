@@ -109,6 +109,8 @@ type Handlers struct {
 	Submissions *submissions.Service
 	Problems    *problems.Service
 	Log         *slog.Logger
+	// BaseURL is the public server origin, used to build contest .seb files.
+	BaseURL string
 	// Battles, when set, tells the add-problem route whether a problem is
 	// in a battle. It is optional: without it the note is empty.
 	Battles BattleNoter
@@ -182,6 +184,14 @@ func (d *Handlers) contestError(w http.ResponseWriter, r *http.Request, err erro
 		httpx.WriteError(w, http.StatusConflict, "contest_ended", err.Error())
 	case errors.Is(err, ErrInvitesLocked):
 		httpx.WriteError(w, http.StatusConflict, "invites_locked", err.Error())
+	case errors.Is(err, ErrNotSEB):
+		httpx.WriteError(w, http.StatusConflict, "not_seb", err.Error())
+	case errors.Is(err, ErrSEBSettingsLocked):
+		httpx.WriteError(w, http.StatusConflict, "seb_settings_locked", err.Error())
+	case errors.Is(err, ErrSEBFileExpired):
+		httpx.WriteError(w, http.StatusConflict, "seb_file_expired", err.Error())
+	case errors.Is(err, ErrSEBSecretCleared):
+		httpx.WriteError(w, http.StatusConflict, "seb_secret_cleared", err.Error())
 	default:
 		d.internalError(w, r, err)
 	}
