@@ -31,6 +31,9 @@ const SWEPT: Swept[] = [
   { path: '/points', title: 'Contest points · podium', organiser: false },
   // exam-page.spec.ts sweeps the v2.2.5 staff exam screen.
   { path: '/admin/contests/1/exam', title: 'Exam · Week 6 · podium', organiser: true },
+  // seb-titles.spec.ts sweeps the v3.0.0 Safe Exam Browser screens.
+  { path: '/admin/contests/4/seb-sheet', title: /^Organiser sheet · .+ · podium$/, organiser: true },
+  { path: '/seb/week-6/login', title: 'Sign in to the exam · podium', organiser: false },
 ];
 
 /** The route a swept screen ends on: an organiser's home redirects to their contests (App.svelte). */
