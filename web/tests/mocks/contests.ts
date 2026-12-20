@@ -495,7 +495,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     flag_policy: state.examPage.flagPolicy,
     panel_mode: state.examPage.panelMode,
     seb_required: false,
-    seb_settings: { block_vm: true, allow_second_screen: false, allow_external_clipboard: false },
+    seb_settings: { block_vm: true, allow_second_screen: false, allow_external_clipboard: false, exit_pin_format: 'digits' },
     seb_settings_version: 1,
     seb_master_frozen_at: null,
     ...examOptions(),

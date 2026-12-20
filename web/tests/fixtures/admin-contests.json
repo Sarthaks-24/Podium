@@ -78,7 +78,8 @@
       "seb_settings": {
         "allow_external_clipboard": false,
         "allow_second_screen": false,
-        "block_vm": true
+        "block_vm": true,
+        "exit_pin_format": "digits"
       },
       "seb_settings_version": 1,
       "server_now": 1800006660000,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sebFlagText, sebStateLine, stuckReason, UNUSED_FOR_MS, type SEBRun } from './seb';
+import { sebFlagText, sebOpenLink, sebStateLine, stuckReason, UNUSED_FOR_MS, type SEBRun } from './seb';
 
 const base: SEBRun = {
   user_id: 1, name: 'Asha Rao', email: 'asha@college.edu', made_at: 0, used_at: null, ended_at: null,
@@ -34,5 +34,11 @@ describe('copy', () => {
   });
   it('writes one sentence of state', () => {
     expect(sebStateLine({ runs: [{ ...base, used_at: 1 }], key_unverified: 2 }, 3)).toBe('1 signed in to Safe Exam Browser, 3 in browser mode, 2 key unverified.');
+  });
+});
+
+describe('sebOpenLink', () => {
+  it('builds a sebs link with the token in the path', () => {
+    expect(sebOpenLink('podium.example', 'dsa-midsem', 'a_b-c')).toBe('sebs://podium.example/seb/dsa-midsem/file/a_b-c/contest.seb');
   });
 });

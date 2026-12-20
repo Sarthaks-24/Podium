@@ -33,6 +33,7 @@
   let data = $state.raw<SEBOverview | null>(null);
   let loadError = $state('');
   let revealed = $state<Record<number, string>>({});
+  let revealedPin = $state<Record<number, string>>({});
   let revealError = $state('');
   let reviewing = $state<{ flag: SEBFlag; state: 'approved' | 'declined' } | null>(null);
   let reason = $state('');
@@ -78,6 +79,21 @@
         const rest = { ...revealed };
         delete rest[run.user_id];
         revealed = rest;
+      }, out.visible_for_s * 1000);
+    } catch (e) {
+      revealError = errorText(e);
+    }
+  }
+
+  async function revealPin(run: SEBRun) {
+    revealError = '';
+    try {
+      const out = await sendJSON<{ pin: string; visible_for_s: number }>('POST', `${base}/${run.user_id}/exit-pin/reveal`);
+      revealedPin = { ...revealedPin, [run.user_id]: out.pin };
+      setTimeout(() => {
+        const rest = { ...revealedPin };
+        delete rest[run.user_id];
+        revealedPin = rest;
       }, out.visible_for_s * 1000);
     } catch (e) {
       revealError = errorText(e);
@@ -137,6 +153,11 @@
                     <span class="secret" aria-live="polite">{revealed[run.user_id]}</span>
                   {:else if run.has_password}
                     <button type="button" class="btn btn-quiet btn-compact" onclick={() => reveal(run)}>Show run password<span class="visually-hidden"> for {run.name}</span></button>
+                  {/if}
+                  {#if revealedPin[run.user_id]}
+                    <span class="secret" aria-live="polite">{revealedPin[run.user_id]}</span>
+                  {:else if run.has_pin}
+                    <button type="button" class="btn btn-quiet btn-compact" onclick={() => revealPin(run)}>Show exit PIN<span class="visually-hidden"> for {run.name}</span></button>
                   {/if}
                   <button type="button" class="btn btn-quiet btn-compact" onclick={() => onbrowsermode(run)}>Browser mode<span class="visually-hidden"> for {run.name}</span></button>
                 </div>

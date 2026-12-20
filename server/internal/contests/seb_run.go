@@ -53,13 +53,16 @@ type SEBRunMade struct {
 // SEBRunRow is one student's latest run, for the staff SEB page. It carries
 // no secret: HasPassword says only that one waits to be revealed.
 type SEBRunRow struct {
-	UserID        int64  `json:"user_id"`
-	Name          string `json:"name"`
-	Email         string `json:"email"`
-	MadeAt        int64  `json:"made_at"`
-	UsedAt        *int64 `json:"used_at"`
-	EndedAt       *int64 `json:"ended_at"`
-	HasPassword   bool   `json:"has_password"`
+	UserID      int64  `json:"user_id"`
+	Name        string `json:"name"`
+	Email       string `json:"email"`
+	MadeAt      int64  `json:"made_at"`
+	UsedAt      *int64 `json:"used_at"`
+	EndedAt     *int64 `json:"ended_at"`
+	HasPassword bool   `json:"has_password"`
+	// ExitState is none, pending or consumed; HasPIN says a PIN waits for staff to reveal.
+	ExitState     string `json:"exit_state"`
+	HasPIN        bool   `json:"has_pin"`
 	KeyUnverified bool   `json:"key_unverified"`
 	SEBVersion    string `json:"seb_version"`
 	// Live, LastSeenAt and LoginWaitS come from server memory (SEBLiveState)
@@ -247,6 +250,9 @@ func (s *Service) SEBLogin(ctx context.Context, c *Contest, runID, userID int64,
 	if n, _ := res.RowsAffected(); n != 1 {
 		return SEBLoginOut{}, ErrRunGone
 	}
+	if err := sebStudentLoginTx(ctx, tx, c, userID, now); err != nil {
+		return SEBLoginOut{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return SEBLoginOut{}, err
 	}
@@ -297,8 +303,8 @@ func (s *Service) RevealSEBRunPassword(ctx context.Context, c *Contest, userID i
 
 // SEBRuns lists each student's latest run for the staff SEB page.
 func (s *Service) SEBRuns(ctx context.Context, contestID int64) ([]SEBRunRow, int, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT r.user_id, u.name, u.email, r.made_at, r.used_at, r.ended_at, r.password IS NOT NULL, r.key_unverified, r.seb_version, coalesce(r.session_id, '')
-		FROM seb_runs r JOIN users u ON u.id = r.user_id
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.user_id, u.name, u.email, r.made_at, r.used_at, r.ended_at, r.password IS NOT NULL, r.key_unverified, r.seb_version, coalesce(r.session_id, ''), coalesce(ss.exit_state, 'none'), ss.exit_pin IS NOT NULL
+		FROM seb_runs r JOIN users u ON u.id = r.user_id LEFT JOIN seb_students ss ON ss.contest_id = r.contest_id AND ss.user_id = r.user_id
 		WHERE r.contest_id = ? AND r.id = (SELECT max(id) FROM seb_runs WHERE contest_id = r.contest_id AND user_id = r.user_id)
 		ORDER BY r.made_at DESC, r.id DESC LIMIT 2000`, contestID)
 	if err != nil {
@@ -310,7 +316,7 @@ func (s *Service) SEBRuns(ctx context.Context, contestID int64) ([]SEBRunRow, in
 		var r SEBRunRow
 		var used, ended sql.NullInt64
 		var unverified int
-		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &r.MadeAt, &used, &ended, &r.HasPassword, &unverified, &r.SEBVersion, &r.sessionID); err != nil {
+		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &r.MadeAt, &used, &ended, &r.HasPassword, &unverified, &r.SEBVersion, &r.sessionID, &r.ExitState, &r.HasPIN); err != nil {
 			return nil, 0, fmt.Errorf("seb runs: %w", err)
 		}
 		if used.Valid {

@@ -649,7 +649,12 @@ export interface SEBSettings {
   block_vm: boolean;
   allow_second_screen: boolean;
   allow_external_clipboard: boolean;
+  /** What a student's exit PIN is made of. It is not part of the .seb file. */
+  exit_pin_format: ExitPinFormat;
 }
+
+/** The exit PIN formats an organiser can pick (v3.0.0 stage D). */
+export type ExitPinFormat = 'digits' | 'letters' | 'mixed';
 
 /** A contest's "Locked code" setting: shown as always, folded, or hidden from students. */
 export type LockedCodeMode = 'shown' | 'folded' | 'hidden';
