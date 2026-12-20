@@ -18,7 +18,8 @@
   import MonoDigits from './MonoDigits.svelte';
   import { errorText, getJSON, isSignedOut, sendJSON } from '../lib/api';
   import { formatDayTime } from '../lib/format';
-  import { sebFlagText, sebStateLine, stuckReason, type SEBFlag, type SEBOverview, type SEBRun } from '../lib/seb';
+  import { LiveSubscription } from '../lib/stream';
+  import { SEB_STAFF_EVENTS, sebEventForContest, sebFlagText, sebStateLine, stuckReason, type SEBFlag, type SEBOverview, type SEBRun } from '../lib/seb';
   import { ticker, useTicker } from '../lib/ticker.svelte';
   import { showToast } from '../lib/toast.svelte';
 
@@ -52,8 +53,19 @@
   onMount(() => {
     const stop = useTicker();
     const every = setInterval(load, 15_000);
+    // Reconnects and flags arrive at once; the 15 second reload is the fallback.
+    const stream = new LiveSubscription({
+      events: [...SEB_STAFF_EVENTS],
+      onEvent: (_type, d) => {
+        if (sebEventForContest(d, id)) void load();
+      },
+      onReconnect: () => void load(),
+      poll: () => undefined,
+    });
+    stream.start();
     return () => {
       stop();
+      stream.stop();
       clearInterval(every);
     };
   });

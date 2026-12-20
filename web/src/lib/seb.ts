@@ -125,3 +125,13 @@ export interface SEBExitInfo {
   blocked_for_s: number;
   secrets_gone: boolean;
 }
+
+/** The SSE events that change the staff Safe Exam Browser panel and its stuck list. */
+export const SEB_STAFF_EVENTS = ['seb_reconnect', 'seb_flag'] as const;
+
+/** True when a staff SEB event names this contest (by its numeric id). */
+export function sebEventForContest(data: unknown, id: string): boolean {
+  if (typeof data !== 'object' || data === null) return false;
+  const n = (data as { contest_id?: unknown }).contest_id;
+  return typeof n === 'number' && String(n) === id;
+}

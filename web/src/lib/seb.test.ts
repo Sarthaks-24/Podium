@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sebFlagText, sebOpenLink, sebStateLine, stuckReason, UNUSED_FOR_MS, type SEBRun } from './seb';
+import { SEB_STAFF_EVENTS, sebEventForContest, sebFlagText, sebOpenLink, sebStateLine, stuckReason, UNUSED_FOR_MS, type SEBRun } from './seb';
 
 const base: SEBRun = {
   user_id: 1, name: 'Asha Rao', email: 'asha@college.edu', made_at: 0, used_at: null, ended_at: null,
@@ -46,5 +46,17 @@ describe('copy', () => {
 describe('sebOpenLink', () => {
   it('builds a sebs link with the token in the path', () => {
     expect(sebOpenLink('podium.example', 'dsa-midsem', 'a_b-c')).toBe('sebs://podium.example/seb/dsa-midsem/file/a_b-c/contest.seb');
+  });
+});
+
+describe('staff live events', () => {
+  it('listens for reconnects and flags', () => {
+    expect([...SEB_STAFF_EVENTS]).toEqual(['seb_reconnect', 'seb_flag']);
+  });
+  it('matches only events for this contest', () => {
+    expect(sebEventForContest({ contest_id: 7, user_id: 1 }, '7')).toBe(true);
+    expect(sebEventForContest({ contest_id: 8 }, '7')).toBe(false);
+    expect(sebEventForContest(null, '7')).toBe(false);
+    expect(sebEventForContest({ contest: 'x' }, '7')).toBe(false);
   });
 });
