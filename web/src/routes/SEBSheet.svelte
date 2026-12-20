@@ -2,7 +2,9 @@
   SEBSheet: the printable organiser sheet for a Safe Exam Browser contest
   (v3.0.0 stage E), at /admin/contests/:id/seb-sheet. Organisers and admins
   only. Opening it asks POST /api/admin/contests/:id/seb/sheet, which writes
-  an audit row, so the master code is never shown without a record. The sheet
+  an audit row, so the master code is never shown without a record. The code
+  is shown as soon as the sheet opens on purpose: the page is a printable
+  organiser sheet, marked secret, and the open is the audited act. The sheet
   is a secret: it holds the master code and is kept at the room desk. It lists
   the outage step first, then the crash steps (V300-40, V300-83). No step
   needs a terminal. The quit path never appears on it. The page prints on one
@@ -61,7 +63,7 @@
 
     <h3>Master code</h3>
     <p class="code mono" aria-label="Master code">{sheet.master_code}</p>
-    <p class="muted">One code per contest. Two rooms in one contest share it. Anyone who learns it can quit Safe Exam Browser or unlock a relaunch. It shows as dots when typed. Podium flags relaunches and cannot prevent them.</p>
+    <p class="muted">One code per contest. Two rooms in one contest share it. Anyone who learns it can quit Safe Exam Browser or unlock a relaunch. It shows as dots when typed. Podium detects relaunches by flag and does not prevent them.</p>
 
     <h3>Server or Wi-Fi is down</h3>
     <ol>
@@ -95,13 +97,13 @@
 
 <style>
   .sheet {
-    max-width: 44rem;
+    max-width: var(--measure-form);
     margin-top: var(--space-4);
   }
 
   .secret-note {
     padding: var(--space-3);
-    border: 2px solid currentColor;
+    border: calc(2 * var(--rule)) solid currentColor;
   }
 
   .title {

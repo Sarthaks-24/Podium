@@ -12,7 +12,7 @@
   mode dialog; reload, a number the parent bumps to make the panel reload.
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Badge from './Badge.svelte';
   import Dialog from './Dialog.svelte';
   import MonoDigits from './MonoDigits.svelte';
@@ -36,6 +36,8 @@
   let revealed = $state<Record<number, string>>({});
   let revealedPin = $state<Record<number, string>>({});
   let revealError = $state('');
+  let announce = $state('');
+  let hideTimers: ReturnType<typeof setTimeout>[] = [];
   let reviewing = $state<{ flag: SEBFlag; state: 'approved' | 'declined' } | null>(null);
   let reason = $state('');
   let reviewError = $state('');
@@ -49,6 +51,17 @@
       if (!isSignedOut(e)) loadError = errorText(e);
     }
   }
+
+  function hideLater(fn: () => void, seconds: number) {
+    hideTimers.push(setTimeout(fn, seconds * 1000));
+  }
+
+  async function showRevealed(key: string) {
+    announce = key === 'password' ? 'Run password shown' : 'Exit PIN shown';
+    await tick();
+    document.getElementById(key === 'password' ? `seb-secret-${lastRevealed}` : `seb-pin-${lastRevealed}`)?.focus();
+  }
+  let lastRevealed = 0;
 
   onMount(() => {
     const stop = useTicker();
@@ -67,7 +80,18 @@
       stop();
       stream.stop();
       clearInterval(every);
+      for (const t of hideTimers) clearTimeout(t);
+      hideTimers = [];
     };
+  });
+  // A new contest starts with nothing revealed and no pending hide timers.
+  $effect(() => {
+    void id;
+    revealed = {};
+    revealedPin = {};
+    announce = '';
+    for (const t of hideTimers) clearTimeout(t);
+    hideTimers = [];
   });
   $effect(() => {
     void reload;
@@ -87,11 +111,13 @@
     try {
       const out = await sendJSON<{ password: string; visible_for_s: number }>('POST', `${base}/${run.user_id}/run-password/reveal`);
       revealed = { ...revealed, [run.user_id]: out.password };
-      setTimeout(() => {
+      hideLater(() => {
         const rest = { ...revealed };
         delete rest[run.user_id];
         revealed = rest;
-      }, out.visible_for_s * 1000);
+      }, out.visible_for_s);
+      lastRevealed = run.user_id;
+      void showRevealed('password');
     } catch (e) {
       revealError = errorText(e);
     }
@@ -113,11 +139,13 @@
     try {
       const out = await sendJSON<{ pin: string; visible_for_s: number }>('POST', `${base}/${run.user_id}/exit-pin/reveal`);
       revealedPin = { ...revealedPin, [run.user_id]: out.pin };
-      setTimeout(() => {
+      hideLater(() => {
         const rest = { ...revealedPin };
         delete rest[run.user_id];
         revealedPin = rest;
-      }, out.visible_for_s * 1000);
+      }, out.visible_for_s);
+      lastRevealed = run.user_id;
+      void showRevealed('pin');
     } catch (e) {
       revealError = errorText(e);
     }
@@ -145,6 +173,8 @@
     }
   }
 </script>
+
+<p class="visually-hidden" role="status" aria-live="polite">{announce}</p>
 
 {#if loadError}
   <p class="field-error" role="alert">{loadError}</p>
@@ -175,12 +205,12 @@
               <td>
                 <div class="acts">
                   {#if revealed[run.user_id]}
-                    <span class="secret" aria-live="polite">{revealed[run.user_id]}</span>
+                    <span class="secret" id={`seb-secret-${run.user_id}`} tabindex="-1">{revealed[run.user_id]}</span>
                   {:else if run.has_password}
                     <button type="button" class="btn btn-quiet btn-compact" onclick={() => reveal(run)}>Show run password<span class="visually-hidden"> for {run.name}</span></button>
                   {/if}
                   {#if revealedPin[run.user_id]}
-                    <span class="secret" aria-live="polite">{revealedPin[run.user_id]}</span>
+                    <span class="secret" id={`seb-pin-${run.user_id}`} tabindex="-1">{revealedPin[run.user_id]}</span>
                   {:else if run.has_pin}
                     <button type="button" class="btn btn-quiet btn-compact" onclick={() => revealPin(run)}>Show exit PIN<span class="visually-hidden"> for {run.name}</span></button>
                   {/if}

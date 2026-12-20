@@ -87,4 +87,21 @@ describe('SEBRunPanel', () => {
     expect(link?.getAttribute('href')).toMatch(/^sebs:\/\/[^/]+\/seb\/dsa-midsem\/file\/tok_abc\/contest\.seb$/);
     expect(target.querySelector('a[download]')).toBeNull();
   });
+  it('drops the link and says it has expired once the token runs out', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/seb/run')) {
+        return reply(200, { run: { made_at: Date.now(), file_token: 'tok_abc', file_token_expires_at: Date.now() + 1100 } });
+      }
+      return reply(404, {});
+    }));
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem' } });
+    await settle();
+    expect(target.querySelector('a[href^="sebs://"]')).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 2300));
+    await settle();
+    expect(target.querySelector('a[href^="sebs://"]')).toBeNull();
+    expect(target.textContent).toContain('used or has expired');
+  });
 });

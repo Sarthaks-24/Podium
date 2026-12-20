@@ -18,6 +18,7 @@
   import { errorText, getJSON, sendJSON } from '../lib/api';
   import { formatDayTime } from '../lib/format';
   import { sebOpenLink } from '../lib/seb';
+  import { ticker, useTicker } from '../lib/ticker.svelte';
 
   let { slug }: { slug: string } = $props();
 
@@ -29,9 +30,11 @@
   let madeAt = $state<number | null>(null);
   let fileToken = $state('');
   let tokenExpires = $state(0);
-  const openLink = $derived(fileToken && tokenExpires > Date.now() ? sebOpenLink(location.host, slug, fileToken) : '');
+  const openLink = $derived(fileToken && tokenExpires > ticker.now ? sebOpenLink(location.host, slug, fileToken) : '');
   const api = $derived(`/api/contests/${encodeURIComponent(slug)}/seb`);
   const length = $derived([...password].length);
+
+  onMount(() => useTicker());
 
   onMount(async () => {
     try {

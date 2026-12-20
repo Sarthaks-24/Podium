@@ -26,6 +26,7 @@
   let busy = $state(false);
   let error = $state('');
   let waitLeft = $state(0);
+  const waited = $derived(waitLeft > 0);
   let timer: ReturnType<typeof setInterval> | null = null;
 
   onMount(() => setTitle(routeTitle('seb-login')));
@@ -80,7 +81,8 @@
     <p>
       <button class="btn btn-primary" type="submit" disabled={busy || waitLeft > 0 || email.trim() === '' || password === ''}>Sign in</button>
     </p>
-    <p class="muted small" aria-live="polite">
+    <p class="visually-hidden" role="status" aria-live="polite">{waited ? 'Wait before you try again.' : ''}</p>
+    <p class="muted small">
       {#if waitLeft > 0}You can try again in <span class="mono">{waitLeft} s</span>.{:else}Forgot it? Make a new run password on the contest page in your normal browser, then type the new one here.{/if}
     </p>
   </form>
