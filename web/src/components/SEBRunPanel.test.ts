@@ -62,13 +62,14 @@ describe('SEBRunPanel', () => {
     expect(target.querySelector('button[type="submit"]')?.textContent).toBe('Make a new run password');
   });
 
-  it('says a run password is waiting after a reload', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => reply(200, { run: { made_at: Date.UTC(2026, 11, 20, 10, 1), file_token: '', file_token_expires_at: 0 } })));
+  it('says a run password is waiting after a reload and explains a used link', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply(200, { run: { made_at: Date.UTC(2026, 11, 20, 10, 1), file_token: '', file_token_expires_at: 0, file_used: true } })));
     const target = document.createElement('div');
     document.body.append(target);
     app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem' } });
     await settle();
-    expect(target.textContent).toContain('Run password made at');
+    expect(target.textContent).toContain('Link used. If Safe Exam Browser did not open, make a new run password.');
+    expect(target.querySelector('a[href^="sebs://"]')).toBeNull();
   });
 
   it('shows the sebs link with the file token and no direct file download', async () => {
@@ -87,7 +88,8 @@ describe('SEBRunPanel', () => {
     expect(link?.getAttribute('href')).toMatch(/^sebs:\/\/[^/]+\/seb\/dsa-midsem\/file\/tok_abc\/contest\.seb$/);
     expect(target.querySelector('a[download]')).toBeNull();
   });
-  it('drops the link and says it has expired once the token runs out', async () => {
+
+  it('drops the link and says it expired once the token runs out', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/seb/run')) {
         return reply(200, { run: { made_at: Date.now(), file_token: 'tok_abc', file_token_expires_at: Date.now() + 1100 } });
@@ -102,6 +104,46 @@ describe('SEBRunPanel', () => {
     await new Promise((r) => setTimeout(r, 2300));
     await settle();
     expect(target.querySelector('a[href^="sebs://"]')).toBeNull();
-    expect(target.textContent).toContain('used or has expired');
+    expect(target.textContent).toContain('Link expired. If Safe Exam Browser did not open, make a new run password.');
+  });
+
+  it('in rejoin mode shows reconnects left and a Reopen link', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply(200, {
+      run: { made_at: Date.now(), file_token: 'tok_rejoin', file_token_expires_at: Date.now() + 600000 },
+      reconnects_used: 1,
+      reconnect_limit: 2,
+      signed_in: true,
+    })));
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem', mode: 'rejoin' } });
+    await settle();
+    expect(target.querySelector('h2')?.textContent).toBe('Rejoin in Safe Exam Browser');
+    expect(target.textContent).toContain('1 of 2 reconnects left.');
+    expect(target.querySelector('a[href^="sebs://"]')?.textContent).toBe('Reopen in Safe Exam Browser');
+  });
+
+  it('at 0 reconnects left tells the student to ask room staff and unlocks on Check again', async () => {
+    let limit = 2;
+    vi.stubGlobal('fetch', vi.fn(async () => reply(200, {
+      run: null,
+      reconnects_used: 2,
+      reconnect_limit: limit,
+      signed_in: true,
+    })));
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem', mode: 'rejoin' } });
+    await settle();
+    expect(target.textContent).toContain('0 of 2 reconnects left. Ask room staff.');
+    expect(target.querySelector('#seb-run-password')).toBeNull();
+    expect(target.querySelector('a[href^="sebs://"]')).toBeNull();
+
+    limit = 3;
+    const checkBtn = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Check again')!;
+    checkBtn.click();
+    await settle();
+    expect(target.textContent).toContain('1 of 3 reconnects left.');
+    expect(target.querySelector('#seb-run-password')).not.toBeNull();
   });
 });

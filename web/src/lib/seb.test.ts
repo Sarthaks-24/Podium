@@ -63,3 +63,39 @@ describe('staff live events', () => {
     expect(sebEventForContest({ contest: 'x' }, '7')).toBe(false);
   });
 });
+
+describe('student SEB screen state (H3)', () => {
+  it('picks one screen per browser and SEB state', async () => {
+    const seb = await import('./seb');
+    expect(seb.sebStudentScreen('upcoming', false, false)).toBe('browser-start');
+    expect(seb.sebStudentScreen('ready', false, false)).toBe('browser-start');
+    expect(seb.sebStudentScreen('during', false, false)).toBe('browser-rejoin');
+    expect(seb.sebStudentScreen('during', false, true)).toBe('browser-done');
+    expect(seb.sebStudentScreen('after', false, false)).toBe('browser-done');
+    expect(seb.sebStudentScreen('upcoming', true, false)).toBe('seb-start');
+    expect(seb.sebStudentScreen('ready', true, false)).toBe('seb-start');
+    expect(seb.sebStudentScreen('during', true, false)).toBe('seb-exam');
+    expect(seb.sebStudentScreen('during', true, true)).toBe('seb-exit');
+    expect(seb.sebStudentScreen('after', true, false)).toBe('seb-exit');
+  });
+
+  it('formats remaining reconnects and tells students to ask room staff at 0', async () => {
+    const seb = await import('./seb');
+    expect(seb.sebReconnectsLeft(0, 2)).toBe(2);
+    expect(seb.sebReconnectsLeft(3, 2)).toBe(0);
+    expect(seb.sebReconnectsLine(0, 2)).toBe('2 of 2 reconnects left.');
+    expect(seb.sebReconnectsLine(1, 2)).toBe('1 of 2 reconnects left.');
+    expect(seb.sebReconnectsLine(2, 2)).toBe('0 of 2 reconnects left. Ask room staff.');
+  });
+
+  it('classifies link states as none, open, used or expired', async () => {
+    const seb = await import('./seb');
+    const now = 10_000;
+    expect(seb.sebLinkState(null, now)).toBe('none');
+    expect(seb.sebLinkState({ made_at: 1000, file_token: 'tok', file_token_expires_at: 20_000 }, now)).toBe('open');
+    expect(seb.sebLinkState({ made_at: 1000, file_token: '', file_token_expires_at: 0, file_used: true }, now)).toBe('used');
+    expect(seb.sebLinkState({ made_at: 1000, file_token: '', file_token_expires_at: 0, file_expired: true }, now)).toBe('expired');
+    expect(seb.sebLinkState({ made_at: 1000, file_token: 'tok', file_token_expires_at: 5000 }, now)).toBe('expired');
+    expect(seb.sebLinkState({ made_at: 1000, file_token: '', file_token_expires_at: 0 }, now)).toBe('used');
+  });
+});

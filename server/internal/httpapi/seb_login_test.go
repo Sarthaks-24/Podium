@@ -683,3 +683,68 @@ func TestSEBSecretsNeverLeak(t *testing.T) {
 		}
 	}
 }
+
+// TestSEBRunStateReportsUsedExpiredAndReconnects verifies GET /seb/run tells
+// the student screen whether their link was used or expired, whether they have
+// signed in before, and how many reconnects remain (stage H3, V300-94, F4).
+func TestSEBRunStateReportsUsedExpiredAndReconnects(t *testing.T) {
+	s := newSEBSite(t)
+
+	// Before any run: null run, default reconnect limit, not signed in.
+	code, out := s.asha.do("GET", "/api/contests/seb-exam/seb/run", nil, "")
+	if code != 200 || out["run"] != nil || out["reconnects_used"] != float64(0) || out["reconnect_limit"] != float64(seb.DefaultReconnectLimit) || out["signed_in"] != false {
+		t.Fatalf("initial run state: %d %v", code, out)
+	}
+
+	// Make a run password -> active token, neither used nor expired.
+	code, made := s.runPassword(s.asha, "first-run-pw")
+	if code != 201 {
+		t.Fatalf("run password: %d %v", code, made)
+	}
+	tok, _ := made["file_token"].(string)
+	code, out = s.asha.do("GET", "/api/contests/seb-exam/seb/run", nil, "")
+	r, _ := out["run"].(map[string]any)
+	if code != 200 || r["file_token"] != tok || r["file_used"] == true || r["file_expired"] == true {
+		t.Fatalf("active run state: %d %v", code, out)
+	}
+
+	// Fetch the .seb file -> link is now marked used, token omitted.
+	if resp := s.call(s.browser(), "GET", "/seb/seb-exam/file/"+tok+"/contest.seb", nil, sebMacUA, ""); resp.code != 200 {
+		t.Fatalf("file fetch: %d %s", resp.code, resp.body)
+	}
+	code, out = s.asha.do("GET", "/api/contests/seb-exam/seb/run", nil, "")
+	r, _ = out["run"].(map[string]any)
+	if code != 200 || r["file_token"] != "" || r["file_used"] != true || r["file_expired"] == true {
+		t.Fatalf("used link state: %d %v", code, out)
+	}
+
+	// New run password whose token expires -> marked expired, not used.
+	code, made2 := s.runPassword(s.asha, "second-run-pw")
+	if code != 201 {
+		t.Fatalf("second run password: %d %v", code, made2)
+	}
+	s.clock.set(s.clock.now().Add(seb.FileTokenTTL + time.Minute))
+	code, out = s.asha.do("GET", "/api/contests/seb-exam/seb/run", nil, "")
+	r, _ = out["run"].(map[string]any)
+	if code != 200 || r["file_token"] != "" || r["file_used"] == true || r["file_expired"] != true {
+		t.Fatalf("expired link state: %d %v", code, out)
+	}
+
+	// First sign-in, stream drops, relaunch -> signed_in true and reconnects_used = 1.
+	b1 := s.browser()
+	if resp := s.login(b1, "asha@college.edu", "second-run-pw", sebMacUA); resp.code != 200 {
+		t.Fatalf("first login: %d %s", resp.code, resp.body)
+	}
+	openSEBStream(t, s, b1)()
+	s.clock.set(s.clock.now().Add(seb.StreamGrace + 10*time.Second))
+	if code, out := s.runPassword(s.asha, "rejoin-run-pw"); code != 201 {
+		t.Fatalf("rejoin run password: %d %v", code, out)
+	}
+	if resp := s.login(s.browser(), "asha@college.edu", "rejoin-run-pw", sebMacUA); resp.code != 200 {
+		t.Fatalf("rejoin login: %d %s", resp.code, resp.body)
+	}
+	code, out = s.asha.do("GET", "/api/contests/seb-exam/seb/run", nil, "")
+	if code != 200 || out["run"] != nil || out["signed_in"] != true || out["reconnects_used"] != float64(1) || out["reconnect_limit"] != float64(seb.DefaultReconnectLimit) {
+		t.Fatalf("after relaunch state: %d %v", code, out)
+	}
+}
