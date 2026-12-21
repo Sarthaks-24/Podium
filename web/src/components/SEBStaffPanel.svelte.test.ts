@@ -592,4 +592,143 @@ describe('SEBStaffPanel (H4 exam dashboard)', () => {
     await settle();
     expect(target.querySelector('[aria-labelledby="exam-checklist-heading"]')).toBeNull();
   });
+
+  it('clears active filter when revealing a run password from Needs attention or jumping via student link (DR-19)', async () => {
+    const now = Date.now();
+    // Asha has an unused run password with login_wait_s > 0 so Needs attention offers Show run password.
+    const students = makeStudents(now).map((s) =>
+      s.user_id === 7
+        ? { ...s, run: { ...s.run!, reconnects_used: 0, reconnect_limit: 2, login_wait_s: 15 } }
+        : s,
+    );
+    const { target } = mountPanel({ students });
+    await settle();
+
+    // Filter the Students table to "In SEB" so Asha Rao (user 7) is filtered out.
+    const inSebChip = [...target.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((b) => b.textContent?.trim() === 'In SEB')!;
+    inSebChip.click();
+    await settle();
+    expect(target.querySelector('#student-row-7')).toBeNull();
+
+    // Click "Show run password" for Asha in Needs attention.
+    const strip = target.querySelector('[aria-labelledby="exam-attention-heading"]')!;
+    const revealBtn = [...strip.querySelectorAll('button')].find((b) => b.textContent?.includes('Show run password for Asha Rao'))!;
+    expect(revealBtn).toBeTruthy();
+    revealBtn.click();
+    await settle();
+
+    const secret = target.querySelector<HTMLElement>('#seb-secret-7');
+    expect(secret?.textContent).toBe('hunter-two-words');
+    expect(document.activeElement).toBe(secret);
+
+    // Filter to Browser mode (hiding Bilal, user 8) and click Bilal's link in Flags.
+    const browserChip = [...target.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((b) => b.textContent?.trim() === 'Browser mode')!;
+    browserChip.click();
+    await settle();
+    expect(target.querySelector('#student-row-8')).toBeNull();
+
+    const flagsTable = target.querySelector('table[data-table="flags"]')!;
+    const bilalLink = flagsTable.querySelector<HTMLAnchorElement>('a[href="#student-row-8"]')!;
+    bilalLink.click();
+    await settle();
+
+    const bilalRow = target.querySelector<HTMLElement>('#student-row-8');
+    expect(bilalRow).not.toBeNull();
+    expect(document.activeElement).toBe(bilalRow);
+  });
+
+  it('tracks busy state per student and does not leak a reveal timer after unmount (DR-24)', async () => {
+    vi.useFakeTimers();
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    let resolveA!: () => void;
+    let resolveB!: () => void;
+    let resolveReveal!: (v: { password: string; visible_for_s: number }) => void;
+
+    const now = Date.now();
+    const mkStudent = (id: number, name: string): ExamStudentRow => ({
+      user_id: id,
+      name,
+      email: `${name.toLowerCase()}@college.edu`,
+      state: 'in',
+      exits: 0,
+      allowed: 3,
+      last_exit_at: 0,
+      signs: 0,
+      ended: false,
+      ended_at: 0,
+      exempt: false,
+      seb_browser_mode: false,
+      pending_flags: 0,
+      run: {
+        user_id: id,
+        name,
+        email: `${name.toLowerCase()}@college.edu`,
+        made_at: now - 30 * 60_000,
+        used_at: now - 25 * 60_000,
+        ended_at: null,
+        has_password: id === 1,
+        key_unverified: false,
+        seb_version: '3.10',
+        live: true,
+        last_seen_at: now - 5_000,
+        login_wait_s: 0,
+        reconnects_used: 2,
+        reconnect_limit: 2,
+      },
+    });
+    const students = [mkStudent(1, 'Alice'), mkStudent(2, 'Bob')];
+    let raiseCalls = 0;
+
+    const { target } = mountPanel({
+      students,
+      flags: [],
+      onraise: (s: ExamStudentRow) => {
+        raiseCalls++;
+        return new Promise<void>((res) => {
+          if (s.user_id === 1) resolveA = res;
+          else resolveB = res;
+        });
+      },
+      onreveal: () =>
+        new Promise<{ password: string; visible_for_s: number }>((res) => {
+          resolveReveal = res;
+        }),
+    });
+    await settle();
+
+    const strip = target.querySelector('[aria-labelledby="exam-attention-heading"]')!;
+    const btnA = [...strip.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Alice'))!;
+    const btnB = [...strip.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Bob'))!;
+
+    btnA.click();
+    btnB.click();
+    await settle();
+    expect(btnA.disabled).toBe(true);
+    expect(btnB.disabled).toBe(true);
+
+    // Finishing Alice must leave Bob disabled until Bob finishes.
+    resolveA();
+    await settle();
+    expect(btnA.disabled).toBe(false);
+    expect(btnB.disabled).toBe(true);
+    btnB.click();
+    expect(raiseCalls).toBe(2);
+
+    resolveB();
+    await settle();
+    expect(btnB.disabled).toBe(false);
+
+    // Start a reveal, unmount while in flight, then resolve: no 60 s hide timer may be scheduled.
+    const table = target.querySelector('table[data-table="students"]')!;
+    const showBtn = [...table.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.startsWith('Show'))!;
+    showBtn.click();
+    await settle();
+    const timeoutsBeforeUnmount = setTimeoutSpy.mock.calls.length;
+    unmount(app!);
+    app = null;
+
+    resolveReveal({ password: 'late-password', visible_for_s: 60 });
+    await settle();
+    expect(setTimeoutSpy.mock.calls.length).toBe(timeoutsBeforeUnmount);
+  });
 });

@@ -34,6 +34,8 @@
   let busy = $state(false);
   let checking = $state(false);
   let loaded = $state(false);
+  let hasStatus = $state(false);
+  let refreshError = $state('');
   let error = $state('');
   let run = $state<SEBStudentRun['run']>(null);
   let reconnectsUsed = $state(0);
@@ -47,7 +49,7 @@
   const linkState = $derived(sebLinkState(run, ticker.now));
   const openLink = $derived(linkState === 'open' && run?.file_token ? sebOpenLink(location.host, slug, run.file_token) : '');
   const reconnectsLeft = $derived(sebReconnectsLeft(reconnectsUsed, reconnectLimit));
-  const showReconnects = $derived(mode === 'rejoin' || signedIn);
+  const showReconnects = $derived(hasStatus && (mode === 'rejoin' || signedIn));
   const outOfReconnects = $derived(showReconnects && reconnectsLeft === 0);
 
   let prevLinkState: SEBLinkState | null = null;
@@ -68,12 +70,15 @@
     try {
       const out = await getJSON<SEBStudentRun>(`${api}/run`);
       if (id !== reqId || busy) return;
+      refreshError = '';
+      hasStatus = true;
       run = out.run ?? null;
       if (typeof out.reconnects_used === 'number') reconnectsUsed = out.reconnects_used;
       if (typeof out.reconnect_limit === 'number') reconnectLimit = out.reconnect_limit;
       if (typeof out.signed_in === 'boolean') signedIn = out.signed_in;
-    } catch {
-      // The panel still works without it: the student can make a new one.
+    } catch (err) {
+      if (id !== reqId || busy) return;
+      refreshError = errorText(err);
     } finally {
       checking = false;
       loaded = true;
@@ -141,8 +146,13 @@
 
     {#if outOfReconnects}
       <p>You have used all your reconnects. Ask room staff to give you another reconnect, or to switch you to browser mode.</p>
+      {#if refreshError}<p class="field-error" role="alert">{refreshError}</p>{/if}
       <p><button class="btn btn-secondary" type="button" disabled={checking} onclick={() => void refresh()}>Check again</button></p>
     {:else}
+      {#if refreshError}
+        <p class="field-error" role="alert">{refreshError}</p>
+        <p><button class="btn btn-secondary" type="button" disabled={checking} onclick={() => void refresh()}>Check again</button></p>
+      {/if}
       <p>
         {#if mode === 'rejoin'}
           Your exam is running in Safe Exam Browser. Make a new run password here, then reopen Safe Exam Browser to continue.
@@ -171,10 +181,19 @@
       <form class="make" onsubmit={make} novalidate>
         <div class="field">
           <label for="seb-run-password">Run password</label>
-          <input id="seb-run-password" type="password" autocomplete="new-password" maxlength={MAX * 2} bind:value={password} aria-describedby="seb-run-help" />
+          <input
+            id="seb-run-password"
+            class="input"
+            type="password"
+            autocomplete="new-password"
+            maxlength={MAX * 2}
+            bind:value={password}
+            aria-invalid={error ? 'true' : undefined}
+            aria-describedby={error ? 'seb-run-help seb-run-error' : 'seb-run-help'}
+          />
           <p id="seb-run-help" class="field-help">{MIN} to {MAX} characters. Not one you use anywhere else.</p>
         </div>
-        {#if error}<p class="field-error" role="alert">{error}</p>{/if}
+        {#if error}<p id="seb-run-error" class="field-error" role="alert">{error}</p>{/if}
         <p>
           <button class="btn" class:btn-primary={linkState !== 'open'} class:btn-secondary={linkState === 'open'} type="submit" disabled={busy || password === ''}>
             {run ? 'Make a new run password' : 'Make run password'}

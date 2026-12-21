@@ -47,11 +47,14 @@ describe('SEBRunPanel', () => {
     await settle();
     const input = target.querySelector<HTMLInputElement>('#seb-run-password')!;
     const form = target.querySelector('form')!;
+    expect(input.classList.contains('input')).toBe(true);
 
     type(input, 'short');
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     await settle();
     expect(target.querySelector('[role="alert"]')?.textContent).toBe('Use 8 to 128 characters.');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toContain('seb-run-error');
     expect(calls.filter((c) => c.url.endsWith('/run-password'))).toHaveLength(0);
 
     type(input, 'long enough phrase');
@@ -295,5 +298,35 @@ describe('SEBRunPanel', () => {
     const link = target.querySelector<HTMLAnchorElement>('a[href^="sebs://"]');
     expect(link).not.toBeNull();
     expect(document.activeElement).toBe(link);
+  });
+
+  it('shows an error alert when Check again fails at 0 reconnects and hides fake counts on initial rejoin error (DR-22)', async () => {
+    let fail = true;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      if (fail) return reply(503, { error: { code: 'unavailable', message: 'Status check failed.' } });
+      return reply(200, { run: null, reconnects_used: 2, reconnect_limit: 2, signed_in: true });
+    }));
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem', mode: 'rejoin' } });
+    await settle();
+
+    // Initial failure must not display hardcoded "2 of 2 reconnects left."
+    expect(target.textContent).not.toContain('reconnects left');
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('Status check failed.');
+
+    // Recover to 0 reconnects left, then fail Check again.
+    fail = false;
+    const retryInitial = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Check again')!;
+    retryInitial.click();
+    await settle();
+    expect(target.textContent).toContain('0 of 2 reconnects left. Ask room staff.');
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+
+    fail = true;
+    const checkAgain = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Check again')!;
+    checkAgain.click();
+    await settle();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('Status check failed.');
   });
 });

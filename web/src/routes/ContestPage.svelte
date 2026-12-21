@@ -150,6 +150,7 @@
       contest.organiser !== true &&
       session.user?.seb_contest_id !== contest.id,
   );
+  const inSEBSession = $derived(typeof session.user?.seb_contest_id === 'number' && session.user.seb_contest_id > 0);
   const inSEBExam = $derived(
     contest?.seb_required === true &&
       contest.organiser !== true &&
@@ -578,19 +579,29 @@
 {#snippet stripClock()}{@render clockSnippet(true)}{/snippet}
 
 {#if page.state !== 'ready' || !contest}
-  <PageHeader title={page.state === 'missing' ? 'Contest not found' : 'Contest'} back={{ href: '/', label: 'Your contests' }} />
+  <PageHeader
+    title={page.state === 'missing' ? 'Contest not found' : 'Contest'}
+    back={inSEBSession ? undefined : { href: '/', label: 'Your contests' }}
+  />
   {#if page.state === 'loading'}
     <PageState kind="loading" message="Loading the contest" />
   {:else if page.state === 'missing'}
-    <PageState kind="missing" message="There is no contest at this address." parent={{ href: '/', label: 'Go to your contests.' }} />
+    <PageState
+      kind="missing"
+      message="There is no contest at this address."
+      parent={inSEBSession ? undefined : { href: '/', label: 'Go to your contests.' }}
+    />
   {:else if page.state === 'forbidden'}
     <p class="lead">{page.error}</p>
   {:else if page.state === 'error'}
     <PageState kind="error" message={page.error} onretry={() => load()} />
   {/if}
 {:else if contest.ban && !contest.organiser}
-  <PageHeader title={contest.title} back={{ href: '/', label: 'Your contests' }} />
+  <PageHeader title={contest.title} back={inSEBSession ? undefined : { href: '/', label: 'Your contests' }} />
   <PageState kind="forbidden" message={banMessage(contest.ban, contest.title)} />
+  {#if inSEBExam || inSEBSession}
+    <p class="muted">Ask room staff to close Safe Exam Browser.</p>
+  {/if}
 {:else if showWorkspace && currentProblem}
   {#if exam?.exam_mode && phase === 'during' && !ExamLayer}
     <p role="status">Loading the exam</p>

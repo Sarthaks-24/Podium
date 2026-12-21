@@ -536,7 +536,7 @@ Safe Exam Browser (SEB) mode adds no new environment variable. Read this with do
 1. SEB shows a red screen about reopening a locked exam. It needs the master code.
 2. Type the master code yourself with the student looking away. It shows as dots. Never say it aloud.
 3. The student makes a new run password in their normal browser and signs in again. This uses one reconnect and their saved answers stay.
-4. Give lost time back with a personal extension on the Console page.
+4. Give lost time back with a personal extension on the Live page.
 
 **Server or Wi-Fi down (outage sheet)**
 

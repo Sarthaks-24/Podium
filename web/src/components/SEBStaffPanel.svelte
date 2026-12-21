@@ -107,9 +107,17 @@
   let revealed = $state<Record<number, { password: string; expiresAt: number; visibleForS: number }>>({});
   let actionError = $state('');
   let announce = $state('');
-  let busyUser = $state<number | null>(null);
+  let busyUsers = $state<Record<number, boolean>>({});
   let confirmingMaster = $state(false);
+  let destroyed = false;
   const hideTimers: Record<number, ReturnType<typeof setTimeout>> = {};
+
+  function setBusy(userId: number, on: boolean) {
+    const next = { ...busyUsers };
+    if (on) next[userId] = true;
+    else delete next[userId];
+    busyUsers = next;
+  }
 
   function clearAllHideTimers() {
     for (const k of Object.keys(hideTimers)) {
@@ -122,6 +130,7 @@
   onMount(() => {
     const stop = useTicker();
     return () => {
+      destroyed = true;
       stop();
       clearAllHideTimers();
     };
@@ -213,11 +222,26 @@
     return Math.min(entry.visibleForS, Math.max(0, Math.ceil((entry.expiresAt - now) / 1000)));
   }
 
+  async function jumpToStudent(e: MouseEvent, userId: number) {
+    e.preventDefault();
+    if (!filtered.some((r) => r.s.user_id === userId)) {
+      filter = 'all';
+      search = '';
+      await tick();
+    }
+    const row = document.getElementById(`student-row-${userId}`);
+    row?.scrollIntoView?.({ block: 'nearest' });
+    row?.focus();
+  }
+
   async function reveal(student: ExamStudentRow) {
+    if (busyUsers[student.user_id]) return;
     actionError = '';
-    busyUser = student.user_id;
+    const contestId = id;
+    setBusy(student.user_id, true);
     try {
       const out = await onreveal(student);
+      if (destroyed || id !== contestId) return;
       refreshTicker();
       const expiresAt = ticker.now + out.visible_for_s * 1000;
       const old = hideTimers[student.user_id];
@@ -225,24 +249,32 @@
       revealed = { ...revealed, [student.user_id]: { password: out.password, expiresAt, visibleForS: out.visible_for_s } };
       hideTimers[student.user_id] = setTimeout(() => hideSecret(student.user_id), out.visible_for_s * 1000);
       announce = `Run password shown for ${student.name}`;
+      if (!filtered.some((r) => r.s.user_id === student.user_id)) {
+        filter = 'all';
+        search = '';
+      }
       await tick();
-      document.getElementById(`seb-secret-${student.user_id}`)?.focus();
+      const el = document.getElementById(`seb-secret-${student.user_id}`);
+      el?.scrollIntoView?.({ block: 'nearest' });
+      el?.focus();
     } catch (e) {
-      actionError = errorText(e);
+      if (!destroyed && id === contestId) actionError = errorText(e);
     } finally {
-      busyUser = null;
+      setBusy(student.user_id, false);
     }
   }
 
   async function raise(student: ExamStudentRow) {
+    if (busyUsers[student.user_id]) return;
     actionError = '';
-    busyUser = student.user_id;
+    const contestId = id;
+    setBusy(student.user_id, true);
     try {
       await onraise(student);
     } catch (e) {
-      actionError = errorText(e);
+      if (!destroyed && id === contestId) actionError = errorText(e);
     } finally {
-      busyUser = null;
+      setBusy(student.user_id, false);
     }
   }
 
@@ -403,7 +435,7 @@
           <li class="attention-item">
             <div class="attention-info">
               <div class="attention-top">
-                <a class="student-link" href={`#student-row-${s.user_id}`}>{s.name}</a>
+                <a class="student-link" href={`#student-row-${s.user_id}`} onclick={(e) => void jumpToStudent(e, s.user_id)}>{s.name}</a>
                 <Badge tone={status.tone} text={status.label} />
               </div>
               <p class="muted small attention-reason">{att.reason}</p>
@@ -413,7 +445,7 @@
                 <button
                   type="button"
                   class="btn btn-secondary btn-compact"
-                  disabled={busyUser === s.user_id}
+                  disabled={Boolean(busyUsers[s.user_id])}
                   onclick={() => runPrimary(att.primaryAction, s)}
                 >
                   {primaryLabel(att.primaryAction)} <span class="visually-hidden">for {s.name}</span>
@@ -490,7 +522,7 @@
             {@const rem = rev ? secondsLeft(s.user_id) : 0}
             {@const more = moreItems(s, att)}
             <tr>
-              <th scope="row" id={`student-row-${s.user_id}`} class="cell-student">
+              <th scope="row" id={`student-row-${s.user_id}`} tabindex="-1" class="cell-student">
                 {s.name}
                 <span class="muted small email">{s.email}</span>
               </th>
@@ -546,7 +578,7 @@
                     <button
                       type="button"
                       class="btn btn-quiet btn-compact"
-                      disabled={busyUser === s.user_id}
+                      disabled={Boolean(busyUsers[s.user_id])}
                       onclick={() => reveal(s)}
                     >
                       Show <span class="visually-hidden">run password for {s.name}</span>
@@ -562,7 +594,7 @@
                     <button
                       type="button"
                       class="btn btn-secondary btn-compact"
-                      disabled={busyUser === s.user_id}
+                      disabled={Boolean(busyUsers[s.user_id])}
                       onclick={() => runPrimary(att.primaryAction, s)}
                     >
                       {primaryLabel(att.primaryAction)} <span class="visually-hidden">for {s.name}</span>
@@ -609,7 +641,7 @@
             <tr>
               <th scope="row">
                 {#if f.user_id !== null}
-                  <a class="student-link" href={`#student-row-${f.user_id}`}>{f.name}</a>
+                  <a class="student-link" href={`#student-row-${f.user_id}`} onclick={(e) => void jumpToStudent(e, f.user_id!)}>{f.name}</a>
                 {:else}
                   {f.name}
                 {/if}

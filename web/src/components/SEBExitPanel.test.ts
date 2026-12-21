@@ -134,21 +134,57 @@ describe('SEBExitPanel', () => {
     expect(calls).toBe(3);
   });
 
-  it('stops retrying after bounded attempts when plain stays false', async () => {
+  it('stops retrying after bounded attempts when plain stays false, shows fallback, and recovers on Check again', async () => {
     vi.useFakeTimers();
     let calls = 0;
+    let plain = false;
     vi.stubGlobal('fetch', vi.fn(async () => {
       calls += 1;
-      return reply(200, { plain: false, secrets_gone: false });
+      return reply(200, { plain, secrets_gone: false });
     }));
     const target = document.createElement('div');
     document.body.append(target);
     app = mount(SEBExitPanel, { target, props: { slug: 'dsa-midsem' } });
     await vi.advanceTimersByTimeAsync(20_000);
     flushSync();
-    expect(calls).toBeGreaterThan(1);
-    expect(calls).toBeLessThanOrEqual(5);
-    expect(target.querySelector('section')).toBeNull();
+    expect(calls).toBe(4);
+    expect(target.textContent).toContain('The exam is not marked over yet on the server.');
+    const checkBtn = target.querySelector<HTMLButtonElement>('button');
+    expect(checkBtn?.textContent).toBe('Check again');
+
+    plain = true;
+    checkBtn!.click();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    expect(calls).toBe(5);
+    expect(target.querySelector('button[type="submit"]')?.textContent).toBe('Leave Safe Exam Browser');
+  });
+
+  it('clears the confirmation note if a later Leave attempt fails', async () => {
+    const loc = { href: 'http://localhost/contests/dsa-midsem' };
+    vi.stubGlobal('location', loc);
+    let postCount = 0;
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        postCount += 1;
+        if (postCount === 1) return reply(200, { quit_url: 'https://exam.example/seb/quit/ok', plain: true });
+        return reply(503, { error: { code: 'unavailable', message: 'Try again shortly.' } });
+      }
+      return reply(200, { plain: true, secrets_gone: false });
+    }));
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBExitPanel, { target, props: { slug: 'dsa-midsem' } });
+    await settle();
+
+    target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(target.textContent).toContain('Safe Exam Browser will ask you to confirm.');
+
+    target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('Try again shortly.');
+    expect(target.textContent).not.toContain('Safe Exam Browser will ask you to confirm.');
   });
 
   it('shows a visible error with Try again when loading fails, and recovers on retry', async () => {

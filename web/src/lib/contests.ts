@@ -799,8 +799,11 @@ export const AUDIT_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'seb_turn_off', label: 'Safe Exam Browser turned off or on' },
   { id: 'seb_browser_mode', label: 'Safe Exam Browser browser mode' },
   { id: 'seb_reconnect_raise', label: 'Safe Exam Browser reconnect given' },
+  { id: 'seb_run_password_reveal', label: 'Safe Exam Browser run password shown' },
+  { id: 'seb_file_download', label: 'Safe Exam Browser file downloaded' },
   { id: 'seb_sheet_open', label: 'Organiser sheet opened' },
   { id: 'seb_master_set', label: 'Safe Exam Browser master code changed' },
+  { id: 'seb_master_confirmed', label: 'Safe Exam Browser master code confirmed' },
   { id: 'ban', label: 'Student banned from the contest' },
   { id: 'ban_lifted', label: 'Contest ban lifted' },
 ];
@@ -850,6 +853,16 @@ function auditValue(field: string, v: unknown): string {
     if (v === 'off') return 'off';
     if (v === 'flag') return 'flag for review';
     if (v === 'cover') return 'block and flag';
+  }
+  if (field === 'seb_settings' && v && typeof v === 'object' && !Array.isArray(v)) {
+    const s = v as Record<string, unknown>;
+    const parts: string[] = [];
+    if (typeof s.block_vm === 'boolean') parts.push(s.block_vm ? 'block virtual machines' : 'allow virtual machines');
+    if (typeof s.allow_second_screen === 'boolean') parts.push(s.allow_second_screen ? 'allow a second screen' : 'one screen only');
+    if (typeof s.allow_external_clipboard === 'boolean') {
+      parts.push(s.allow_external_clipboard ? 'allow outside clipboard' : 'keep clipboard inside SEB');
+    }
+    return parts.length > 0 ? parts.join(', ') : 'default options';
   }
   if (typeof v === 'boolean') return v ? 'yes' : 'no';
   if (Array.isArray(v)) return v.length === 0 ? 'none' : v.join(', ');
@@ -967,10 +980,18 @@ export function auditSummary(e: Pick<AuditEntry, 'action' | 'details'>, names?: 
         : `Required Safe Exam Browser again for ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
     case 'seb_reconnect_raise':
       return `Gave ${names?.get(num('user_id')) || `user ${num('user_id')}`} one more reconnect, now ${num('to')}`;
+    case 'seb_run_password_reveal':
+      return `Showed the Safe Exam Browser run password for ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
+    case 'seb_file_download':
+      return d.froze_master === true
+        ? 'Downloaded the Safe Exam Browser file (locked master code)'
+        : 'Downloaded the Safe Exam Browser file';
     case 'seb_sheet_open':
       return 'Opened the Safe Exam Browser organiser sheet';
     case 'seb_master_set':
       return 'Changed the Safe Exam Browser master code';
+    case 'seb_master_confirmed':
+      return 'Confirmed holding the Safe Exam Browser master code';
     case 'ban':
       return `Banned ${names?.get(num('user_id')) || `user ${num('user_id')}`} from this contest`;
     case 'ban_lifted':

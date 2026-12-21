@@ -19,6 +19,7 @@
   let info = $state<SEBExitInfo | null>(null);
   let loading = $state(false);
   let loadError = $state('');
+  let exhausted = $state(false);
   let busy = $state(false);
   let error = $state('');
   let sent = $state(false);
@@ -37,14 +38,19 @@
   async function load(attempt = 1, maxAttempts = MAX_LOAD_ATTEMPTS) {
     clearRetry();
     loading = true;
+    exhausted = false;
     try {
       const next = await getJSON<SEBExitInfo>(api);
       if (destroyed) return;
       loadError = '';
       info = next;
       loading = false;
-      if (!next.plain && attempt < MAX_LOAD_ATTEMPTS) {
-        retryTimer = setTimeout(() => void load(attempt + 1), RETRY_DELAY_MS);
+      if (!next.plain) {
+        if (attempt < maxAttempts) {
+          retryTimer = setTimeout(() => void load(attempt + 1, maxAttempts), RETRY_DELAY_MS);
+        } else {
+          exhausted = true;
+        }
       }
     } catch (err) {
       if (destroyed) return;
@@ -70,6 +76,7 @@
     if (busy) return;
     busy = true;
     error = '';
+    sent = false;
     try {
       const out = await sendJSON<{ quit_url: string }>('POST', api);
       sent = true;
@@ -102,6 +109,14 @@
     <p id="seb-exit-load-error" class="field-error" role="alert">{loadError}</p>
     <div class="row">
       <button class="btn btn-secondary" type="button" disabled={loading} onclick={() => void load(1, 1)}>Try again</button>
+    </div>
+  </section>
+{:else if exhausted}
+  <section class="seb-exit" aria-labelledby="seb-exit-title">
+    <h2 id="seb-exit-title">Leave Safe Exam Browser</h2>
+    <p>The exam is not marked over yet on the server. Try again in a moment, or ask room staff to close Safe Exam Browser.</p>
+    <div class="row">
+      <button class="btn btn-secondary" type="button" disabled={loading} onclick={() => void load(1, 1)}>Check again</button>
     </div>
   </section>
 {/if}

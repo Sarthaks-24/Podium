@@ -12,6 +12,7 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import MonoDigits from '../components/MonoDigits.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PageState from '../components/PageState.svelte';
   import { errorText, sendJSON } from '../lib/api';
@@ -32,15 +33,27 @@
 
   let sheet = $state<Sheet | null>(null);
   let error = $state('');
+  let destroyed = false;
 
-  onMount(async () => {
-    setTitle(routeTitle('contest-seb-sheet'));
+  async function load() {
+    error = '';
     try {
-      sheet = await sendJSON<Sheet>('POST', `/api/admin/contests/${encodeURIComponent(id)}/seb/sheet`);
-      setTitle(routeTitle('contest-seb-sheet'), sheet.title);
+      const next = await sendJSON<Sheet>('POST', `/api/admin/contests/${encodeURIComponent(id)}/seb/sheet`);
+      if (destroyed) return;
+      sheet = next;
+      setTitle(routeTitle('contest-seb-sheet'), next.title);
     } catch (e) {
+      if (destroyed) return;
       error = errorText(e);
     }
+  }
+
+  onMount(() => {
+    setTitle(routeTitle('contest-seb-sheet'));
+    void load();
+    return () => {
+      destroyed = true;
+    };
   });
 </script>
 
@@ -52,14 +65,14 @@
 </div>
 
 {#if error}
-  <PageState kind="error" message={error} />
+  <PageState kind="error" message={error} onretry={() => void load()} />
 {:else if !sheet}
   <PageState kind="loading" message="Opening the sheet" />
 {:else}
   <article class="sheet">
     <p class="secret-note"><strong>Secret.</strong> Keep this sheet at the room desk. Do not photograph it, post it or leave it where students can see it.</p>
     <h2 class="title">{sheet.title}</h2>
-    <p class="muted">Starts <span class="mono">{formatDayTime(sheet.starts_at)}</span>, ends <span class="mono">{formatDayTime(sheet.ends_at)}</span>. Each student has {sheet.reconnect_limit} reconnects.</p>
+    <p class="muted">Starts <MonoDigits text={formatDayTime(sheet.starts_at)} />, ends <MonoDigits text={formatDayTime(sheet.ends_at)} />. Each student has <MonoDigits text={String(sheet.reconnect_limit)} /> reconnects.</p>
 
     <h3>Master code</h3>
     <p class="code mono" aria-label="Master code">{sheet.master_code}</p>
@@ -71,7 +84,7 @@
       <li>Each student waits for Safe Exam Browser's error page, then types the code into Safe Exam Browser's own quit box. On a Mac over Wi-Fi the error page can take a while.</li>
       <li>After a read-out the code is known to the room. Treat it as spent and rely on the flags list afterwards.</li>
       <li>When the server is back, students open the contest page in their normal browser, make a new run password and open Safe Exam Browser again. Relaunches after an outage cost no reconnect.</li>
-      <li>Give lost time back with a personal extension on the Console page.</li>
+      <li>Give lost time back with a personal extension on the Live page.</li>
     </ol>
 
     <h3>One student's Safe Exam Browser crashed or was closed</h3>
@@ -79,15 +92,16 @@
       <li>Safe Exam Browser shows a red screen about reopening a locked exam. It needs the master code.</li>
       <li>Type the master code yourself, with the student looking away. Never say it aloud.</li>
       <li>The student makes a new run password in their normal browser and signs in again. This uses one reconnect. Their saved answers stay.</li>
-      <li>Give lost time back with a personal extension on the Console page.</li>
+      <li>Give lost time back with a personal extension on the Live page.</li>
       <li>If they have no reconnects left, use Give one more reconnect on the Exam page.</li>
     </ol>
 
-    <h3>Quit navigation fails or the student still cannot get in</h3>
+    <h3>Student cannot sign in or cannot leave after the exam</h3>
     <ol>
-      <li>Open the Exam page and find the student in the Stuck list.</li>
+      <li>Open the Exam page and find the student in Needs attention or the Students list.</li>
       <li>Show the run password if they forgot it. Each show is logged.</li>
-      <li>If that does not help, switch that student to browser mode and give a reason. If most of the room is stuck, use Turn off SEB for everyone.</li>
+      <li>If Leave Safe Exam Browser does not close Safe Exam Browser after the exam, type the master code in Safe Exam Browser's own quit box.</li>
+      <li>If a student still cannot get in, switch that student to browser mode and give a reason. If most of the room is stuck, use Turn off SEB for everyone.</li>
     </ol>
 
     <p class="muted foot">No step on this sheet needs a terminal.</p>

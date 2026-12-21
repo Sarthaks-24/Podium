@@ -600,4 +600,34 @@ describe('ContestPage SEB student states (H3)', () => {
     await settle();
     expect(contestGets).toBe(getsBeforeUnmount);
   });
+
+  it('inside SEB when banned or load fails: hides Your contests link and guides student to room staff (DR-20)', async () => {
+    session.user = { ...BASE_USER, seb_contest_id: 4 };
+    session.status = 'signed-in';
+    vi.stubGlobal('EventSource', FakeEventSource);
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/api/contests/week-6')) {
+          return reply(200, makeContest({ ban: { id: 1, reason: 'Rule breach', created_at: Date.now() } }));
+        }
+        return reply(404, {});
+      }),
+    );
+
+    const target = mountPage();
+    await settle();
+    expect(target.querySelector('a[href="/"]')).toBeNull();
+    expect(target.textContent).toContain('Ask room staff to close Safe Exam Browser.');
+
+    unmount(app!);
+    app = null;
+    document.body.innerHTML = '';
+
+    vi.stubGlobal('fetch', vi.fn(async () => reply(404, { error: { code: 'not_found', message: 'Not found.' } })));
+    const missingTarget = mountPage();
+    await settle();
+    expect(missingTarget.querySelector('a[href="/"]')).toBeNull();
+  });
 });

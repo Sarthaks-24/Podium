@@ -17,7 +17,7 @@
   import { setTitle } from '../lib/head';
   import { navigate } from '../lib/router.svelte';
   import { routeTitle } from '../lib/routing';
-  import { loadSession } from '../lib/session.svelte';
+  import { loadSession, session } from '../lib/session.svelte';
 
   let { slug }: { slug: string } = $props();
 
@@ -54,7 +54,11 @@
     try {
       await sendJSON<{ contest: string }>('POST', `/api/seb/${encodeURIComponent(slug)}/login`, { email: email.trim(), password });
       password = '';
-      await loadSession();
+      const err = await loadSession();
+      if (err || session.status !== 'signed-in') {
+        error = err ? errorText(err) : 'Sign-in did not stay active. Try again, or ask room staff.';
+        return;
+      }
       navigate(`/contests/${encodeURIComponent(slug)}`, { replace: true });
     } catch (err) {
       error = errorText(err);
@@ -71,13 +75,31 @@
   <form class="form" onsubmit={submit} novalidate>
     <div class="field">
       <label for="seb-email">College email</label>
-      <input id="seb-email" type="email" autocomplete="username" required bind:value={email} />
+      <input
+        id="seb-email"
+        class="input"
+        type="email"
+        autocomplete="username"
+        required
+        bind:value={email}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error ? 'seb-login-error' : undefined}
+      />
     </div>
     <div class="field">
       <label for="seb-password">Run password</label>
-      <input id="seb-password" type="password" autocomplete="off" required bind:value={password} />
+      <input
+        id="seb-password"
+        class="input"
+        type="password"
+        autocomplete="off"
+        required
+        bind:value={password}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error ? 'seb-login-error' : undefined}
+      />
     </div>
-    {#if error}<p class="field-error" role="alert">{error}</p>{/if}
+    {#if error}<p id="seb-login-error" class="field-error" role="alert">{error}</p>{/if}
     <p>
       <button class="btn btn-primary" type="submit" disabled={busy || waitLeft > 0 || email.trim() === '' || password === ''}>Sign in</button>
     </p>

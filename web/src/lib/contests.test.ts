@@ -479,6 +479,41 @@ describe('E1 contest audit labels', () => {
       }),
     ).toBe('Changed incoming flags from review each flag to disagree automatically; side panel check from flag for review to off');
   });
+
+  it('formats seb_settings objects and all SEB audit actions (DR-23)', () => {
+    for (const id of ['seb_run_password_reveal', 'seb_file_download', 'seb_master_confirmed']) {
+      expect(AUDIT_ACTIONS.some((a) => a.id === id)).toBe(true);
+    }
+    const names = new Map([[7, 'Asha Rao']]);
+    const summary = auditSummary({
+      action: 'settings',
+      details: {
+        changes: {
+          seb_settings: {
+            from: { block_vm: true, allow_second_screen: false, allow_external_clipboard: false },
+            to: { block_vm: false, allow_second_screen: true, allow_external_clipboard: true },
+          },
+        },
+      },
+    });
+    expect(summary).not.toContain('[object Object]');
+    expect(summary).toContain('block virtual machines');
+    expect(summary).toContain('allow a second screen');
+    expect(summary).toContain('allow outside clipboard');
+
+    expect(auditSummary({ action: 'seb_run_password_reveal', details: { user_id: 7 } }, names)).toBe(
+      'Showed the Safe Exam Browser run password for Asha Rao',
+    );
+    expect(auditSummary({ action: 'seb_file_download', details: { settings_version: 1, froze_master: true } })).toBe(
+      'Downloaded the Safe Exam Browser file (locked master code)',
+    );
+    expect(auditSummary({ action: 'seb_file_download', details: { settings_version: 2, froze_master: false } })).toBe(
+      'Downloaded the Safe Exam Browser file',
+    );
+    expect(auditSummary({ action: 'seb_master_confirmed', details: {} })).toBe(
+      'Confirmed holding the Safe Exam Browser master code',
+    );
+  });
 });
 
 describe('CONTEST_EVENTS', () => {
