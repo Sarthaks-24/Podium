@@ -31,6 +31,7 @@
   let password = $state('');
   let busy = $state(false);
   let checking = $state(false);
+  let loaded = $state(false);
   let error = $state('');
   let run = $state<SEBStudentRun['run']>(null);
   let reconnectsUsed = $state(0);
@@ -58,6 +59,7 @@
       // The panel still works without it: the student can make a new one.
     } finally {
       checking = false;
+      loaded = true;
     }
   }
 
@@ -102,63 +104,67 @@
 <section class="seb-run" aria-labelledby="seb-run-title">
   <h2 id="seb-run-title">{mode === 'rejoin' ? 'Rejoin in Safe Exam Browser' : 'Open in Safe Exam Browser'}</h2>
 
-  {#if showReconnects}
-    <p class="reconnects" class:reconnects-zero={outOfReconnects} aria-live="polite">
-      <MonoDigits text={sebReconnectsLine(reconnectsUsed, reconnectLimit)} />
-    </p>
-  {/if}
-
-  {#if outOfReconnects}
-    <p>You have used all your reconnects. Ask room staff to give you another reconnect, or to switch you to browser mode.</p>
-    <p><button class="btn btn-secondary" type="button" disabled={checking} onclick={() => void refresh()}>Check again</button></p>
+  {#if !loaded}
+    <p class="muted" role="status">Checking Safe Exam Browser status</p>
   {:else}
-    <p>
-      {#if mode === 'rejoin'}
-        Your exam is running in Safe Exam Browser. Make a new run password here, then reopen Safe Exam Browser to continue.
-      {:else}
-        This exam opens only in Safe Exam Browser. Make a run password here, then open Safe Exam Browser and sign in with your college email and that password.
-      {/if}
-    </p>
-
-    {#if linkState === 'open' && openLink}
-      <p>
-        <a class="btn btn-primary" href={openLink}>
-          {mode === 'rejoin' ? 'Reopen in Safe Exam Browser' : 'Open in Safe Exam Browser'}
-        </a>
+    {#if showReconnects}
+      <p class="reconnects" class:reconnects-zero={outOfReconnects} aria-live="polite">
+        <MonoDigits text={sebReconnectsLine(reconnectsUsed, reconnectLimit)} />
       </p>
-      <p class="muted small" aria-live="polite">
-        {#if run}
-          Run password made at <MonoDigits text={formatDayTime(run.made_at)} />. This link works once and for 10 minutes. If Safe Exam Browser does not open, make a new run password below. If it still fails, ask room staff for the file.
+    {/if}
+
+    {#if outOfReconnects}
+      <p>You have used all your reconnects. Ask room staff to give you another reconnect, or to switch you to browser mode.</p>
+      <p><button class="btn btn-secondary" type="button" disabled={checking} onclick={() => void refresh()}>Check again</button></p>
+    {:else}
+      <p>
+        {#if mode === 'rejoin'}
+          Your exam is running in Safe Exam Browser. Make a new run password here, then reopen Safe Exam Browser to continue.
+        {:else}
+          This exam opens only in Safe Exam Browser. Make a run password here, then open Safe Exam Browser and sign in with your college email and that password.
         {/if}
       </p>
-    {:else if linkState === 'used'}
-      <p class="link-notice" role="status">Link used. If Safe Exam Browser did not open, make a new run password.</p>
-    {:else if linkState === 'expired'}
-      <p class="link-notice" role="status">Link expired. If Safe Exam Browser did not open, make a new run password.</p>
-    {/if}
 
-    <form class="make" onsubmit={make} novalidate>
-      <div class="field">
-        <label for="seb-run-password">Run password</label>
-        <input id="seb-run-password" type="password" autocomplete="new-password" maxlength={MAX * 2} bind:value={password} aria-describedby="seb-run-help" />
-        <p id="seb-run-help" class="field-help">{MIN} to {MAX} characters. Not one you use anywhere else.</p>
-      </div>
-      {#if error}<p class="field-error" role="alert">{error}</p>{/if}
-      <p>
-        <button class="btn" class:btn-primary={linkState !== 'open'} class:btn-secondary={linkState === 'open'} type="submit" disabled={busy || password === ''}>
-          {run ? 'Make a new run password' : 'Make run password'}
-        </button>
-      </p>
-    </form>
+      {#if linkState === 'open' && openLink}
+        <p>
+          <a class="btn btn-primary" href={openLink}>
+            {mode === 'rejoin' ? 'Reopen in Safe Exam Browser' : 'Open in Safe Exam Browser'}
+          </a>
+        </p>
+        <p class="muted small" aria-live="polite">
+          {#if run}
+            Run password made at <MonoDigits text={formatDayTime(run.made_at)} />. This link works once and for 10 minutes. If Safe Exam Browser does not open, make a new run password below. If it still fails, ask room staff for the file.
+          {/if}
+        </p>
+      {:else if linkState === 'used'}
+        <p class="link-notice" role="status">Link used. If Safe Exam Browser did not open, make a new run password.</p>
+      {:else if linkState === 'expired'}
+        <p class="link-notice" role="status">Link expired. If Safe Exam Browser did not open, make a new run password.</p>
+      {/if}
 
-    {#if run && linkState !== 'open'}
-      <p class="muted small" aria-live="polite">
-        Run password made at <MonoDigits text={formatDayTime(run.made_at)} />. A new run password replaces it.
+      <form class="make" onsubmit={make} novalidate>
+        <div class="field">
+          <label for="seb-run-password">Run password</label>
+          <input id="seb-run-password" type="password" autocomplete="new-password" maxlength={MAX * 2} bind:value={password} aria-describedby="seb-run-help" />
+          <p id="seb-run-help" class="field-help">{MIN} to {MAX} characters. Not one you use anywhere else.</p>
+        </div>
+        {#if error}<p class="field-error" role="alert">{error}</p>{/if}
+        <p>
+          <button class="btn" class:btn-primary={linkState !== 'open'} class:btn-secondary={linkState === 'open'} type="submit" disabled={busy || password === ''}>
+            {run ? 'Make a new run password' : 'Make run password'}
+          </button>
+        </p>
+      </form>
+
+      {#if run && linkState !== 'open'}
+        <p class="muted small" aria-live="polite">
+          Run password made at <MonoDigits text={formatDayTime(run.made_at)} />. A new run password replaces it.
+        </p>
+      {/if}
+      <p class="muted small">
+        If Safe Exam Browser closes unexpectedly, it will ask for a staff code when you reopen it. Ask room staff.
       </p>
     {/if}
-    <p class="muted small">
-      If Safe Exam Browser closes unexpectedly, it will ask for a staff code when you reopen it. Ask room staff.
-    </p>
   {/if}
 </section>
 

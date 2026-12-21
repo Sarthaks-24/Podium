@@ -146,4 +146,21 @@ describe('SEBRunPanel', () => {
     expect(target.textContent).toContain('1 of 3 reconnects left.');
     expect(target.querySelector('#seb-run-password')).not.toBeNull();
   });
+
+  it('waits for initial /seb/run load before showing the form and still shows the form if /seb/run fails', async () => {
+    let release!: (r: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => {
+      release = r;
+    })));
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem' } });
+    flushSync();
+    expect(target.textContent).toContain('Checking Safe Exam Browser status');
+    expect(target.querySelector('#seb-run-password')).toBeNull();
+
+    release(reply(500, { error: { code: 'internal', message: 'Server error' } }));
+    await settle();
+    expect(target.querySelector('#seb-run-password')).not.toBeNull();
+  });
 });
