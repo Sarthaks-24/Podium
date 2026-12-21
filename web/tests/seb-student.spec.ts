@@ -242,11 +242,16 @@ test('student SEB flow: browser start, SEB sign-in and submit, browser rejoin, a
   await expect.poll(() => api.signs.length).toBe(1);
   expect(api.signs[0]).toMatchObject({ kind: 'devtools_key' });
 
+  await expect.poll(() => api.windowRef.current).toBeTruthy();
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect.poll(() => flow.submits).toBe(1);
+  await expect.poll(() => api.submits.length).toBe(1);
 
-  // Reload inside SEB (sessionStorage preserved): no full-screen or other-window cover, no exit posted.
+  // Reload inside SEB (sessionStorage preserved): wait for openWindow's BroadcastChannel ping
+  // and window reclaim to finish before checking the cover or clearing sessionStorage.
+  const reloadClaim = page.waitForResponse((res) => res.url().endsWith('/api/contests/week-6/exam/window'));
   await page.reload();
+  expect((await reloadClaim).status()).toBe(200);
   await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect(api.exitPosts).toHaveLength(0);
@@ -260,6 +265,7 @@ test('student SEB flow: browser start, SEB sign-in and submit, browser rejoin, a
   await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect.poll(() => flow.submits).toBe(2);
+  await expect.poll(() => api.submits.length).toBe(2);
   expect(api.exitPosts).toHaveLength(0);
 
   // 3. Left SEB -> back in normal browser during the running exam: sees Rejoin page, zero workspace calls.
