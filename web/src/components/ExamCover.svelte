@@ -13,10 +13,14 @@
   button, "Use this window instead", that takes over.
   When staff let the student back in, `letBack` changes and the ended screen
   gives way to the contest with one exit left.
+  Inside Safe Exam Browser (`inSEB` true), SEB runs as a kiosk without browser
+  full screen, so full-screen covers, side-panel covers and exit counting are
+  skipped while dev tools signs, single-window claims and the ended dialog with
+  plain exit remain active (DR-1).
   Props: `api` (the contest's API path), `slug`, `exam` (the contest's rules),
   `initial` (the student's exam state from GET /api/contests/{slug}, if any),
   `fullscreen` (whether the page is in full screen), `onreturn`, `onleft`
-  (reports exits left for the workspace banner slot), `letBack`.
+  (reports exits left for the workspace banner slot), `letBack`, `inSEB`.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -65,7 +69,7 @@
   let wasEnded = false;
   let localEndedAt = 0;
 
-  const exempt = $derived(initial?.exempt === true);
+  const exempt = $derived(initial?.exempt === true || inSEB);
   const effectivePanelMode = $derived<PanelMode>(exempt ? 'off' : panelMode);
   const ended = $derived(answer?.ended ?? initial?.ended ?? false);
   const coverKind = $derived<'ended' | 'other' | 'fullscreen' | 'panel' | 'switched' | null>(
@@ -172,6 +176,7 @@
         },
         {
           getPanelMode: () => effectivePanelMode,
+          getCountExits: () => !exempt,
           onRawNarrowed: (on) => {
             shapeChecked = true;
             rawNarrowed = on;

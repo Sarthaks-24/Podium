@@ -50,14 +50,15 @@ async function setupSEBFlow(page: Page, initial: Partial<SEBFlowState> = {}) {
     quitHit: null,
   };
 
-  // Fake fullscreen inside SEB so ExamCover does not block workspace interaction in headless Chromium.
+  // SEB is a kiosk where document.fullscreenElement is never set (DR-1).
+  // Spy on requestFullscreen so tests confirm SEB never asks for browser full screen.
   await page.addInitScript(() => {
-    let el: Element | null = document.documentElement;
-    Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => el });
+    const w = window as unknown as { fullscreenRequests: number };
+    w.fullscreenRequests = 0;
+    Object.defineProperty(Document.prototype, 'fullscreenElement', { configurable: true, get: () => null });
     Element.prototype.requestFullscreen = () => {
-      el = document.documentElement;
-      document.dispatchEvent(new Event('fullscreenchange'));
-      return Promise.resolve();
+      w.fullscreenRequests++;
+      return Promise.reject(new Error('not supported in kiosk'));
     };
   });
 
@@ -127,7 +128,7 @@ async function setupSEBFlow(page: Page, initial: Partial<SEBFlowState> = {}) {
       editorial_md: null,
       seb_required: true,
       seb_waived: false,
-      ...(flow.accepted ? { my_exam: { exits: 0, allowed: 2, ended: flow.endedEarly, exempt: true } } : {}),
+      ...(flow.accepted ? { my_exam: { exits: 0, allowed: 2, ended: flow.endedEarly, exempt: false } } : {}),
       panel_mode: 'off',
       server_now: now,
     });
@@ -198,7 +199,7 @@ async function setupSEBFlow(page: Page, initial: Partial<SEBFlowState> = {}) {
 }
 
 test('student SEB flow: browser start, SEB sign-in and submit, browser rejoin, and plain exit', async ({ page }) => {
-  const { flow } = await setupSEBFlow(page, { inSEB: false, phase: 'ready', accepted: false });
+  const { flow, api } = await setupSEBFlow(page, { inSEB: false, phase: 'ready', accepted: false });
 
   // 1. Not started (normal browser): no honour code, no browser Start button.
   await page.goto('/contests/week-6');
@@ -227,14 +228,39 @@ test('student SEB flow: browser start, SEB sign-in and submit, browser rejoin, a
 
   await expect(page.getByRole('heading', { name: 'Honour code' })).toBeVisible();
   await expect(page.getByText('Work alone during this exam.')).toBeVisible();
+  await expect(page.getByText('Full screen is required.')).toHaveCount(0);
   await page.getByRole('button', { name: 'Start the exam' }).click();
 
   await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByText(/Exits left/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Leave', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Leave Safe Exam Browser' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { fullscreenRequests: number }).fullscreenRequests)).toBe(0);
+
+  await page.keyboard.press('F12');
+  await expect.poll(() => api.signs.length).toBe(1);
+  expect(api.signs[0]).toMatchObject({ kind: 'devtools_key' });
 
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
   await expect.poll(() => flow.submits).toBe(1);
+
+  // Reload inside SEB (sessionStorage preserved): no full-screen or other-window cover, no exit posted.
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(api.exitPosts).toHaveLength(0);
+
+  // Relaunch SEB (sessionStorage cleared): claims new window via Use this window instead, then opens workspace with no full-screen cover.
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await expect(page.getByText('This exam is now open in another window.')).toBeVisible();
+  await page.getByRole('button', { name: 'Use this window instead' }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await expect.poll(() => flow.submits).toBe(2);
+  expect(api.exitPosts).toHaveLength(0);
 
   // 3. Left SEB -> back in normal browser during the running exam: sees Rejoin page, zero workspace calls.
   // Unload the SEB page first so its beforeunload draft flush completes as the SEB session.

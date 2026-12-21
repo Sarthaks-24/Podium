@@ -26,9 +26,10 @@ export interface FlagDimensions {
   screen_h: number;
 }
 
-/** Options controlling live side panel detection inside watchExam (D1, D2). */
+/** Options controlling live side panel detection and exit counting inside watchExam (D1, D2, DR-1). */
 export interface WatchExamOptions {
   getPanelMode?: () => PanelMode;
+  getCountExits?: () => boolean;
   onRawNarrowed?: (on: boolean) => void;
   onNarrowed?: (on: boolean) => void;
 }
@@ -240,8 +241,9 @@ export function watchExam(
   // windowed app over the browser) is one exit; it clears only when all three
   // are clear, so any mix counts once (V226-8, V226-15). Kept strictly
   // independent of narrowing so a side panel never suppresses real exits (D1).
+  const countExits = () => opts?.getCountExits?.() ?? true;
   const isAway = () => !document.fullscreenElement || document.hidden || !document.hasFocus();
-  let away = isAway();
+  let away = !countExits() || isAway();
   let graceTimer: ReturnType<typeof setTimeout> | null = null;
   const clearGrace = () => {
     if (graceTimer !== null) {
@@ -255,6 +257,11 @@ export function watchExam(
     void post(newId(), Date.now());
   };
   const onLeave = () => {
+    if (!countExits()) {
+      clearGrace();
+      away = true;
+      return;
+    }
     if (!isAway()) {
       clearGrace();
       away = false;

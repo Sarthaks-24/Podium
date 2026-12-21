@@ -143,15 +143,6 @@
   });
   const currentProblem = $derived(problems.find((p) => p.label === current) ?? null);
   const readonlyView = $derived(session.user?.role === 'organiser' && contest?.organiser === false);
-  const initialHideStatement = $derived(
-    !!contest?.rules.exam_mode && phase === 'during' && contest?.my_exam?.exempt !== true && contest?.panel_mode === 'cover',
-  );
-  const hideStatement = $derived(
-    phase === 'during' && !!contest?.rules.exam_mode && (examHideStatement ?? initialHideStatement),
-  );
-  const practice = $derived(contest?.state === 'practice');
-  const banner = $derived(contest ? bannerItems(contest, dismissed, lastRead) : []);
-  /** An organiser here is in Student view: no honour code, no start, the problems open as they are. */
   // The run password panel shows in the normal browser on a SEB contest the student must sit in SEB (V300-75, V300-94).
   const needsSEBRun = $derived(
     contest?.seb_required === true &&
@@ -164,6 +155,15 @@
       contest.organiser !== true &&
       session.user?.seb_contest_id === contest.id,
   );
+  const initialHideStatement = $derived(
+    !!contest?.rules.exam_mode && phase === 'during' && contest?.my_exam?.exempt !== true && !inSEBExam && contest?.panel_mode === 'cover',
+  );
+  const hideStatement = $derived(
+    phase === 'during' && !!contest?.rules.exam_mode && (examHideStatement ?? initialHideStatement),
+  );
+  const practice = $derived(contest?.state === 'practice');
+  const banner = $derived(contest ? bannerItems(contest, dismissed, lastRead) : []);
+  /** An organiser here is in Student view: no honour code, no start, the problems open as they are. */
   const sebScreen = $derived(
     contest && phase && (needsSEBRun || inSEBExam)
       ? sebStudentScreen(phase, inSEBExam, contest.my_exam?.ended === true)
@@ -338,7 +338,8 @@
     startError = '';
     startBusy = true;
     // Asked for in the click itself, which the browser requires; a refusal leaves the contest as it is.
-    if (exam?.full_screen) enterFullscreen();
+    // Inside SEB, SEB is already a kiosk without browser full screen (DR-1).
+    if (exam?.full_screen && !inSEBExam) enterFullscreen();
     try {
       const sent = Date.now();
       const data = await sendJSON<Contest>('POST', `${api}/start`, { accept_honour: true });
@@ -541,7 +542,7 @@
       <button type="button" class="btn btn-quiet" onclick={() => (sessionNoticeHidden = true)}>Dismiss</button>
     </div>
   {/if}
-  {#if phase === 'during' && exam?.full_screen && !exam.exam_mode && !fullscreen}
+  {#if phase === 'during' && exam?.full_screen && !exam.exam_mode && !inSEBExam && !fullscreen}
     <div class="banner session-notice" role="status">
       <p>This contest counts each time you leave full screen.</p>
       <button type="button" class="btn btn-secondary" onclick={enterFullscreen}>Return to full screen</button>
@@ -805,9 +806,9 @@
           <div class="start">
             {#if exam?.exam_mode}
               <ul class="exam-rules" aria-label="Exam rules">
-                {#each examRules(exam, contest.my_exam?.exempt === true, contest.panel_mode ?? 'off') as line (line)}<li>{line}</li>{/each}
+                {#each examRules(exam, contest.my_exam?.exempt === true || inSEBExam, contest.panel_mode ?? 'off') as line (line)}<li>{line}</li>{/each}
               </ul>
-              {#if typeof document !== 'undefined' && document.fullscreenEnabled === false && !contest.my_exam?.exempt}
+              {#if typeof document !== 'undefined' && document.fullscreenEnabled === false && !contest.my_exam?.exempt && !inSEBExam}
                 <p class="muted small">This browser cannot enter full screen. Ask the person running the exam to exempt you after you start.</p>
               {/if}
             {:else if examText}<p class="exam-line">{examText}</p>{/if}

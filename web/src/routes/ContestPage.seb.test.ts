@@ -250,15 +250,31 @@ describe('ContestPage SEB student states (H3)', () => {
     expect(target.querySelector('#seb-run-password')).toBeNull();
   });
 
-  it('inside SEB not started: shows honour code and Start button, no SEBRunPanel', async () => {
+  it('inside SEB not started: shows honour code and Start button without full-screen rules or requestFullscreen', async () => {
     session.user = { ...BASE_USER, seb_contest_id: 4 };
     session.status = 'signed-in';
     vi.stubGlobal('EventSource', FakeEventSource);
     HTMLElement.prototype.scrollIntoView = vi.fn();
     vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: false,
+        media: '',
+        addEventListener() {},
+        removeEventListener() {},
+      })),
+    );
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: false });
+    const reqFS = vi.fn(() => Promise.resolve());
+    document.documentElement.requestFullscreen = reqFS;
+    vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        if (url.endsWith('/api/contests/week-6')) return reply(200, makeContest({ accepted: false, problems: null }));
+        if (url.endsWith('/api/contests/week-6')) return reply(200, makeContest({ accepted: false, problems: null, panel_mode: 'cover' }));
+        if (url.endsWith('/api/contests/week-6/start')) {
+          return reply(200, makeContest({ accepted: true, my_exam: { exits: 0, allowed: 2, ended: false, exempt: false } }));
+        }
+        if (url.endsWith('/api/contests/week-6/exam/window')) return reply(200, { current: true });
         return reply(404, {});
       }),
     );
@@ -268,10 +284,17 @@ describe('ContestPage SEB student states (H3)', () => {
 
     expect(target.textContent).toContain('Honour code');
     expect(target.textContent).toContain('Work alone during this exam.');
+    expect(target.textContent).toContain('Pasting is blocked.');
+    expect(target.textContent).not.toContain('Full screen is required.');
+    expect(target.textContent).not.toContain('This browser cannot enter full screen.');
     const startBtn = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Start the exam');
     expect(startBtn).toBeDefined();
     expect(target.querySelector('#seb-run-password')).toBeNull();
     expect(target.querySelector('a[href="/"]')).toBeNull();
+
+    startBtn!.click();
+    await settle();
+    expect(reqFS).not.toHaveBeenCalled();
   });
 
   it('inside SEB contest over: shows Leave Safe Exam Browser only, no workspace and no standings fetch', async () => {
@@ -437,6 +460,80 @@ describe('ContestPage SEB student states (H3)', () => {
     expect(target.textContent).not.toContain('Leave Safe Exam Browser');
     const leaveBtn = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Leave');
     expect(leaveBtn).toBeUndefined();
+  });
+
+  it('inside SEB running with exam_mode on and non-exempt my_exam: shows workspace and statement with no full-screen cover', async () => {
+    session.user = { ...BASE_USER, seb_contest_id: 4 };
+    session.status = 'signed-in';
+    vi.stubGlobal('EventSource', FakeEventSource);
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: false,
+        media: '',
+        addEventListener() {},
+        removeEventListener() {},
+      })),
+    );
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => null });
+    const exits: unknown[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/api/contests/week-6')) {
+          return reply(
+            200,
+            makeContest({
+              accepted: true,
+              panel_mode: 'cover',
+              my_exam: { exits: 0, allowed: 2, ended: false, exempt: false },
+            }),
+          );
+        }
+        if (url.endsWith('/api/contests/week-6/exam/window')) return reply(200, { current: true });
+        if (url.endsWith('/api/contests/week-6/exam/exit')) {
+          exits.push(init?.body);
+          return reply(200, { exits: exits.length, allowed: 2, ended: false });
+        }
+        if (url.includes('/api/contests/week-6/problems/A')) {
+          return reply(200, {
+            problem_id: 11,
+            contest: 'week-6',
+            label: 'A',
+            revision_id: 21,
+            title: 'A plus B',
+            statement_md: 'Add two numbers.',
+            time_limit_ms: 1000,
+            memory_limit_mb: 256,
+            languages: [{ id: 'cpp17', name: 'C++17' }],
+            samples: [],
+            starters: {},
+            mode: 'whole',
+            locked_top: {},
+            locked_bottom: {},
+            locked_code: 'shown',
+            draft: null,
+            submissions: [],
+            can_submit: true,
+            practice: false,
+            refusal: null,
+            window: { started_at: Date.now() - 60_000, ends_at: Date.now() + 3_600_000 },
+            server_now: Date.now(),
+          });
+        }
+        return reply(404, {});
+      }),
+    );
+
+    const target = mountPage({ slug: 'week-6', label: 'A' });
+    await settle();
+
+    expect(target.textContent).not.toContain('You left full screen');
+    expect(target.textContent).not.toContain('Exits left:');
+    expect(target.textContent).not.toContain('The statement is hidden until you return to the exam.');
+    expect(target.querySelector('dialog.cover')).toBeNull();
+    expect(exits).toHaveLength(0);
   });
 
   it('refetches contest on visibilitychange when needsSEBRun is true and cleans up listener on unmount', async () => {
