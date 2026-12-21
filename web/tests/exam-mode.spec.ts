@@ -674,6 +674,7 @@ test('no Leave control renders during an exam-mode or SEB contest (V300-90)', as
   await expect(page.locator('#strip-menu').getByText('Leave')).toHaveCount(0);
 
   await contests.mockApi(page, { who: 'student', phase: 'during', seb: true });
+  await page.route('**/api/me', (route) => contests.json(route, 200, { ...contests.STUDENT, seb_contest_id: 4 }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/contests/week-6/problems/A');
   await expect(page.getByRole('button', { name: 'Standings' })).toBeVisible();
