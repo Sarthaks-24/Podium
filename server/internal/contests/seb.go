@@ -56,6 +56,10 @@ type SEBOverview struct {
 	// counts sign-in page requests from a browser that is not SEB.
 	Flags      []SEBFlag `json:"flags"`
 	OutsideSEB int       `json:"outside_seb"`
+	// MasterConfirmedAt and MasterConfirmedBy record the latest pre-start
+	// master code checklist confirmation from contest_audit (stage H7).
+	MasterConfirmedAt *int64 `json:"master_confirmed_at"`
+	MasterConfirmedBy string `json:"master_confirmed_by"`
 }
 
 // SEBLiveState answers what only the HTTP layer holds in memory for the staff
@@ -149,7 +153,17 @@ func (s *Service) SEBState(ctx context.Context, c *Contest) (SEBOverview, error)
 	}
 	rows.Close()
 	out.Runs, out.KeyUnverified, err = s.SEBRuns(ctx, c.ID)
-	return out, err
+	if err != nil {
+		return SEBOverview{}, err
+	}
+	if confirmed, err := s.SEBMasterConfirmed(ctx, c.ID); err != nil {
+		return SEBOverview{}, err
+	} else if confirmed != nil {
+		at := confirmed.ConfirmedAt
+		out.MasterConfirmedAt = &at
+		out.MasterConfirmedBy = confirmed.ConfirmedBy
+	}
+	return out, nil
 }
 
 // SetSEBTurnOff turns Safe Exam Browser off for everyone in c (off = true)

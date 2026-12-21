@@ -68,6 +68,8 @@ export interface SEBOverview {
   key_unverified: number;
   flags: SEBFlag[];
   outside_seb: number;
+  master_confirmed_at?: number | null;
+  master_confirmed_by?: string;
 }
 
 /** What a stuck row says, and the fix button it offers. */

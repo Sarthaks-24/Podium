@@ -819,12 +819,21 @@ export async function mockApi(page: Page, options: Options = {}) {
           settings_version: 1,
           key_unverified: 0,
           outside_seb: 0,
+          master_confirmed_at: (state.settings.master_confirmed_at as number | null | undefined) ?? null,
+          master_confirmed_by: String(state.settings.master_confirmed_by ?? ''),
           runs: [
             { ...run, user_id: 7, name: 'Asha Rao', email: 'asha@college.edu', made_at: ago(40), used_at: null, ended_at: null, has_password: true, live: false, last_seen_at: null, reconnects_used: 3, reconnect_limit: Number(state.settings.asha_reconnect_limit ?? 3) },
             { ...run, user_id: 8, name: 'Bilal Khan', email: 'bilal@college.edu', made_at: ago(30), used_at: ago(25), ended_at: null, last_seen_at: ago(1), reconnects_used: 1 },
           ],
           flags: sebFlags,
         });
+      }
+      if (options.seb && path === '/api/admin/contests/4/seb/checklist' && method === 'POST') {
+        const at = nowMs();
+        state.settings.master_confirmed_at = at;
+        state.settings.master_confirmed_by = me.email;
+        state.examPage.posts.push({ path: 'seb/checklist', body: {} });
+        return json(route, 200, { confirmed_at: at, confirmed_by: me.email });
       }
       const sebFlagReview = path.match(/^\/api\/admin\/contests\/4\/seb\/flags\/(\d+)\/review$/);
       if (options.seb && sebFlagReview && method === 'POST') {

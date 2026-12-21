@@ -769,6 +769,12 @@ export const AUDIT_SCREENS: AuditScreen[] = [
     ready: (p) => expect(p.getByRole('table', { name: /Exam attempts/ })).toBeVisible(),
   },
   {
+    name: 'seb-staff-checklist',
+    path: '/admin/contests/4/exam',
+    mock: contestsAs({ who: 'organiser', phase: 'upcoming', exam: { exam_mode: true }, seb: true }),
+    ready: (p) => expect(p.getByRole('button', { name: 'I have the master code' })).toBeVisible(),
+  },
+  {
     name: 'seb-sheet',
     path: '/admin/contests/4/seb-sheet',
     mock: contestsAs({ who: 'admin', phase: 'during', seb: true }),

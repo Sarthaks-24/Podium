@@ -416,6 +416,15 @@
     return sendJSON<{ password: string; visible_for_s: number }>('POST', `${base}/seb/${student.user_id}/run-password/reveal`);
   }
 
+  async function confirmMasterCode() {
+    const out = await sendJSON<{ confirmed_at: number; confirmed_by: string }>('POST', `${base}/seb/checklist`);
+    if (sebData) {
+      sebData = { ...sebData, master_confirmed_at: out.confirmed_at, master_confirmed_by: out.confirmed_by };
+    }
+    showToast('Master code confirmed');
+    await loadAll();
+  }
+
   function reviewFlag(flag: UnifiedFlag, mode: 'approve' | 'decline' | 'edit') {
     if (mode === 'approve') open('flag-approve', null, { flag });
     else if (mode === 'decline') open('flag-decline', null, { flag });
@@ -615,12 +624,15 @@
     <SEBStaffPanel
       {id}
       contestTitle={contest.title}
+      contestState={contest.state}
       examMode={data.exam_mode}
       examLimit={data.limit}
       {sebRequired}
       {sebTurnedOff}
       keyUnverified={sebData?.key_unverified ?? 0}
       outsideSEB={sebData?.outside_seb ?? 0}
+      masterConfirmedAt={sebData?.master_confirmed_at ?? null}
+      masterConfirmedBy={sebData?.master_confirmed_by ?? ''}
       {isAdmin}
       students={mergedStudents}
       flags={unifiedFlags}
@@ -631,6 +643,7 @@
       onreveal={revealPassword}
       onreviewflag={reviewFlag}
       onretryflags={loadAll}
+      onconfirmmaster={confirmMasterCode}
     />
   {/if}
 

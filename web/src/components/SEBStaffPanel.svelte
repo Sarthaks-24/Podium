@@ -53,12 +53,15 @@
   interface Props {
     id: string;
     contestTitle: string;
+    contestState?: string;
     examMode: boolean;
     examLimit: number;
     sebRequired: boolean;
     sebTurnedOff: boolean;
     keyUnverified: number;
     outsideSEB: number;
+    masterConfirmedAt?: number | null;
+    masterConfirmedBy?: string;
     isAdmin: boolean;
     students: ExamStudentRow[];
     flags: UnifiedFlag[];
@@ -69,17 +72,21 @@
     onreveal: (student: ExamStudentRow) => Promise<{ password: string; visible_for_s: number }>;
     onreviewflag: (flag: UnifiedFlag, mode: 'approve' | 'decline' | 'edit') => void;
     onretryflags: () => void;
+    onconfirmmaster?: () => Promise<void>;
   }
 
   let {
     id,
     contestTitle,
+    contestState = 'live',
     examMode,
     examLimit,
     sebRequired,
     sebTurnedOff,
     keyUnverified,
     outsideSEB,
+    masterConfirmedAt = null,
+    masterConfirmedBy = '',
     isAdmin,
     students,
     flags,
@@ -90,6 +97,7 @@
     onreveal,
     onreviewflag,
     onretryflags,
+    onconfirmmaster,
   }: Props = $props();
 
   let filter = $state<FilterId>('all');
@@ -98,6 +106,7 @@
   let actionError = $state('');
   let announce = $state('');
   let busyUser = $state<number | null>(null);
+  let confirmingMaster = $state(false);
   const hideTimers: Record<number, ReturnType<typeof setTimeout>> = {};
 
   function clearAllHideTimers() {
@@ -230,6 +239,20 @@
     }
   }
 
+  async function confirmMaster() {
+    if (!onconfirmmaster || confirmingMaster) return;
+    actionError = '';
+    confirmingMaster = true;
+    try {
+      await onconfirmmaster();
+      announce = 'Master code confirmed.';
+    } catch (e) {
+      actionError = errorText(e);
+    } finally {
+      confirmingMaster = false;
+    }
+  }
+
   function primaryLabel(action: StudentAttention['primaryAction']): string {
     switch (action) {
       case 'let-back':
@@ -333,6 +356,28 @@
 
 {#if actionError}
   <p class="field-error" role="alert">{actionError}</p>
+{/if}
+
+{#if sebRequired && !sebTurnedOff && contestState === 'upcoming'}
+  <section class="checklist-section" aria-labelledby="exam-checklist-heading">
+    <h2 id="exam-checklist-heading">Before the exam starts</h2>
+    <div class="panel checklist-panel">
+      <p class="checklist-copy">
+        Note the master code from the <a href={`/admin/contests/${encodeURIComponent(id)}/seb-sheet`}>organiser sheet</a> before anyone opens Safe Exam Browser. You need it to quit Safe Exam Browser or unlock a relaunch.
+      </p>
+      {#if masterConfirmedAt}
+        <p class="muted small checklist-done" role="status">
+          Master code confirmed by {masterConfirmedBy || 'staff'} at <MonoDigits text={formatDateTime(masterConfirmedAt)} />.
+        </p>
+      {:else if onconfirmmaster}
+        <div class="acts">
+          <button type="button" class="btn btn-primary btn-compact" disabled={confirmingMaster} onclick={confirmMaster}>
+            I have the master code
+          </button>
+        </div>
+      {/if}
+    </div>
+  </section>
 {/if}
 
 {#if attentionRows.length > 0}
@@ -649,12 +694,26 @@
     gap: var(--space-2);
   }
 
+  .checklist-section,
   .attention-section,
   .students-section,
   .flags-section {
     display: grid;
     gap: var(--space-3);
     margin-top: var(--space-6);
+  }
+
+  .checklist-panel {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: var(--rule) solid var(--line);
+    background: var(--surface);
+  }
+
+  .checklist-copy,
+  .checklist-done {
+    margin: 0;
   }
 
   .attention-panel {

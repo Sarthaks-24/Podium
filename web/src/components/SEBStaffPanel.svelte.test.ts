@@ -180,12 +180,15 @@ function mountPanel(overrides: Record<string, unknown> = {}) {
   const props = $state({
     id: '4',
     contestTitle: 'Week 6 contest',
+    contestState: 'live',
     examMode: true,
     examLimit: 3,
     sebRequired: true,
     sebTurnedOff: false,
     keyUnverified: 1,
     outsideSEB: 0,
+    masterConfirmedAt: null as number | null,
+    masterConfirmedBy: '',
     isAdmin: false,
     students: makeStudents(now),
     flags: makeFlags(now),
@@ -204,6 +207,9 @@ function mountPanel(overrides: Record<string, unknown> = {}) {
     },
     onreviewflag: (f: UnifiedFlag, mode: 'approve' | 'decline' | 'edit') => actions.push(`flag:${f.key}:${mode}`),
     onretryflags: () => actions.push('retry-flags'),
+    onconfirmmaster: async () => {
+      actions.push('confirm-master');
+    },
     ...overrides,
   });
   app = mount(SEBStaffPanel, { target, props });
@@ -371,5 +377,43 @@ describe('SEBStaffPanel (H4 exam dashboard)', () => {
     props.students = students.filter((s) => s.user_id !== 5);
     await settle();
     expect(strip.querySelector('[aria-live="polite"]')?.textContent).toContain('3 students need attention');
+  });
+
+  it('shows the pre-start master code checklist before a SEB contest starts and confirms in one click (H7)', async () => {
+    const confirmed: number[] = [];
+    const { target, props } = mountPanel({
+      contestState: 'upcoming',
+      masterConfirmedAt: null,
+      masterConfirmedBy: '',
+      onconfirmmaster: async () => {
+        confirmed.push(1);
+      },
+    });
+    await settle();
+    const box = target.querySelector('[aria-labelledby="exam-checklist-heading"]');
+    expect(box).toBeTruthy();
+    expect(box?.querySelector('a[href="/admin/contests/4/seb-sheet"]')).toBeTruthy();
+    const btn = [...(box?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'I have the master code');
+    expect(btn).toBeTruthy();
+    btn?.click();
+    await settle();
+    expect(confirmed).toHaveLength(1);
+
+    // Once confirmed, shows who confirmed and hides the confirm button.
+    props.masterConfirmedAt = Date.now();
+    props.masterConfirmedBy = 'arjun.mehta@college.edu';
+    await settle();
+    expect(box?.textContent).toContain('Master code confirmed by arjun.mehta@college.edu');
+    expect([...(box?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'I have the master code')).toBeUndefined();
+
+    // Hidden once the contest starts, or when SEB is off.
+    props.contestState = 'live';
+    await settle();
+    expect(target.querySelector('[aria-labelledby="exam-checklist-heading"]')).toBeNull();
+
+    props.contestState = 'upcoming';
+    props.sebTurnedOff = true;
+    await settle();
+    expect(target.querySelector('[aria-labelledby="exam-checklist-heading"]')).toBeNull();
   });
 });

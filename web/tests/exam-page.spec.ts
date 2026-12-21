@@ -218,3 +218,14 @@ test('D2 and D3: let back, change exits allowed, refuse below used, and offer Re
   await dialog.getByRole('button', { name: 'Change exits allowed' }).click();
   await expect(dialog.getByRole('alert')).toContainText('Exits allowed must be a whole number from 1 to 20.');
 });
+
+test('H7: pre-start SEB checklist links to organiser sheet and confirms in one click', async ({ page }) => {
+  const api = await openPage(page, 1440, { phase: 'upcoming', seb: true });
+  const checklist = page.getByRole('region', { name: 'Before the exam starts' });
+  await expect(checklist).toBeVisible();
+  await expect(checklist.getByRole('link', { name: 'organiser sheet' })).toHaveAttribute('href', '/admin/contests/4/seb-sheet');
+  await checklist.getByRole('button', { name: 'I have the master code' }).click();
+  await expect(checklist).toContainText('Master code confirmed by arjun.mehta@college.edu');
+  await expect(checklist.getByRole('button', { name: 'I have the master code' })).toHaveCount(0);
+  expect(api.examPage.posts.at(-1)).toEqual({ path: 'seb/checklist', body: {} });
+});
