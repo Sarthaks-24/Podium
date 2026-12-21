@@ -119,6 +119,7 @@ func New(d Deps) http.Handler {
 	}
 	if d.sebThrottle == nil {
 		d.sebThrottle = seb.NewLoginThrottle()
+		d.sebThrottle.Now = d.now
 	}
 	// A session the server ends takes its provider keys with it.
 	if d.Auth != nil && d.AI != nil && d.Auth.OnSessionsEnded == nil {

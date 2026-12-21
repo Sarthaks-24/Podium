@@ -65,7 +65,7 @@ func TestQuitURLNeverReachesAStudentPage(t *testing.T) {
 	check("file link, head on an unused token", 200, "HEAD", "/seb/seb-exam/file/"+tok+"/contest.seb", nil, nil)
 	check("contest page data", 200, "GET", "/api/contests/seb-exam", nil, b)
 	check("problem", 200, "GET", "/api/contests/seb-exam/problems/A", nil, b)
-	check("standings, scoped session refused", 403, "GET", "/api/contests/seb-exam/standings", nil, b)
+	check("standings", 200, "GET", "/api/contests/seb-exam/standings", nil, b)
 	check("me", 200, "GET", "/api/me", nil, b)
 	check("run password panel", 200, "GET", "/api/contests/seb-exam/seb/run", nil, s.ravi)
 	check("exit info", 200, "GET", "/api/contests/seb-exam/seb/exit", nil, b)

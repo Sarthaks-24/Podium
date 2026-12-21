@@ -388,7 +388,9 @@ func TestRecordSEBFlagPoliciesAndCaps(t *testing.T) {
 			}
 			// exam_flags must remain completely untouched.
 			var examFlags int
-			r.svc.DB.QueryRow(`SELECT count(*) FROM exam_flags`).Scan(&examFlags)
+			if err := r.svc.DB.QueryRow(`SELECT count(*) FROM exam_flags`).Scan(&examFlags); err != nil {
+				t.Fatal(err)
+			}
 			if examFlags != 0 {
 				t.Errorf("exam_flags count = %d, want 0", examFlags)
 			}
@@ -421,7 +423,9 @@ func TestRecordSEBFlagPoliciesAndCaps(t *testing.T) {
 		}
 	}
 	var userFlags int
-	r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id = ?`, c.ID, uid).Scan(&userFlags)
+	if err := r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id = ?`, c.ID, uid).Scan(&userFlags); err != nil {
+		t.Fatal(err)
+	}
 	if userFlags != seb.MaxFlagsPerUser {
 		t.Errorf("user seb_flags = %d, want %d", userFlags, seb.MaxFlagsPerUser)
 	}
@@ -445,7 +449,9 @@ func TestRecordSEBFlagAnonymousCapAndEmptyHashQuietWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	var emptyHashCount int
-	r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND kind = ? AND client_hash = ''`, c.ID, seb.FlagNotInSEB).Scan(&emptyHashCount)
+	if err := r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND kind = ? AND client_hash = ''`, c.ID, seb.FlagNotInSEB).Scan(&emptyHashCount); err != nil {
+		t.Fatal(err)
+	}
 	if emptyHashCount != 2 {
 		t.Errorf("empty client_hash seb_not_in_seb count = %d, want 2", emptyHashCount)
 	}
@@ -461,7 +467,9 @@ func TestRecordSEBFlagAnonymousCapAndEmptyHashQuietWindow(t *testing.T) {
 		}
 	}
 	var notInSEBCount int
-	r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND kind = ?`, c.ID, seb.FlagNotInSEB).Scan(&notInSEBCount)
+	if err := r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND kind = ?`, c.ID, seb.FlagNotInSEB).Scan(&notInSEBCount); err != nil {
+		t.Fatal(err)
+	}
 	if notInSEBCount != seb.MaxNotInSEBFlags {
 		t.Fatalf("seb_not_in_seb count = %d, want %d", notInSEBCount, seb.MaxNotInSEBFlags)
 	}
@@ -474,7 +482,9 @@ func TestRecordSEBFlagAnonymousCapAndEmptyHashQuietWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	var anonEnvCount int
-	r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id IS NULL AND kind = ?`, c.ID, seb.FlagEnvironment).Scan(&anonEnvCount)
+	if err := r.svc.DB.QueryRow(`SELECT count(*) FROM seb_flags WHERE contest_id = ? AND user_id IS NULL AND kind = ?`, c.ID, seb.FlagEnvironment).Scan(&anonEnvCount); err != nil {
+		t.Fatal(err)
+	}
 	if anonEnvCount != 1 {
 		t.Errorf("anonymous seb_environment count after full seb_not_in_seb = %d, want 1", anonEnvCount)
 	}
@@ -573,28 +583,38 @@ func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
 	// endedOld: every SEB table is deleted and contest secrets are nulled.
 	for _, tbl := range []string{"seb_runs", "seb_students", "seb_waivers", "seb_flags"} {
 		var n int
-		r.svc.DB.QueryRow("SELECT count(*) FROM "+tbl+" WHERE contest_id = ?", endedOld.ID).Scan(&n)
+		if err := r.svc.DB.QueryRow("SELECT count(*) FROM "+tbl+" WHERE contest_id = ?", endedOld.ID).Scan(&n); err != nil {
+			t.Fatalf("endedOld %s count: %v", tbl, err)
+		}
 		if n != 0 {
 			t.Errorf("endedOld %s has %d rows left, want 0", tbl, n)
 		}
 	}
 	var oldMaster, oldQuit sql.NullString
-	r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedOld.ID).Scan(&oldMaster, &oldQuit)
+	if err := r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedOld.ID).Scan(&oldMaster, &oldQuit); err != nil {
+		t.Fatal(err)
+	}
 	if oldMaster.Valid || oldQuit.Valid {
 		t.Errorf("endedOld secrets not nulled: master=%v quit=%v", oldMaster, oldQuit)
 	}
 
 	// archivedFuture: secrets are nulled even though ends_at is still in the future (V300-65).
 	var archMaster, archQuit, archPass, archTok sql.NullString
-	r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, archivedFuture.ID).Scan(&archMaster, &archQuit)
-	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ?`, archivedFuture.ID).Scan(&archPass, &archTok)
+	if err := r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, archivedFuture.ID).Scan(&archMaster, &archQuit); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ?`, archivedFuture.ID).Scan(&archPass, &archTok); err != nil {
+		t.Fatal(err)
+	}
 	if archMaster.Valid || archQuit.Valid || archPass.Valid || archTok.Valid {
 		t.Errorf("archivedFuture secrets not cleared: master=%v quit=%v pass=%v tok=%v", archMaster, archQuit, archPass, archTok)
 	}
 
 	// live: expired file_token is nulled while its password stays; valid token stays.
 	var expPass, expTok sql.NullString
-	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 3`, live.ID).Scan(&expPass, &expTok)
+	if err := r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 3`, live.ID).Scan(&expPass, &expTok); err != nil {
+		t.Fatal(err)
+	}
 	if !expPass.Valid || expTok.Valid {
 		t.Errorf("live expired token row: pass=%v tok=%v, want pass valid and tok NULL", expPass, expTok)
 	}
@@ -602,8 +622,12 @@ func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
 	// endedRecently (still inside student's extra time) and live keep secrets and rows.
 	for _, cid := range []int64{endedRecently.ID, live.ID} {
 		var master, quit, pass, tok sql.NullString
-		r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, cid).Scan(&master, &quit)
-		r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 2`, cid).Scan(&pass, &tok)
+		if err := r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, cid).Scan(&master, &quit); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 2`, cid).Scan(&pass, &tok); err != nil {
+			t.Fatal(err)
+		}
 		if !master.Valid || !quit.Valid || !pass.Valid || !tok.Valid {
 			t.Errorf("contest %d secrets cleared too early: master=%v quit=%v pass=%v tok=%v", cid, master, quit, pass, tok)
 		}
@@ -615,8 +639,12 @@ func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
 		t.Fatalf("Retain during grace: %v", err)
 	}
 	var graceMaster, graceQuit, gracePass, graceTok sql.NullString
-	r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedRecently.ID).Scan(&graceMaster, &graceQuit)
-	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 2`, endedRecently.ID).Scan(&gracePass, &graceTok)
+	if err := r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedRecently.ID).Scan(&graceMaster, &graceQuit); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 2`, endedRecently.ID).Scan(&gracePass, &graceTok); err != nil {
+		t.Fatal(err)
+	}
 	if !graceMaster.Valid || !graceQuit.Valid || !gracePass.Valid || !graceTok.Valid {
 		t.Errorf("endedRecently secrets cleared during grace: master=%v quit=%v pass=%v tok=%v", graceMaster, graceQuit, gracePass, graceTok)
 	}
@@ -627,14 +655,20 @@ func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
 		t.Fatalf("Retain 2: %v", err)
 	}
 	var recMaster, recQuit, recPass, recTok sql.NullString
-	r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedRecently.ID).Scan(&recMaster, &recQuit)
-	r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 2`, endedRecently.ID).Scan(&recPass, &recTok)
+	if err := r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, endedRecently.ID).Scan(&recMaster, &recQuit); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.DB.QueryRow(`SELECT password, file_token FROM seb_runs WHERE contest_id = ? AND user_id = 2`, endedRecently.ID).Scan(&recPass, &recTok); err != nil {
+		t.Fatal(err)
+	}
 	if recMaster.Valid || recQuit.Valid || recPass.Valid || recTok.Valid {
 		t.Errorf("endedRecently secrets not cleared after grace: master=%v quit=%v pass=%v tok=%v", recMaster, recQuit, recPass, recTok)
 	}
 	for _, tbl := range []string{"seb_runs", "seb_students", "seb_waivers", "seb_flags"} {
 		var n int
-		r.svc.DB.QueryRow("SELECT count(*) FROM "+tbl+" WHERE contest_id = ?", endedRecently.ID).Scan(&n)
+		if err := r.svc.DB.QueryRow("SELECT count(*) FROM "+tbl+" WHERE contest_id = ?", endedRecently.ID).Scan(&n); err != nil {
+			t.Fatalf("endedRecently %s count: %v", tbl, err)
+		}
 		if n != 1 {
 			t.Errorf("endedRecently %s count = %d, want 1 before 180 days", tbl, n)
 		}

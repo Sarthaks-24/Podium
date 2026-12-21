@@ -269,7 +269,7 @@ func TestSEBLoginFailuresLookAlike(t *testing.T) {
 			k.code, k.header.Get("Retry-After"), k.body, u.code, u.header.Get("Retry-After"))
 	}
 	// A delay never locks: after it, the right password works.
-	time.Sleep(2500 * time.Millisecond)
+	s.clock.set(s.clock.now().Add(3 * time.Second))
 	if r := s.login(b, "asha@college.edu", "right-password", sebMacUA); r.code != 200 {
 		t.Fatalf("right password after the delay: %d %s", r.code, r.body)
 	}

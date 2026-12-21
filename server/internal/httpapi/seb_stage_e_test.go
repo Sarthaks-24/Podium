@@ -10,9 +10,13 @@ import (
 )
 
 // openSEBStream opens a SEB-tagged event stream for b and waits for the first
-// clock event, so the server has recorded the session as live.
+// clock event, so the server has recorded the session as live. The returned
+// closer closes the stream and waits for the server to unsubscribe it (after
+// its defer touches last_seen_at with the current clock), avoiding a race with
+// tests that advance the fake clock immediately after closing.
 func openSEBStream(t *testing.T, s *sebSite, b *browser) func() {
 	t.Helper()
+	before := s.hub.Connections()
 	req, _ := http.NewRequest("GET", s.srv.URL+"/api/events", nil)
 	req.Header.Set("User-Agent", sebMacUA)
 	client := *b.client
@@ -29,7 +33,16 @@ func openSEBStream(t *testing.T, s *sebSite, b *browser) func() {
 	if _, err := resp.Body.Read(buf); err != nil {
 		t.Fatal(err)
 	}
-	return func() { resp.Body.Close() }
+	return func() {
+		resp.Body.Close()
+		deadline := time.Now().Add(2 * time.Second)
+		for s.hub.Connections() > before && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if s.hub.Connections() > before {
+			t.Fatalf("seb stream did not close on server (connections %d > %d)", s.hub.Connections(), before)
+		}
+	}
 }
 
 func TestSEBRelaunchFlagAndStaffPage(t *testing.T) {
@@ -58,8 +71,12 @@ func TestSEBRelaunchFlagAndStaffPage(t *testing.T) {
 	}
 	closeStream()
 
-	// Heartbeats stop; past the grace the student signs in again during the exam.
+	// Heartbeats stop; past the grace the staff page shows the run is not live,
+	// then the student signs in again during the exam.
 	s.clock.set(s.clock.now().Add(seb.StreamGrace + 10*time.Second))
+	if run = page()["runs"].([]any)[0].(map[string]any); run["live"] != false {
+		t.Fatalf("run still reads live after stream closed and grace elapsed: %v", run)
+	}
 	if code, out := s.runPassword(s.asha, "password-two"); code != 201 {
 		t.Fatalf("second run password: %d %v", code, out)
 	}
