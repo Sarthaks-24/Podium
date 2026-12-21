@@ -3,6 +3,7 @@ package httpx
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -80,5 +81,26 @@ func TestLogRequestsRedactsSEBFileToken(t *testing.T) {
 	}
 	if got := redactPath("/api/problems/file/x"); got != "/api/problems/file/x" {
 		t.Errorf("other paths must be unchanged, got %q", got)
+	}
+}
+
+func TestInternalErrorAndRecoverRedactSEBFileToken(t *testing.T) {
+	const path = "/seb/exam-1/file/SECRETTOKEN456/contest.seb"
+
+	var errBuf bytes.Buffer
+	errLog := slog.New(slog.NewJSONHandler(&errBuf, nil))
+	InternalError(errLog, httptest.NewRecorder(), httptest.NewRequest("GET", path, nil), errors.New("boom"))
+	if out := errBuf.String(); strings.Contains(out, "SECRETTOKEN456") || !strings.Contains(out, `"path":"/seb/exam-1/file/[redacted]/contest.seb"`) {
+		t.Errorf("InternalError log did not redact file token: %s", out)
+	}
+
+	var recBuf bytes.Buffer
+	recLog := slog.New(slog.NewJSONHandler(&recBuf, nil))
+	h := Recover(recLog, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic("boom")
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil))
+	if out := recBuf.String(); strings.Contains(out, "SECRETTOKEN456") || !strings.Contains(out, `"path":"/seb/exam-1/file/[redacted]/contest.seb"`) {
+		t.Errorf("Recover log did not redact file token: %s", out)
 	}
 }

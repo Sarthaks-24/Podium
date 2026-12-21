@@ -67,7 +67,7 @@ const internalMessage = "Something went wrong on the server. Try again; if it ke
 
 // InternalError logs err and answers with a generic 500.
 func InternalError(log *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
-	log.Error("request failed", "path", r.URL.Path, "err", err)
+	log.Error("request failed", "path", redactPath(r.URL.Path), "err", err)
 	WriteError(w, http.StatusInternalServerError, "internal", internalMessage)
 }
 
@@ -247,7 +247,7 @@ func Recover(log *slog.Logger, next http.Handler) http.Handler {
 				if v == http.ErrAbortHandler {
 					panic(v)
 				}
-				log.Error("handler panic", "path", r.URL.Path, "panic", v, "stack", string(debug.Stack()))
+				log.Error("handler panic", "path", redactPath(r.URL.Path), "panic", v, "stack", string(debug.Stack()))
 				WriteError(w, http.StatusInternalServerError, "internal", internalMessage)
 			}
 		}()
