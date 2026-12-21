@@ -13,6 +13,7 @@ afterEach(() => {
   app = null;
   hush();
   document.body.innerHTML = '';
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -92,19 +93,26 @@ describe('SEBRunPanel', () => {
   });
 
   it('drops the link and says it expired once the token runs out', async () => {
+    vi.useFakeTimers();
+    const base = Date.UTC(2026, 11, 20, 10, 0, 0);
+    vi.setSystemTime(base);
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/seb/run')) {
-        return reply(200, { run: { made_at: Date.now(), file_token: 'tok_abc', file_token_expires_at: Date.now() + 1100 } });
+        return reply(200, { run: { made_at: base, file_token: 'tok_abc', file_token_expires_at: base + 10 * 60_000 } });
       }
       return reply(404, {});
     }));
     const target = document.createElement('div');
     document.body.append(target);
     app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem' } });
-    await settle();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
     expect(target.querySelector('a[href^="sebs://"]')).not.toBeNull();
-    await new Promise((r) => setTimeout(r, 2300));
-    await settle();
+    await vi.advanceTimersByTimeAsync(10 * 60_000 - 1000);
+    flushSync();
+    expect(target.querySelector('a[href^="sebs://"]')).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(2000);
+    flushSync();
     expect(target.querySelector('a[href^="sebs://"]')).toBeNull();
     expect(target.textContent).toContain('Link expired. If Safe Exam Browser did not open, make a new run password.');
   });
@@ -212,11 +220,14 @@ describe('SEBRunPanel', () => {
   });
 
   it('announces run password creation, link used, and link expired via polite()', async () => {
+    vi.useFakeTimers();
+    const base = Date.UTC(2026, 11, 20, 10, 1);
+    vi.setSystemTime(base);
     let serverRun: Record<string, unknown> | null = null;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.endsWith('/seb/run')) return reply(200, { run: serverRun });
       const made = {
-        made_at: Date.UTC(2026, 11, 20, 10, 1),
+        made_at: base,
         file_token: 'tok_live',
         file_token_expires_at: Date.now() + 600_000,
       };
@@ -227,32 +238,34 @@ describe('SEBRunPanel', () => {
     const target = document.createElement('div');
     document.body.append(target);
     app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem' } });
-    await settle();
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
 
     const input = target.querySelector<HTMLInputElement>('#seb-run-password')!;
     const form = target.querySelector('form')!;
     type(input, 'announce-password-1');
     form.dispatchEvent(new Event('submit', { cancelable: true }));
-    await settle();
-    await new Promise((r) => setTimeout(r, CLEAR_MS + 30));
+    await vi.advanceTimersByTimeAsync(CLEAR_MS);
+    flushSync();
     expect(regions.polite).toContain('Run password made at');
 
     // Transition open -> used on tab return.
-    serverRun = { made_at: Date.UTC(2026, 11, 20, 10, 1), file_token: '', file_token_expires_at: 0, file_used: true };
+    serverRun = { made_at: base, file_token: '', file_token_expires_at: 0, file_used: true };
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
-    await settle();
-    await new Promise((r) => setTimeout(r, CLEAR_MS + 30));
+    await vi.advanceTimersByTimeAsync(CLEAR_MS);
+    flushSync();
     expect(regions.polite).toBe('Link used. If Safe Exam Browser did not open, make a new run password.');
 
     // Transition used -> open (via make) -> expired on tab return.
     type(input, 'announce-password-2');
     form.dispatchEvent(new Event('submit', { cancelable: true }));
-    await settle();
-    serverRun = { made_at: Date.UTC(2026, 11, 20, 10, 2), file_token: '', file_token_expires_at: 0, file_expired: true };
+    await vi.advanceTimersByTimeAsync(0);
+    flushSync();
+    serverRun = { made_at: base + 60_000, file_token: '', file_token_expires_at: 0, file_expired: true };
     document.dispatchEvent(new Event('visibilitychange'));
-    await settle();
-    await new Promise((r) => setTimeout(r, CLEAR_MS + 30));
+    await vi.advanceTimersByTimeAsync(CLEAR_MS);
+    flushSync();
     expect(regions.polite).toBe('Link expired. If Safe Exam Browser did not open, make a new run password.');
   });
 
