@@ -438,4 +438,69 @@ describe('ContestPage SEB student states (H3)', () => {
     const leaveBtn = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Leave');
     expect(leaveBtn).toBeUndefined();
   });
+
+  it('refetches contest on visibilitychange when needsSEBRun is true and cleans up listener on unmount', async () => {
+    session.user = { ...BASE_USER };
+    session.status = 'signed-in';
+    vi.stubGlobal('EventSource', FakeEventSource);
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+
+    let contestGets = 0;
+    let accepted = false;
+    let ended = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/api/contests/week-6')) {
+          contestGets++;
+          return reply(
+            200,
+            makeContest({
+              accepted,
+              problems: accepted ? [{ label: 'A', title: 'A plus B', my_score: null, max_score: 100, my_submission_count: 0 }] : null,
+              ...(accepted ? { my_exam: { exits: 0, allowed: 2, ended, exempt: false } } : {}),
+            }),
+          );
+        }
+        if (url.endsWith('/api/contests/week-6/seb/run')) {
+          return reply(200, {
+            run: null,
+            reconnects_used: 0,
+            reconnect_limit: 2,
+            signed_in: accepted,
+          });
+        }
+        return reply(404, {});
+      }),
+    );
+
+    const target = mountPage();
+    await settle();
+    expect(target.textContent).toContain('Open in Safe Exam Browser');
+    const getsAfterMount = contestGets;
+
+    // Student started inside SEB, then returned to the browser tab.
+    accepted = true;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(contestGets).toBeGreaterThan(getsAfterMount);
+    expect(target.textContent).toContain('Rejoin in Safe Exam Browser');
+
+    // Exam ended early inside SEB, then student returned to the browser tab.
+    const getsBeforeEnd = contestGets;
+    ended = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(contestGets).toBeGreaterThan(getsBeforeEnd);
+    expect(target.textContent).toContain('Your exam has ended. Your submissions are saved.');
+
+    // Unmount removes the visibilitychange listener.
+    const getsBeforeUnmount = contestGets;
+    unmount(app!);
+    app = null;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(contestGets).toBe(getsBeforeUnmount);
+  });
 });

@@ -4,12 +4,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import SEBRunPanel from './SEBRunPanel.svelte';
+import { CLEAR_MS, hush, regions } from '../lib/announce.svelte';
 
 let app: Record<string, unknown> | null = null;
 
 afterEach(() => {
   if (app) unmount(app);
   app = null;
+  hush();
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
 });
@@ -162,5 +164,123 @@ describe('SEBRunPanel', () => {
     release(reply(500, { error: { code: 'internal', message: 'Server error' } }));
     await settle();
     expect(target.querySelector('#seb-run-password')).not.toBeNull();
+  });
+
+  it('ignores a stale refresh response that settles after make() created a newer run', async () => {
+    let runCalls = 0;
+    let releaseStaleRefresh!: (r: Response) => void;
+    const staleUsed = { made_at: Date.now() - 60_000, file_token: '', file_token_expires_at: 0, file_used: true };
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url.endsWith('/seb/run')) {
+        runCalls++;
+        if (runCalls === 1) return Promise.resolve(reply(200, { run: staleUsed }));
+        return new Promise<Response>((r) => {
+          releaseStaleRefresh = r;
+        });
+      }
+      return Promise.resolve(reply(201, {
+        made_at: Date.now(),
+        file_token: 'tok_fresh',
+        file_token_expires_at: Date.now() + 600_000,
+      }));
+    }));
+
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem' } });
+    await settle();
+    expect(target.textContent).toContain('Link used.');
+
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    expect(runCalls).toBe(2);
+
+    const input = target.querySelector<HTMLInputElement>('#seb-run-password')!;
+    const form = target.querySelector('form')!;
+    type(input, 'fresh-password-99');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+
+    expect(target.querySelector<HTMLAnchorElement>('a[href^="sebs://"]')?.getAttribute('href')).toContain('tok_fresh');
+
+    releaseStaleRefresh(reply(200, { run: staleUsed }));
+    await settle();
+
+    expect(target.querySelector<HTMLAnchorElement>('a[href^="sebs://"]')?.getAttribute('href')).toContain('tok_fresh');
+    expect(target.textContent).not.toContain('Link used.');
+  });
+
+  it('announces run password creation, link used, and link expired via polite()', async () => {
+    let serverRun: Record<string, unknown> | null = null;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/seb/run')) return reply(200, { run: serverRun });
+      const made = {
+        made_at: Date.UTC(2026, 11, 20, 10, 1),
+        file_token: 'tok_live',
+        file_token_expires_at: Date.now() + 600_000,
+      };
+      serverRun = made;
+      return reply(201, made);
+    }));
+
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem' } });
+    await settle();
+
+    const input = target.querySelector<HTMLInputElement>('#seb-run-password')!;
+    const form = target.querySelector('form')!;
+    type(input, 'announce-password-1');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+    await new Promise((r) => setTimeout(r, CLEAR_MS + 30));
+    expect(regions.polite).toContain('Run password made at');
+
+    // Transition open -> used on tab return.
+    serverRun = { made_at: Date.UTC(2026, 11, 20, 10, 1), file_token: '', file_token_expires_at: 0, file_used: true };
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    await new Promise((r) => setTimeout(r, CLEAR_MS + 30));
+    expect(regions.polite).toBe('Link used. If Safe Exam Browser did not open, make a new run password.');
+
+    // Transition used -> open (via make) -> expired on tab return.
+    type(input, 'announce-password-2');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+    serverRun = { made_at: Date.UTC(2026, 11, 20, 10, 2), file_token: '', file_token_expires_at: 0, file_expired: true };
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    await new Promise((r) => setTimeout(r, CLEAR_MS + 30));
+    expect(regions.polite).toBe('Link expired. If Safe Exam Browser did not open, make a new run password.');
+  });
+
+  it('moves focus to the open link after make() succeeds', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/seb/run')) return reply(200, { run: null });
+      return reply(201, {
+        made_at: Date.now(),
+        file_token: 'tok_focus',
+        file_token_expires_at: Date.now() + 600_000,
+      });
+    }));
+
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBRunPanel, { target, props: { slug: 'dsa-midsem' } });
+    await settle();
+
+    const input = target.querySelector<HTMLInputElement>('#seb-run-password')!;
+    const submitBtn = target.querySelector<HTMLButtonElement>('form.make button[type="submit"]')!;
+    const form = target.querySelector('form')!;
+    type(input, 'focus-password-1');
+    submitBtn.focus();
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await settle();
+
+    const link = target.querySelector<HTMLAnchorElement>('a[href^="sebs://"]');
+    expect(link).not.toBeNull();
+    expect(document.activeElement).toBe(link);
   });
 });

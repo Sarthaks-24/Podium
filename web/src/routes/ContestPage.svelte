@@ -482,6 +482,10 @@
     const onFullscreen = () => (fullscreen = !!document.fullscreenElement);
     onFullscreen();
     document.addEventListener('fullscreenchange', onFullscreen);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && needsSEBRun) refetchSoon(0);
+    };
+    document.addEventListener('visibilitychange', onVisible);
     if (typeof BroadcastChannel !== 'undefined') {
       try {
         channel = new BroadcastChannel(`podium-contest:${slug}`);
@@ -497,6 +501,7 @@
     return () => {
       stopTicker();
       document.removeEventListener('fullscreenchange', onFullscreen);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   });
 

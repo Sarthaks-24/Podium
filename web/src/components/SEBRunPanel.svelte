@@ -11,8 +11,9 @@
   Props: slug (the contest's slug), mode ('start' | 'rejoin', default 'start').
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import MonoDigits from './MonoDigits.svelte';
+  import { polite } from '../lib/announce.svelte';
   import { errorText, getJSON, sendJSON } from '../lib/api';
   import { formatDayTime } from '../lib/format';
   import {
@@ -20,6 +21,7 @@
     sebOpenLink,
     sebReconnectsLeft,
     sebReconnectsLine,
+    type SEBLinkState,
     type SEBStudentRun,
   } from '../lib/seb';
   import { ticker, useTicker } from '../lib/ticker.svelte';
@@ -37,6 +39,8 @@
   let reconnectsUsed = $state(0);
   let reconnectLimit = $state(2);
   let signedIn = $state(false);
+  let openLinkEl: HTMLAnchorElement | undefined = $state();
+  let reqId = 0;
 
   const api = $derived(`/api/contests/${encodeURIComponent(slug)}/seb`);
   const length = $derived([...password].length);
@@ -46,11 +50,24 @@
   const showReconnects = $derived(mode === 'rejoin' || signedIn);
   const outOfReconnects = $derived(showReconnects && reconnectsLeft === 0);
 
+  let prevLinkState: SEBLinkState | null = null;
+  $effect(() => {
+    if (!loaded) return;
+    const next = linkState;
+    if (prevLinkState !== null && prevLinkState !== next) {
+      if (next === 'used') polite('Link used. If Safe Exam Browser did not open, make a new run password.');
+      else if (next === 'expired') polite('Link expired. If Safe Exam Browser did not open, make a new run password.');
+    }
+    prevLinkState = next;
+  });
+
   async function refresh() {
     if (checking) return;
+    const id = ++reqId;
     checking = true;
     try {
       const out = await getJSON<SEBStudentRun>(`${api}/run`);
+      if (id !== reqId || busy) return;
       run = out.run ?? null;
       if (typeof out.reconnects_used === 'number') reconnectsUsed = out.reconnects_used;
       if (typeof out.reconnect_limit === 'number') reconnectLimit = out.reconnect_limit;
@@ -83,6 +100,7 @@
       error = `Use ${MIN} to ${MAX} characters.`;
       return;
     }
+    ++reqId;
     busy = true;
     error = '';
     try {
@@ -93,6 +111,14 @@
         file_token_expires_at: out.file_token_expires_at ?? 0,
       };
       password = '';
+      prevLinkState = sebLinkState(run, ticker.now);
+      polite(
+        out.file_token
+          ? `Run password made at ${formatDayTime(out.made_at)}. This link works once and for 10 minutes.`
+          : `Run password made at ${formatDayTime(out.made_at)}.`,
+      );
+      await tick();
+      openLinkEl?.focus();
     } catch (err) {
       error = errorText(err);
     } finally {
@@ -127,19 +153,19 @@
 
       {#if linkState === 'open' && openLink}
         <p>
-          <a class="btn btn-primary" href={openLink}>
+          <a class="btn btn-primary" href={openLink} bind:this={openLinkEl}>
             {mode === 'rejoin' ? 'Reopen in Safe Exam Browser' : 'Open in Safe Exam Browser'}
           </a>
         </p>
-        <p class="muted small" aria-live="polite">
+        <p class="muted small">
           {#if run}
             Run password made at <MonoDigits text={formatDayTime(run.made_at)} />. This link works once and for 10 minutes. If Safe Exam Browser does not open, make a new run password below. If it still fails, ask room staff for the file.
           {/if}
         </p>
       {:else if linkState === 'used'}
-        <p class="link-notice" role="status">Link used. If Safe Exam Browser did not open, make a new run password.</p>
+        <p class="link-notice">Link used. If Safe Exam Browser did not open, make a new run password.</p>
       {:else if linkState === 'expired'}
-        <p class="link-notice" role="status">Link expired. If Safe Exam Browser did not open, make a new run password.</p>
+        <p class="link-notice">Link expired. If Safe Exam Browser did not open, make a new run password.</p>
       {/if}
 
       <form class="make" onsubmit={make} novalidate>
@@ -157,7 +183,7 @@
       </form>
 
       {#if run && linkState !== 'open'}
-        <p class="muted small" aria-live="polite">
+        <p class="muted small">
           Run password made at <MonoDigits text={formatDayTime(run.made_at)} />. A new run password replaces it.
         </p>
       {/if}

@@ -9,6 +9,13 @@ test('ticker ticks and SSE reloads never detach or drop clicks after reload', as
   const api = await contests.mockApi(page, { who: 'student', phase: 'ready', seb: true });
   let runState: Record<string, unknown> | null = null;
   let postCount = 0;
+  let contestGets = 0;
+
+  page.on('response', (res) => {
+    if (res.request().method() === 'GET' && new URL(res.url()).pathname === '/api/contests/week-6') {
+      contestGets++;
+    }
+  });
 
   await page.route('**/api/contests/week-6/seb/run', (route) =>
     contests.json(route, 200, { run: runState, reconnects_used: 0, reconnect_limit: 2, signed_in: false }),
@@ -35,10 +42,13 @@ test('ticker ticks and SSE reloads never detach or drop clicks after reload', as
     w.__helpBtn = document.querySelector('button.help-link');
   });
 
+  const before = contestGets;
+  const timerBefore = await page.getByRole('timer').textContent();
   api.stream.push({ type: 'contest', data: { contest: 'week-6' } });
   api.stream.push({ type: 'announcement', data: { contest: 'week-6' } });
   api.stream.push({ type: 'seb_waiver', data: { contest: 'week-6', scope: 'contest' } });
-  await page.waitForTimeout(2500);
+  await expect.poll(() => contestGets, { timeout: 6000 }).toBeGreaterThan(before);
+  await expect.poll(() => page.getByRole('timer').textContent(), { timeout: 3000 }).not.toBe(timerBefore);
 
   const sameNodes = await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>;
