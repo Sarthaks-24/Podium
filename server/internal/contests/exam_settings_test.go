@@ -83,6 +83,62 @@ func TestForgetRemovesExamRows(t *testing.T) {
 	}
 }
 
+func TestForgetRemovesSEBRows(t *testing.T) {
+	r, c := sebRig(t, nil)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := r.svc.DB.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO users (id, email, name, role, created_at) VALUES (9, 'ana@college.edu', 'Ana', 'student', 0)`)
+	exec(`INSERT INTO seb_runs (contest_id, user_id, password, file_token, file_token_expires_at, made_at, client_hash, user_agent) VALUES
+		(?, 9, 'ana-secret-pw', 'ana-file-tok', 999999, 5, 'h-ana', 'SEB/3.10'),
+		(?, 2, 'asha-secret-pw', 'asha-file-tok', 999999, 5, 'h-asha', 'SEB/3.10')`, c.ID, c.ID)
+	exec(`INSERT INTO seb_students (contest_id, user_id, last_seen_at, reconnects_used) VALUES (?, 9, 5, 1), (?, 2, 5, 0)`, c.ID, c.ID)
+	exec(`INSERT INTO seb_waivers (contest_id, user_id, granted_by, granted_at, reason) VALUES
+		(?, 9, 1, 5, 'Ana laptop issue'),
+		(?, 2, 1, 5, 'Asha laptop issue'),
+		(?, NULL, 1, 5, 'Contest-wide turn off')`, c.ID, c.ID, c.ID)
+	exec(`INSERT INTO seb_flags (contest_id, user_id, kind, detail, client_hash, created_at) VALUES
+		(?, 9, 'seb_environment', 'missing key', 'h-ana', 5),
+		(?, 2, 'seb_environment', 'missing key', 'h-asha', 5),
+		(?, NULL, 'seb_not_in_seb', 'plain browser', 'h-anon', 5)`, c.ID, c.ID, c.ID)
+	exec(`INSERT INTO seb_file_fetches (contest_id, user_id, method, outcome, user_agent, at) VALUES
+		(?, 9, 'GET', 'served', 'SEB/3.10', 5),
+		(?, 2, 'GET', 'served', 'SEB/3.10', 5)`, c.ID, c.ID)
+
+	ctx := auth.WithActor(context.Background(), auth.Actor{ID: 1, Email: "owner@college.edu", Role: auth.Owner})
+	a := &auth.Service{DB: r.svc.DB, OwnerEmail: "owner@college.edu", Now: func() time.Time { return *r.now }}
+	if _, err := a.Forget(ctx, "ana@college.edu", true, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, tbl := range []string{"seb_runs", "seb_students", "seb_waivers", "seb_flags", "seb_file_fetches"} {
+		if n := count(t, r, `SELECT count(*) FROM `+tbl+` WHERE user_id = 9`); n != 0 {
+			t.Errorf("%s has %d rows left for forgotten user, want 0", tbl, n)
+		}
+	}
+	if n := count(t, r, `SELECT count(*) FROM seb_runs WHERE password = 'ana-secret-pw' OR file_token = 'ana-file-tok'`); n != 0 {
+		t.Errorf("forgotten user's SEB secrets remain in seb_runs: %d", n)
+	}
+	// Other students and contest-level rows remain untouched.
+	if n := count(t, r, `SELECT count(*) FROM seb_runs WHERE user_id = 2 AND password = 'asha-secret-pw'`); n != 1 {
+		t.Errorf("other student's seb_runs changed: %d", n)
+	}
+	if n := count(t, r, `SELECT count(*) FROM seb_students WHERE user_id = 2`); n != 1 {
+		t.Errorf("other student's seb_students changed: %d", n)
+	}
+	if n := count(t, r, `SELECT count(*) FROM seb_waivers`); n != 2 {
+		t.Errorf("remaining seb_waivers = %d, want 2", n)
+	}
+	if n := count(t, r, `SELECT count(*) FROM seb_flags`); n != 2 {
+		t.Errorf("remaining seb_flags = %d, want 2", n)
+	}
+	if n := count(t, r, `SELECT count(*) FROM seb_file_fetches WHERE user_id = 2`); n != 1 {
+		t.Errorf("other student's seb_file_fetches changed: %d", n)
+	}
+}
+
 func TestExamModeCannotTurnOnAfterStart(t *testing.T) {
 	r := newSvc(t)
 	c := r.contest(t, nil)

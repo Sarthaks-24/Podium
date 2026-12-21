@@ -117,6 +117,11 @@ func (s *Service) Forget(ctx context.Context, email string, apply, allowOwner bo
 		{"exam exits", "DELETE FROM exam_exits WHERE user_id = ?", []any{r.UserID}},
 		{"exam signs", "DELETE FROM exam_signals WHERE user_id = ?", []any{r.UserID}},
 		{"exam flags", "DELETE FROM exam_flags WHERE user_id = ?", []any{r.UserID}},
+		{"seb runs", "DELETE FROM seb_runs WHERE user_id = ?", []any{r.UserID}},
+		{"seb students", "DELETE FROM seb_students WHERE user_id = ?", []any{r.UserID}},
+		{"seb waivers", "DELETE FROM seb_waivers WHERE user_id = ?", []any{r.UserID}},
+		{"seb flags", "DELETE FROM seb_flags WHERE user_id = ?", []any{r.UserID}},
+		{"seb file fetches", "DELETE FROM seb_file_fetches WHERE user_id = ?", []any{r.UserID}},
 		{"browser hashes on submissions", "UPDATE submissions SET client_hash = '' WHERE user_id = ? AND client_hash <> ''", []any{r.UserID}},
 		// An extension's reason can be an accommodation, which is
 		// health data.
