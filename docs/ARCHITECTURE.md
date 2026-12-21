@@ -1010,7 +1010,7 @@ Organisers are trusted staff across the whole problem bank: any organiser can re
 
 | Choice | Why |
 |---|---|
-| A contest can require Safe Exam Browser (SEB). Students sign in inside SEB with their college email and a one-use run password made in their normal browser. The session is scoped to that contest (`scope_contest_id`) and reaches only its exam routes | SEB has no other tabs, so Google sign-in cannot run inside it. One-use passwords stay safe even when typed in a shared room |
+| A contest can require Safe Exam Browser (SEB), chosen under Exam options ("Where students sit it"). Requiring SEB requires `exam_mode` on (the server refuses `seb_required` with `exam_mode` off, V300-92). Students sign in inside SEB with their college email and a one-use run password made in their normal browser. The session is scoped to that contest (`scope_contest_id`) and reaches only its exam routes | SEB is the exam, not a separate mode beside it. SEB has no other tabs, so Google sign-in cannot run inside it. One-use passwords stay safe even when typed in a shared room |
 | SEB clears cookies on every launch, so every relaunch needs a new run password (V300-42). Answers stay on the server | Measured on both Windows and macOS |
 | No SEB heartbeat route. A SEB stream is the student's own event stream opened with a SEB tag; it counts as lost after 75 s without one and `last_seen_at` is written when it closes. State is read lazily, with no goroutine (V300-56) | Reuses the 25 s tick; keeps memory low on the 2 GB VM |
 | The server learns of an exit only when heartbeats stop. Staff copy says "heartbeats stopped at T", never "quit" (V300-43) | SEB intercepts the quit URL, so a quit, a crash and a Wi-Fi drop look the same to the server |

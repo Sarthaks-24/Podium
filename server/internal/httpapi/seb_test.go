@@ -19,6 +19,7 @@ func TestSEBGateWaiversAndSSE(t *testing.T) {
 	pa := s.importProblem(owner, "plus-seb")
 	start := time.Now().Add(time.Hour).Truncate(time.Minute)
 	id := s.createContest(owner, "seb-exam", start, map[string]int64{"A": pa}, map[string]any{
+		"exam_mode":    true,
 		"seb_required": true,
 	})
 	// Plant secret values to confirm they never leak in contest JSON or exports.
@@ -114,9 +115,12 @@ func TestSEBGateWaiversAndSSE(t *testing.T) {
 	if code, out := asha.do("GET", "/api/contests/seb-exam/problems/A", nil, ""); code != 200 {
 		t.Fatalf("asha workspace in browser mode: %d %v", code, out)
 	}
-	if code, out := asha.do("POST", "/api/contests/seb-exam/problems/A/submit", map[string]any{
+	if code, out := asha.do("POST", "/api/contests/seb-exam/exam/window", map[string]any{"window_id": "w1"}, s.srv.URL); code != 200 {
+		t.Fatalf("asha claim window in browser mode: %d %v", code, out)
+	}
+	if code, out := asha.doWindow("POST", "/api/contests/seb-exam/problems/A/submit", "w1", map[string]any{
 		"language": "cpp17", "source": "correct", "client_key": "k-asha-1",
-	}, s.srv.URL); code != 202 {
+	}); code != 202 {
 		t.Fatalf("asha submit in browser mode: %d %v", code, out)
 	}
 	// Ravi is still blocked.
@@ -241,6 +245,7 @@ func TestSEBGateDoesNotLeakUnpublishedSlug(t *testing.T) {
 		"title":        "Hidden SEB",
 		"starts_at":    start.UnixMilli(),
 		"ends_at":      start.Add(2 * time.Hour).UnixMilli(),
+		"exam_mode":    true,
 		"seb_required": true,
 	}, s.srv.URL)
 	if code != 201 {
@@ -250,5 +255,65 @@ func TestSEBGateDoesNotLeakUnpublishedSlug(t *testing.T) {
 	s.at(start, 5)
 	if code, out := asha.do("POST", "/api/contests/"+slug+"/start", map[string]any{"accept_honour": true}, s.srv.URL); code != 404 {
 		t.Fatalf("unpublished SEB contest start: %d %v, want 404", code, out)
+	}
+}
+
+func TestSEBRequiredRefusedWithoutExamMode(t *testing.T) {
+	s := newSite(t)
+	owner := s.signedIn("owner@college.edu", "Owner")
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+
+	// POST with seb_required true and exam_mode off is refused.
+	code, out := owner.do("POST", "/api/admin/contests", map[string]any{
+		"title":        "SEB Without Exam",
+		"starts_at":    start.UnixMilli(),
+		"ends_at":      start.Add(2 * time.Hour).UnixMilli(),
+		"seb_required": true,
+		"exam_mode":    false,
+	}, s.srv.URL)
+	if code != 400 {
+		t.Fatalf("POST seb_required without exam_mode: %d %v, want 400", code, out)
+	}
+
+	// POST with seb_required true and exam_mode true succeeds.
+	code, created := owner.do("POST", "/api/admin/contests", map[string]any{
+		"title":        "SEB Exam",
+		"starts_at":    start.UnixMilli(),
+		"ends_at":      start.Add(2 * time.Hour).UnixMilli(),
+		"seb_required": true,
+		"exam_mode":    true,
+	}, s.srv.URL)
+	if code != 201 || created["exam_mode"] != true || created["seb_required"] != true {
+		t.Fatalf("POST seb_required with exam_mode: %d %v", code, created)
+	}
+	id := int64(created["id"].(float64))
+
+	// PUT turning exam_mode off while seb_required stays true is refused.
+	if code, out := owner.do("PUT", fmt.Sprintf("/api/admin/contests/%d", id), map[string]any{
+		"exam_mode": false,
+	}, s.srv.URL); code != 400 {
+		t.Fatalf("PUT exam_mode false while seb_required true: %d %v, want 400", code, out)
+	}
+
+	// Plain contest: PUT seb_required true without exam_mode is refused; with exam_mode true succeeds.
+	code, plain := owner.do("POST", "/api/admin/contests", map[string]any{
+		"title":     "Plain Contest",
+		"starts_at": start.UnixMilli(),
+		"ends_at":   start.Add(2 * time.Hour).UnixMilli(),
+	}, s.srv.URL)
+	if code != 201 {
+		t.Fatalf("create plain: %d %v", code, plain)
+	}
+	plainID := int64(plain["id"].(float64))
+	if code, out := owner.do("PUT", fmt.Sprintf("/api/admin/contests/%d", plainID), map[string]any{
+		"seb_required": true,
+	}, s.srv.URL); code != 400 {
+		t.Fatalf("PUT seb_required without exam_mode: %d %v, want 400", code, out)
+	}
+	if code, out := owner.do("PUT", fmt.Sprintf("/api/admin/contests/%d", plainID), map[string]any{
+		"exam_mode":    true,
+		"seb_required": true,
+	}, s.srv.URL); code != 200 || out["exam_mode"] != true || out["seb_required"] != true {
+		t.Fatalf("PUT seb_required with exam_mode: %d %v", code, out)
 	}
 }

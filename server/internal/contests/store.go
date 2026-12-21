@@ -415,6 +415,9 @@ func (e *Edit) check() FieldErrors {
 	if e.Exam.ExamMode {
 		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy = true, true, true, true
 	}
+	if e.SEBRequired && !e.Exam.ExamMode {
+		errs["seb_required"] = "Safe Exam Browser requires exam mode."
+	}
 	if e.Audience == "" {
 		e.Audience = AudienceEveryone
 	}

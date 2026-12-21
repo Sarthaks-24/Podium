@@ -799,11 +799,11 @@ Only one pack import, test replacement or pack download runs at a time; a second
 
 ### Safe Exam Browser options (v3.0.0)
 
-A contest can require Safe Exam Browser (SEB) on the contest form. The options can change until the contest starts and are locked after that.
+Under Exam options on the contest form, turning on Exam mode lets you choose where students sit it: Browser (full screen tracking) or Safe Exam Browser. Choosing Safe Exam Browser turns exam mode on and hides the browser-only full screen exit options. The server refuses Safe Exam Browser with exam mode off. These options can change until the contest starts and are locked after that.
 
 | Option | Meaning |
 |---|---|
-| Require Safe Exam Browser | Students sit the exam only inside SEB, signing in with a run password |
+| Where students sit it: Safe Exam Browser | Students sit the exam only inside SEB, signing in with a run password |
 | Block virtual machines | On by default. Written into the file. Not yet verified on real hardware |
 | Allow a second screen | Off by default |
 | Allow copy and paste with other apps | Off by default. Paste inside the exam still follows the exam rules |

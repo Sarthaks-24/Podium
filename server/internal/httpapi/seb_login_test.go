@@ -44,7 +44,7 @@ func newSEBSite(t *testing.T) *sebSite {
 	ravi := s.signedIn("ravi@college.edu", "Ravi Kumar")
 	pa := s.importProblem(owner, "plus-seb")
 	start := time.Now().Add(time.Hour).Truncate(time.Minute)
-	id := s.createContest(owner, "seb-exam", start, map[string]int64{"A": pa}, map[string]any{"seb_required": true})
+	id := s.createContest(owner, "seb-exam", start, map[string]int64{"A": pa}, map[string]any{"exam_mode": true, "seb_required": true})
 	if _, err := s.db.Exec(`UPDATE contests SET seb_master_code = ?, seb_quit_path = ? WHERE id = ?`, testMasterCode, testQuitPath, id); err != nil {
 		t.Fatal(err)
 	}

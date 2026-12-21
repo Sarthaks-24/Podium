@@ -10,7 +10,7 @@ import (
 
 func examEdit(c *Contest, mutate func(*Edit)) Edit {
 	e := Edit{Title: c.Title, StartsAt: c.Schedule.StartsAt, EndsAt: c.Schedule.EndsAt, PracticeAfterEnd: true, MinGapS: 30,
-		MaxPerProblem: 15, Languages: c.Languages, FreezeMinutes: 30, Exam: c.Exam}
+		MaxPerProblem: 15, Languages: c.Languages, FreezeMinutes: 30, Exam: c.Exam, SEBRequired: c.SEBRequired}
 	mutate(&e)
 	return e
 }

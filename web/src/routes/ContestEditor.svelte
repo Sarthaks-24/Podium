@@ -399,7 +399,7 @@
       count_focus: c.count_focus ?? false,
       block_paste: c.block_paste ?? false,
       block_copy: c.block_copy ?? false,
-      exam_mode: c.exam_mode ?? false,
+      exam_mode: Boolean(c.exam_mode || c.seb_required),
       exam_exit_limit: c.exam_exit_limit ?? 3,
       exam_on_limit: c.exam_on_limit ?? 'end',
       panel_mode: c.panel_mode ?? 'flag',
@@ -948,10 +948,11 @@
       form.practice_after_end ? 'practice after the end' : 'no practice after the end',
       ...(form.hold_reveal ? ['results hidden until you reveal them'] : []),
       ...(form.locked_code !== 'shown' ? [`locked code ${form.locked_code}`] : []),
-      ...(form.seb_required ? ['Safe Exam Browser required'] : []),
       ...(form.exam_mode
         ? [
-            `exam mode (side panel check: ${form.panel_mode === 'cover' ? 'block and flag' : form.panel_mode === 'off' ? 'off' : 'flag for review'}, incoming flags: ${form.flag_policy === 'approve' ? 'approve automatically' : form.flag_policy === 'decline' ? 'disagree automatically' : 'review each flag'})`,
+            form.seb_required
+              ? `exam mode (Safe Exam Browser, incoming flags: ${form.flag_policy === 'approve' ? 'approve automatically' : form.flag_policy === 'decline' ? 'disagree automatically' : 'review each flag'})`
+              : `exam mode (side panel check: ${form.panel_mode === 'cover' ? 'block and flag' : form.panel_mode === 'off' ? 'off' : 'flag for review'}, incoming flags: ${form.flag_policy === 'approve' ? 'approve automatically' : form.flag_policy === 'decline' ? 'disagree automatically' : 'review each flag'})`,
           ]
         : EXAM.some((x) => form?.[x.key])
           ? [`exam options: ${EXAM.filter((x) => form?.[x.key]).map((x) => x.label.toLowerCase()).join(', ')}`]
@@ -1412,167 +1413,213 @@
             <fieldset class="group">
               <legend>Exam options</legend>
               <p class="field-help">All off for an ordinary contest. Students read which ones are on before they start.</p>
-              <label class="choice">
+              <label class="choice" class:off={startedOrOver}>
                 <input
                   type="checkbox"
                   checked={form.exam_mode}
                   disabled={startedOrOver}
                   aria-describedby="f-exam_mode-help"
                   onchange={(e) => {
-                    if (form) form.exam_mode = e.currentTarget.checked;
-                    change(['exam_mode'], true);
+                    if (!form) return;
+                    const on = e.currentTarget.checked;
+                    form.exam_mode = on;
+                    if (!on && form.seb_required) {
+                      form.seb_required = false;
+                      change(['exam_mode', 'seb_required'], true);
+                    } else {
+                      change(['exam_mode'], true);
+                    }
                   }}
                 />
                 Exam mode
               </label>
               <p id="f-exam_mode-help" class="field-help exam-help">
-                Full screen, tab counting and no paste or copy, with an exit limit. It cannot change once the contest starts.
+                Full screen tracking in the browser, or Safe Exam Browser. It cannot change once the contest starts.
               </p>
               {@render err('exam_mode')}
               {#if form.exam_mode}
-                <div class="grid">
-                  <div class="field">
-                    <label for="f-exam_exit_limit">Exits allowed</label>
-                    <input
-                      id="f-exam_exit_limit"
-                      class="input mono"
-                      type="number"
-                      min="0"
-                      max="20"
-                      inputmode="numeric"
-                      disabled={startedOrOver}
-                      bind:value={form.exam_exit_limit}
-                      oninput={() => change(['exam_exit_limit'])}
-                      onchange={saveNow}
-                      aria-invalid={fields.exam_exit_limit ? 'true' : undefined}
-                      aria-describedby={fields.exam_exit_limit ? 'f-exam_exit_limit-error' : undefined}
-                    />
-                    {@render err('exam_exit_limit')}
-                  </div>
-                  <div class="field">
-                    <label for="f-exam_on_limit">When the limit is passed</label>
-                    <select
-                      id="f-exam_on_limit"
-                      class="select"
-                      bind:value={form.exam_on_limit}
-                      onchange={() => change(['exam_on_limit'], true)}
-                    >
-                      <option value="end">End the attempt</option>
-                      <option value="record">Only record</option>
-                    </select>
-                    {@render err('exam_on_limit')}
-                  </div>
-                  <div class="field">
-                    <label for="f-panel_mode">Side panel check</label>
-                    <select
-                      id="f-panel_mode"
-                      class="select"
-                      bind:value={form.panel_mode}
-                      onchange={() => change(['panel_mode'], true)}
-                    >
-                      <option value="flag">Flag for review</option>
-                      <option value="cover">Block and flag</option>
-                      <option value="off">Off</option>
-                    </select>
-                    {@render err('panel_mode')}
-                  </div>
-                  <div class="field">
-                    <label for="f-flag_policy">Incoming flags</label>
-                    <select
-                      id="f-flag_policy"
-                      class="select"
-                      bind:value={form.flag_policy}
-                      onchange={() => change(['flag_policy'], true)}
-                    >
-                      <option value="review">Review each flag</option>
-                      <option value="approve">Approve automatically</option>
-                      <option value="decline">Disagree automatically</option>
-                    </select>
-                    {@render err('flag_policy')}
-                  </div>
-                </div>
-              {/if}
-              {#each EXAM as x (x.key)}
-                <label class="choice">
-                  <input
-                    type="checkbox"
-                    checked={form.exam_mode || form[x.key]}
-                    disabled={form.exam_mode}
-                    aria-describedby="f-{x.key}-help"
-                    onchange={(e) => {
-                      if (form) form[x.key] = e.currentTarget.checked;
-                      change([x.key], true);
-                    }}
-                  />
-                  {x.label}
-                </label>
-                <p id="f-{x.key}-help" class="field-help exam-help">{form.exam_mode ? 'Set by exam mode' : x.help}</p>
-              {/each}
-            </fieldset>
-
-            <fieldset class="group">
-              <legend>Safe Exam Browser</legend>
-              <label class="choice" class:off={startedOrOver}>
-                <input
-                  type="checkbox"
-                  checked={form.seb_required}
-                  disabled={startedOrOver}
-                  aria-describedby="f-seb_required-help{fields.seb_required ? ' f-seb_required-error' : ''}"
-                  onchange={(e) => {
-                    if (form) form.seb_required = e.currentTarget.checked;
-                    change(['seb_required'], true);
-                  }}
-                />
-                Require Safe Exam Browser
-              </label>
-              <p id="f-seb_required-help" class="field-help exam-help">
-                {#if startedOrOver}
-                  Locked: this cannot change after the contest starts. You can still turn it off for everyone during the exam.
-                {:else}
-                  Students sit the exam in Safe Exam Browser on Windows or macOS. You can still turn it off for everyone during the exam.
-                {/if}
-              </p>
-              {@render err('seb_required')}
-              {#if form.seb_required}
-                {#each SEB_OPTIONS as x (x.key)}
+                <div class="exam-where" role="radiogroup" aria-labelledby="f-seb_required-label" aria-describedby="f-seb_required-help{fields.seb_required ? ' f-seb_required-error' : ''}">
+                  <p id="f-seb_required-label" class="sub-label">Where students sit it</p>
                   <label class="choice" class:off={startedOrOver}>
                     <input
-                      type="checkbox"
-                      checked={form.seb_settings[x.key]}
+                      type="radio"
+                      name="exam_where"
+                      value="browser"
+                      checked={!form.seb_required}
                       disabled={startedOrOver}
-                      aria-describedby="f-seb-{x.key}-help"
+                      onchange={() => {
+                        if (!form) return;
+                        form.seb_required = false;
+                        change(['seb_required'], true);
+                      }}
+                    />
+                    Browser (full screen tracking)
+                  </label>
+                  <label class="choice" class:off={startedOrOver}>
+                    <input
+                      type="radio"
+                      name="exam_where"
+                      value="seb"
+                      checked={form.seb_required}
+                      disabled={startedOrOver}
+                      onchange={() => {
+                        if (!form) return;
+                        form.exam_mode = true;
+                        form.seb_required = true;
+                        change(['exam_mode', 'seb_required'], true);
+                      }}
+                    />
+                    Safe Exam Browser
+                  </label>
+                  <p id="f-seb_required-help" class="field-help">
+                    {#if startedOrOver}
+                      Locked: this cannot change after the contest starts.{form.seb_required ? ' You can still turn Safe Exam Browser off for everyone during the exam.' : ''}
+                    {:else if form.seb_required}
+                      Students sit the exam in Safe Exam Browser on Windows or macOS. You can still turn it off for everyone during the exam.
+                    {:else}
+                      Students sit the exam in their normal browser with full screen tracking, tab counting and no paste or copy.
+                    {/if}
+                  </p>
+                  {@render err('seb_required')}
+                </div>
+
+                {#if form.seb_required}
+                  <div class="grid">
+                    <div class="field">
+                      <label for="f-flag_policy">Incoming flags</label>
+                      <select
+                        id="f-flag_policy"
+                        class="select"
+                        bind:value={form.flag_policy}
+                        onchange={() => change(['flag_policy'], true)}
+                      >
+                        <option value="review">Review each flag</option>
+                        <option value="approve">Approve automatically</option>
+                        <option value="decline">Disagree automatically</option>
+                      </select>
+                      {@render err('flag_policy')}
+                    </div>
+                  </div>
+                  {#each SEB_OPTIONS as x (x.key)}
+                    <label class="choice" class:off={startedOrOver}>
+                      <input
+                        type="checkbox"
+                        checked={form.seb_settings[x.key]}
+                        disabled={startedOrOver}
+                        aria-describedby="f-seb-{x.key}-help"
+                        onchange={(e) => {
+                          if (form) form.seb_settings = { ...form.seb_settings, [x.key]: e.currentTarget.checked };
+                          change(['seb_settings'], true);
+                        }}
+                      />
+                      {x.label}
+                      {#if x.unverified}<Badge tone="part">Not verified</Badge>{/if}
+                    </label>
+                    <p id="f-seb-{x.key}-help" class="field-help exam-help">{x.help}</p>
+                  {/each}
+                  {@render err('seb_settings')}
+                  <h3 class="seb-sub">Master code</h3>
+                  <p class="field-help">Quits Safe Exam Browser for any student. Mid-exam, a student leaves Safe Exam Browser only through its quit icon with the master code typed by staff, or when the server or Wi-Fi is down. Fixed from the first time the contest file is downloaded.</p>
+                  <p class="seb-master">
+                    {#if masterCode}
+                      <span class="seb-code">{masterCode}</span>
+                    {:else}
+                      <button class="btn btn-quiet btn-compact" type="button" disabled={masterBusy} onclick={showMasterCode}>Show master code</button>
+                      <span class="muted small">Showing it is logged.</span>
+                    {/if}
+                  </p>
+                  {#if masterError}<p class="field-error" role="alert">{masterError}</p>{/if}
+                  <p>
+                    <a
+                      class="btn btn-secondary"
+                      href="/api/admin/contests/{contest.id}/seb/file"
+                      download="{contest.slug}.seb"
+                      onclick={() => (sebDownloadLine = `Downloading ${contest?.slug}.seb to your browser's downloads. Share it only with the student who needs it.`)}
+                      ><Icon name="download" /> Download contest file for a student</a
+                    >
+                  </p>
+                  <p class="field-help" aria-live="polite">{sebDownloadLine}</p>
+                {:else}
+                  <div class="grid">
+                    <div class="field">
+                      <label for="f-exam_exit_limit">Exits allowed</label>
+                      <input
+                        id="f-exam_exit_limit"
+                        class="input mono"
+                        type="number"
+                        min="0"
+                        max="20"
+                        inputmode="numeric"
+                        disabled={startedOrOver}
+                        bind:value={form.exam_exit_limit}
+                        oninput={() => change(['exam_exit_limit'])}
+                        onchange={saveNow}
+                        aria-invalid={fields.exam_exit_limit ? 'true' : undefined}
+                        aria-describedby={fields.exam_exit_limit ? 'f-exam_exit_limit-error' : undefined}
+                      />
+                      {@render err('exam_exit_limit')}
+                    </div>
+                    <div class="field">
+                      <label for="f-exam_on_limit">When the limit is passed</label>
+                      <select
+                        id="f-exam_on_limit"
+                        class="select"
+                        bind:value={form.exam_on_limit}
+                        onchange={() => change(['exam_on_limit'], true)}
+                      >
+                        <option value="end">End the attempt</option>
+                        <option value="record">Only record</option>
+                      </select>
+                      {@render err('exam_on_limit')}
+                    </div>
+                    <div class="field">
+                      <label for="f-panel_mode">Side panel check</label>
+                      <select
+                        id="f-panel_mode"
+                        class="select"
+                        bind:value={form.panel_mode}
+                        onchange={() => change(['panel_mode'], true)}
+                      >
+                        <option value="flag">Flag for review</option>
+                        <option value="cover">Block and flag</option>
+                        <option value="off">Off</option>
+                      </select>
+                      {@render err('panel_mode')}
+                    </div>
+                    <div class="field">
+                      <label for="f-flag_policy">Incoming flags</label>
+                      <select
+                        id="f-flag_policy"
+                        class="select"
+                        bind:value={form.flag_policy}
+                        onchange={() => change(['flag_policy'], true)}
+                      >
+                        <option value="review">Review each flag</option>
+                        <option value="approve">Approve automatically</option>
+                        <option value="decline">Disagree automatically</option>
+                      </select>
+                      {@render err('flag_policy')}
+                    </div>
+                  </div>
+                {/if}
+              {/if}
+              {#if !form.seb_required}
+                {#each EXAM as x (x.key)}
+                  <label class="choice">
+                    <input
+                      type="checkbox"
+                      checked={form.exam_mode || form[x.key]}
+                      disabled={form.exam_mode}
+                      aria-describedby="f-{x.key}-help"
                       onchange={(e) => {
-                        if (form) form.seb_settings = { ...form.seb_settings, [x.key]: e.currentTarget.checked };
-                        change(['seb_settings'], true);
+                        if (form) form[x.key] = e.currentTarget.checked;
+                        change([x.key], true);
                       }}
                     />
                     {x.label}
-                    {#if x.unverified}<Badge tone="part">Not verified</Badge>{/if}
                   </label>
-                  <p id="f-seb-{x.key}-help" class="field-help exam-help">{x.help}</p>
+                  <p id="f-{x.key}-help" class="field-help exam-help">{form.exam_mode ? 'Set by exam mode' : x.help}</p>
                 {/each}
-                {@render err('seb_settings')}
-                <h3 class="seb-sub">Master code</h3>
-                <p class="field-help">Quits Safe Exam Browser for any student. Mid-exam, a student leaves Safe Exam Browser only through its quit icon with the master code typed by staff, or when the server or Wi-Fi is down. Fixed from the first time the contest file is downloaded.</p>
-                <p class="seb-master">
-                  {#if masterCode}
-                    <span class="seb-code">{masterCode}</span>
-                  {:else}
-                    <button class="btn btn-quiet btn-compact" type="button" disabled={masterBusy} onclick={showMasterCode}>Show master code</button>
-                    <span class="muted small">Showing it is logged.</span>
-                  {/if}
-                </p>
-                {#if masterError}<p class="field-error" role="alert">{masterError}</p>{/if}
-                <p>
-                  <a
-                    class="btn btn-secondary"
-                    href="/api/admin/contests/{contest.id}/seb/file"
-                    download="{contest.slug}.seb"
-                    onclick={() => (sebDownloadLine = `Downloading ${contest?.slug}.seb to your browser's downloads. Share it only with the student who needs it.`)}
-                    ><Icon name="download" /> Download contest file for a student</a
-                  >
-                </p>
-                <p class="field-help" aria-live="polite">{sebDownloadLine}</p>
               {/if}
             </fieldset>
 
@@ -1876,6 +1923,15 @@
     accent-color: var(--act);
   }
 
+  .exam-where {
+    display: grid;
+    gap: var(--space-1);
+    padding-left: var(--space-5);
+  }
+  .sub-label {
+    font-size: var(--fs-0);
+    font-weight: 500;
+  }
   .hold-help,
   .seb-sub {
     margin-block: var(--space-4) var(--space-1);
