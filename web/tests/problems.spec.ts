@@ -528,7 +528,7 @@ test('replacing tests uploads a zip and lists the new tests with their roles', a
   await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await confirm.getByRole('button', { name: 'Replace tests' }).click();
   await (await choosers.next()).setFiles(zipFile('tests.zip', 'zip'));
-  await expect(page.getByText('Replaced tests. 2 tests stored.')).toBeVisible();
+  await expect(toasts(page).getByText('Replaced tests. 2 tests stored.', { exact: true })).toBeVisible();
   // Roles come from the example and subtask lists as they stand (examples 1, 2).
   await expect(page.getByLabel('Role of test 2')).toHaveValue('example');
   await expect(tabOf(page, 'Tests')).toHaveText(/Tests\s*2/);
