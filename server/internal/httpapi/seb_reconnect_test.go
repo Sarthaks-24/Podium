@@ -45,8 +45,15 @@ func TestSEBWifiDropCostsNoReconnect(t *testing.T) {
 	openSEBStream(t, s, b)()
 	// The stream stops for ten minutes, then the same window comes back: no sign-in happens.
 	s.clock.set(s.clock.now().Add(10 * time.Minute))
+	defer openSEBStream(t, s, b)()
+	if code, out := b.do("GET", "/api/contests/seb-exam/problems/A", nil, ""); code != 200 {
+		t.Fatalf("exam route after Wi-Fi drop: %d %v", code, out)
+	}
 	if used, _ := s.reconnects(); used != 0 {
 		t.Fatalf("reconnects used = %d, want 0", used)
+	}
+	if got := s.flags(seb.FlagRelaunchNoPIN); got != 0 {
+		t.Fatalf("seb_relaunch_no_pin flags = %d, want 0", got)
 	}
 }
 

@@ -48,11 +48,15 @@ func sebStudentLoginTx(ctx context.Context, tx *sql.Tx, c *Contest, userID int64
 }
 
 func (s *Service) sebExitPlain(ctx context.Context, c *Contest, userID int64) (bool, error) {
-	st, err := s.StateAt(ctx, c, userID, s.now())
+	now := s.now()
+	st, err := s.StateAt(ctx, c, userID, now)
 	if err != nil {
 		return false, err
 	}
-	return st.Over, nil
+	if st.Ban != nil {
+		return false, nil
+	}
+	return !now.Before(st.Window.Ends) || st.EndedEarly, nil
 }
 
 // SEBExitInfoFor reports whether the plain exit is open for this student.
@@ -124,12 +128,22 @@ func (d *Handlers) PostSEBExit(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// sebExitContest loads the contest and signed-in student for the exit routes.
+// sebExitContest loads the contest and signed-in student for the exit routes,
+// requiring participant access and a contest-scoped SEB exam session (never a
+// normal browser, even with a browser-mode waiver or after the contest ends).
 func (d *Handlers) sebExitContest(w http.ResponseWriter, r *http.Request) (*Contest, auth.User, bool) {
-	c, err := d.Contests.GetBySlug(r.Context(), r.PathValue("slug"))
-	if err != nil || !c.SEBRequired {
+	c, access, ok := d.studentContest(w, r)
+	if !ok {
+		return nil, auth.User{}, false
+	}
+	if !c.SEBRequired || access != AccessParticipate {
 		d.contestError(w, r, ErrNotFound)
 		return nil, auth.User{}, false
 	}
-	return c, auth.UserFrom(r.Context()), true
+	u := auth.UserFrom(r.Context())
+	if u.ScopeContestID == 0 || u.ScopeContestID != c.ID {
+		httpx.WriteError(w, http.StatusForbidden, "seb_required", "This contest runs in Safe Exam Browser.")
+		return nil, auth.User{}, false
+	}
+	return c, u, true
 }

@@ -21,6 +21,10 @@ func openSEBStream(t *testing.T, s *sebSite, b *browser) func() {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if resp.StatusCode != 200 {
+		resp.Body.Close()
+		t.Fatalf("seb stream: %d, want 200", resp.StatusCode)
+	}
 	buf := make([]byte, 512)
 	if _, err := resp.Body.Read(buf); err != nil {
 		t.Fatal(err)
