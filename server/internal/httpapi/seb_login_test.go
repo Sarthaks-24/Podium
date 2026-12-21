@@ -392,6 +392,8 @@ func TestSEBScopedSession(t *testing.T) {
 var scopedAllowed = map[string]bool{
 	"GET /api/me":                                       true,
 	"GET /api/events":                                   true,
+	"GET /api/submissions/{id}":                         true,
+	"GET /api/runs/{id}":                                true,
 	"GET /api/contests/{slug}":                          true,
 	"POST /api/contests/{slug}/start":                   true,
 	"GET /api/contests/{slug}/problems/{label}":         true,
@@ -403,8 +405,134 @@ var scopedAllowed = map[string]bool{
 	"POST /api/contests/{slug}/exam/sign":               true,
 	"POST /api/contests/{slug}/exam/flag":               true,
 	"POST /api/contests/{slug}/exam/window":             true,
+	"GET /api/contests/{slug}/standings":                true,
 	"GET /api/contests/{slug}/seb/exit":                 true,
 	"POST /api/contests/{slug}/seb/exit":                true,
+	"POST /api/contests/{slug}/clarifications":          true,
+}
+
+func TestSEBScopedSessionDetailAndContestRoutes(t *testing.T) {
+	s := newSEBSite(t)
+	s.createContest(s.owner, "other-contest", s.start, map[string]int64{"A": s.problem}, nil)
+	if code, out := s.runPassword(s.asha, "right-password"); code != 201 {
+		t.Fatalf("run password asha: %d %v", code, out)
+	}
+	sebAsha := s.browser()
+	if r := s.login(sebAsha, "asha@college.edu", "right-password", sebMacUA); r.code != 200 {
+		t.Fatalf("login asha: %d %s", r.code, r.body)
+	}
+	if code, out := sebAsha.do("POST", "/api/contests/seb-exam/start", map[string]any{"accept_honour": true}, s.srv.URL); code != 200 {
+		t.Fatalf("start seb-exam asha: %d %v", code, out)
+	}
+	if code, out := sebAsha.do("POST", "/api/contests/seb-exam/exam/window", map[string]any{"window_id": "w-asha"}, s.srv.URL); code != 200 {
+		t.Fatalf("window asha: %d %v", code, out)
+	}
+	postWin := func(b *browser, path, win string, body any) (int, map[string]any) {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		req, _ := http.NewRequest("POST", s.srv.URL+path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", s.srv.URL)
+		req.Header.Set("X-Exam-Window", win)
+		resp, err := b.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	code, ownRun := postWin(sebAsha, "/api/contests/seb-exam/problems/A/run", "w-asha", map[string]any{"language": "python3", "source": "print(1)"})
+	if code != 202 {
+		t.Fatalf("own run: %d %v", code, ownRun)
+	}
+	code, ownSub := postWin(sebAsha, "/api/contests/seb-exam/problems/A/submit", "w-asha", map[string]any{"language": "python3", "source": "print(1)"})
+	if code != 202 {
+		t.Fatalf("own submit: %d %v", code, ownSub)
+	}
+	if _, err := s.db.Exec(`UPDATE submissions SET state = 'done' WHERE id = ?`, int64(ownRun["id"].(float64))); err != nil {
+		t.Fatal(err)
+	}
+	s.clock.set(s.clock.now().Add(3 * time.Second))
+	// Asha also runs and submits in another contest from her normal browser.
+	if code, out := s.asha.do("POST", "/api/contests/other-contest/start", map[string]any{"accept_honour": true}, s.srv.URL); code != 200 {
+		t.Fatalf("start other-contest: %d %v", code, out)
+	}
+	code, otherRun := s.asha.do("POST", "/api/contests/other-contest/problems/A/run", map[string]any{"language": "python3", "source": "print(2)"}, s.srv.URL)
+	if code != 202 {
+		t.Fatalf("other run: %d %v", code, otherRun)
+	}
+	code, otherSub := s.asha.do("POST", "/api/contests/other-contest/problems/A/submit", map[string]any{"language": "python3", "source": "print(2)"}, s.srv.URL)
+	if code != 202 {
+		t.Fatalf("other submit: %d %v", code, otherSub)
+	}
+	// Ravi runs and submits in the same SEB contest.
+	if code, out := s.runPassword(s.ravi, "ravi-password"); code != 201 {
+		t.Fatalf("run password ravi: %d %v", code, out)
+	}
+	sebRavi := s.browser()
+	if r := s.login(sebRavi, "ravi@college.edu", "ravi-password", sebWinUA); r.code != 200 {
+		t.Fatalf("login ravi: %d %s", r.code, r.body)
+	}
+	if code, out := sebRavi.do("POST", "/api/contests/seb-exam/start", map[string]any{"accept_honour": true}, s.srv.URL); code != 200 {
+		t.Fatalf("start seb-exam ravi: %d %v", code, out)
+	}
+	if code, out := sebRavi.do("POST", "/api/contests/seb-exam/exam/window", map[string]any{"window_id": "w-ravi"}, s.srv.URL); code != 200 {
+		t.Fatalf("window ravi: %d %v", code, out)
+	}
+	code, raviRun := postWin(sebRavi, "/api/contests/seb-exam/problems/A/run", "w-ravi", map[string]any{"language": "python3", "source": "print(3)"})
+	if code != 202 {
+		t.Fatalf("ravi run: %d %v", code, raviRun)
+	}
+	code, raviSub := postWin(sebRavi, "/api/contests/seb-exam/problems/A/submit", "w-ravi", map[string]any{"language": "python3", "source": "print(3)"})
+	if code != 202 {
+		t.Fatalf("ravi submit: %d %v", code, raviSub)
+	}
+
+	ownRunID := int64(ownRun["id"].(float64))
+	ownSubID := int64(ownSub["id"].(float64))
+	otherRunID := int64(otherRun["id"].(float64))
+	otherSubID := int64(otherSub["id"].(float64))
+	raviRunID := int64(raviRun["id"].(float64))
+	raviSubID := int64(raviSub["id"].(float64))
+
+	if code, out := sebAsha.do("GET", fmt.Sprintf("/api/runs/%d", ownRunID), nil, ""); code != 200 {
+		t.Errorf("own run in scoped contest: %d %v, want 200", code, out)
+	}
+	if code, out := sebAsha.do("GET", fmt.Sprintf("/api/submissions/%d", ownSubID), nil, ""); code != 200 {
+		t.Errorf("own submission in scoped contest: %d %v, want 200", code, out)
+	}
+	if code, out := sebAsha.do("GET", "/api/contests/seb-exam/standings", nil, ""); code != 200 {
+		t.Errorf("own contest standings: %d %v, want 200", code, out)
+	}
+	if code, out := sebAsha.do("POST", "/api/contests/seb-exam/clarifications", map[string]any{"problem_label": "A", "question": "Is input sorted?"}, s.srv.URL); code != 201 {
+		t.Errorf("own contest clarification: %d %v, want 201", code, out)
+	}
+
+	for _, path := range []string{
+		fmt.Sprintf("/api/runs/%d", otherRunID),
+		fmt.Sprintf("/api/submissions/%d", otherSubID),
+		"/api/contests/other-contest/standings",
+	} {
+		code, out := sebAsha.do("GET", path, nil, "")
+		if e, _ := out["error"].(map[string]any); code != 403 || e["code"] != "scoped_session" {
+			t.Errorf("GET %s with scoped session: %d %v, want 403 scoped_session", path, code, out)
+		}
+	}
+	if code, out := sebAsha.do("POST", "/api/contests/other-contest/clarifications", map[string]any{"question": "Wrong contest"}, s.srv.URL); code != 403 {
+		t.Errorf("other contest clarification: %d %v, want 403", code, out)
+	} else if e, _ := out["error"].(map[string]any); e["code"] != "scoped_session" {
+		t.Errorf("other contest clarification code: %v, want scoped_session", e["code"])
+	}
+	for _, path := range []string{
+		fmt.Sprintf("/api/runs/%d", raviRunID),
+		fmt.Sprintf("/api/submissions/%d", raviSubID),
+	} {
+		if code, out := sebAsha.do("GET", path, nil, ""); code != 404 {
+			t.Errorf("GET %s (another student): %d %v, want 404", path, code, out)
+		}
+	}
 }
 
 // TestScopedSessionRefusedEverywhereElse probes every registered route with

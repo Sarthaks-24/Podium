@@ -218,6 +218,16 @@ func (d *Handlers) mayRead(w http.ResponseWriter, r *http.Request, wantKind stri
 		return notFound()
 	}
 	u := auth.UserFrom(r.Context())
+	if u.ScopeContestID != 0 {
+		if info.UserID != u.ID {
+			return notFound()
+		}
+		if info.ContestID != u.ScopeContestID {
+			httpx.WriteError(w, http.StatusForbidden, "scoped_session", "This sign-in is for one Safe Exam Browser contest only. Sign in again in your normal browser for anything else.")
+			return 0, ViewOptions{}, false
+		}
+		return id, d.Submissions.ViewFor(r.Context(), info.ContestID, u.ID, true), true
+	}
 	if u.Role == auth.Admin || u.Role == auth.Owner {
 		return id, ViewOptions{}, true
 	}
