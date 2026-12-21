@@ -320,8 +320,21 @@
     } catch (e) {
       if (isSignedOut(e)) return;
       if (e instanceof ApiError) {
-        masterError = e.fields.master_code ?? e.message;
-        if (e.code === 'seb_master_frozen') void load();
+        if (e.code === 'seb_master_frozen') {
+          const msg = e.fields.master_code ?? e.message;
+          customMasterCode = '';
+          try {
+            adopt(await getJSON<AdminContest>(base));
+          } catch (refreshErr) {
+            if (isSignedOut(refreshErr)) return;
+            masterError = msg;
+          }
+          polite(msg);
+          await tick();
+          document.getElementById('seb-sheet-link')?.focus();
+        } else {
+          masterError = e.fields.master_code ?? e.message;
+        }
       } else {
         masterError = errorText(e);
       }
@@ -1587,7 +1600,7 @@
                     </div>
                   {/if}
                   <p class="seb-actions">
-                    <a class="btn btn-secondary" href="/admin/contests/{contest.id}/seb-sheet">Open organiser sheet</a>
+                    <a id="seb-sheet-link" class="btn btn-secondary" href="/admin/contests/{contest.id}/seb-sheet">Open organiser sheet</a>
                     <a
                       class="btn btn-secondary"
                       href="/api/admin/contests/{contest.id}/seb/file"

@@ -182,3 +182,87 @@ func TestOrganiserSEBFileRefusesNonSEBContest(t *testing.T) {
 		t.Fatalf("non-SEB contest: %v, want ErrNotSEB", err)
 	}
 }
+
+func TestServeSEBFileAlreadyUsedInsideTxDoesNotDeadlock(t *testing.T) {
+	r, c := sebRig(t, nil)
+	if _, err := r.svc.DB.Exec(`INSERT INTO seb_runs (contest_id, user_id, password, file_token, file_token_expires_at, made_at) VALUES (?, 2, 'runpass123', 'tok-race', ?, 100)`,
+		c.ID, r.now.Add(time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	// Mark the token as fetched after the early read and before tx starts so
+	// ServeSEBFile hits the n != 1 branch inside the write transaction.
+	r.svc.sebFileBeforeTx = func() {
+		if _, err := r.svc.DB.Exec(`UPDATE seb_runs SET file_fetched_at = ? WHERE file_token = 'tok-race'`, r.now.UnixMilli()); err != nil {
+			t.Errorf("spend token before tx: %v", err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	start := time.Now()
+	_, err := r.svc.ServeSEBFile(ctx, c, "tok-race", "GET", true, "https://podium.example", "SEB/3.10")
+	elapsed := time.Since(start)
+	if !errors.Is(err, ErrSEBFileGone) {
+		t.Fatalf("ServeSEBFile err = %v, want ErrSEBFileGone", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatalf("ServeSEBFile stalled until timeout (%v): %v", elapsed, ctx.Err())
+	}
+	fetches, err := r.svc.SEBFileFetches(context.Background(), c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fetches) != 1 || fetches[0].Outcome != "gone" {
+		t.Fatalf("fetches = %+v, want one gone row", fetches)
+	}
+	// A raced/gone GET must not freeze the master code.
+	var frozen any
+	if err := r.svc.DB.QueryRow(`SELECT seb_master_frozen_at FROM contests WHERE id = ?`, c.ID).Scan(&frozen); err != nil {
+		t.Fatal(err)
+	}
+	if frozen != nil {
+		t.Fatalf("gone GET froze master code: %v", frozen)
+	}
+}
+
+func TestServeSEBFileUsesMasterCodeAtFreezeTime(t *testing.T) {
+	r, c := sebRig(t, nil)
+	ctx := context.Background()
+	var initialCode string
+	if err := r.svc.DB.QueryRow(`SELECT seb_master_code FROM contests WHERE id = ?`, c.ID).Scan(&initialCode); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.svc.DB.Exec(`INSERT INTO seb_runs (contest_id, user_id, password, file_token, file_token_expires_at, made_at) VALUES (?, 2, 'runpass123', 'tok-snap', ?, 100)`,
+		c.ID, r.now.Add(time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	const updatedCode = "RACE-2345-WXYZ"
+	r.svc.sebFileBeforeTx = func() {
+		if err := r.svc.SetSEBMasterCode(ctx, c, updatedCode, owner); err != nil {
+			t.Errorf("SetSEBMasterCode before tx: %v", err)
+		}
+	}
+	data, err := r.svc.ServeSEBFile(ctx, c, "tok-snap", "GET", true, "https://podium.example", "SEB/3.10")
+	if err != nil {
+		t.Fatalf("ServeSEBFile: %v", err)
+	}
+	if !bytes.Contains(data, []byte(seb.HashQuitPassword(updatedCode))) {
+		t.Fatal("served file does not hash the master code present at freeze time")
+	}
+	if bytes.Contains(data, []byte(seb.HashQuitPassword(initialCode))) || bytes.Contains(data, []byte(updatedCode)) {
+		t.Fatal("served file contains stale or plain master code")
+	}
+	wantKey, ok, err := r.svc.ExpectedSEBConfigKey(ctx, c, "https://podium.example")
+	if err != nil || !ok {
+		t.Fatalf("ExpectedSEBConfigKey: ok=%v err=%v", ok, err)
+	}
+	var storedKey string
+	if err := r.svc.DB.QueryRow(`SELECT file_config_key FROM seb_runs WHERE file_token = 'tok-snap'`).Scan(&storedKey); err != nil {
+		t.Fatal(err)
+	}
+	if storedKey != wantKey {
+		t.Fatalf("stored file_config_key = %q, want %q", storedKey, wantKey)
+	}
+	if err := r.svc.SetSEBMasterCode(ctx, c, "LATE-2345-WXYZ", owner); !errors.Is(err, ErrSEBMasterFrozen) {
+		t.Fatalf("SetSEBMasterCode after freeze: %v, want ErrSEBMasterFrozen", err)
+	}
+}

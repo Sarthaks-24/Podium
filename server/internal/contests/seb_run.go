@@ -368,14 +368,15 @@ func (s *Service) sebClassifyRelaunch(ctx context.Context, tx *sql.Tx, c *Contes
 	return nil
 }
 
-// SEBConfig loads the inputs of the contest's Config Key. ok is false while
-// the master code or quit path has not been made yet, so no key can be
-// computed.
-func (s *Service) SEBConfig(ctx context.Context, c *Contest, baseURL string) (cfg seb.Config, ok bool, err error) {
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func sebConfigFrom(ctx context.Context, q rowQuerier, c *Contest, baseURL string) (cfg seb.Config, ok bool, err error) {
 	var raw string
 	var version int
 	var master, quit sql.NullString
-	if err := s.DB.QueryRowContext(ctx, `SELECT seb_settings, seb_settings_version, seb_master_code, seb_quit_path FROM contests WHERE id = ?`, c.ID).
+	if err := q.QueryRowContext(ctx, `SELECT seb_settings, seb_settings_version, seb_master_code, seb_quit_path FROM contests WHERE id = ?`, c.ID).
 		Scan(&raw, &version, &master, &quit); err != nil {
 		return seb.Config{}, false, err
 	}
@@ -387,6 +388,13 @@ func (s *Service) SEBConfig(ctx context.Context, c *Contest, baseURL string) (cf
 		return seb.Config{}, false, fmt.Errorf("seb settings of contest %d: %w", c.ID, err)
 	}
 	return seb.Config{BaseURL: baseURL, ContestSlug: c.Slug, SettingsVersion: version, MasterCode: master.String, QuitPath: quit.String, Settings: settings}, true, nil
+}
+
+// SEBConfig loads the inputs of the contest's Config Key. ok is false while
+// the master code or quit path has not been made yet, so no key can be
+// computed.
+func (s *Service) SEBConfig(ctx context.Context, c *Contest, baseURL string) (cfg seb.Config, ok bool, err error) {
+	return sebConfigFrom(ctx, s.DB, c, baseURL)
 }
 
 // RevealSEBRunPassword returns the student's unused run password to staff and

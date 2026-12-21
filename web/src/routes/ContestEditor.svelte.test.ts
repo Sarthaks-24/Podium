@@ -4,6 +4,7 @@
 // saving SEB turns exam mode on, and no separate Safe Exam Browser fieldset.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
+import { CLEAR_MS, hush, regions } from '../lib/announce.svelte';
 import { session } from '../lib/session.svelte';
 import ContestEditor from './ContestEditor.svelte';
 
@@ -14,6 +15,7 @@ afterEach(() => {
   app = null;
   document.body.innerHTML = '';
   session.user = undefined;
+  hush();
   vi.unstubAllGlobals();
 });
 
@@ -280,5 +282,86 @@ describe('ContestEditor stage H5', () => {
     expect(target.querySelector('#f-seb_master_code')).toBeNull();
     expect(target.textContent).toContain('fixed because the contest file has been downloaded');
     expect(target.querySelector('a[href="/admin/contests/4/seb-sheet"]')).not.toBeNull();
+  });
+
+  it('on 409 seb_master_frozen refreshes contest without wiping form edits, announces, and keeps focus', async () => {
+    session.user = {
+      id: 1,
+      email: 'owner@college.edu',
+      name: 'Owner',
+      avatar_url: '',
+      role: 'owner',
+      theme: '',
+      verdicts: '',
+      editor_colours: 'night',
+      theme_custom: null,
+      leaderboards_hidden: false,
+      keep_mode: 'nobody',
+      remembered: false,
+    };
+    let current: Record<string, unknown> = baseContest({
+      exam_mode: true,
+      seb_required: true,
+      seb_master_frozen_at: null,
+      description_md: 'Original notes',
+    });
+    let contestGets = 0;
+    let problemGets = 0;
+    const frozenMsg = 'The master code is fixed after the first contest file download.';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        if (url === '/api/admin/contests/4' && method === 'GET') {
+          contestGets++;
+          return reply(current);
+        }
+        if (url === '/api/admin/contests/4/seb/master-code' && method === 'PUT') {
+          current = { ...current, seb_master_frozen_at: Date.now() };
+          return reply({ error: { code: 'seb_master_frozen', message: frozenMsg } }, 409);
+        }
+        if (url === '/api/admin/problems') {
+          problemGets++;
+          return reply({ problems: [] });
+        }
+        if (url === '/api/admin/contests/4/organisers') return reply({ organisers: [], can_edit: false, server_now: Date.now() });
+        return reply({ error: { code: 'not_found', message: `unmocked ${method} ${url}` } }, 404);
+      }),
+    );
+
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(ContestEditor, { target, props: { id: '4' } });
+    await settle();
+
+    const details = target.querySelector('details#advanced') as HTMLDetailsElement;
+    details.open = true;
+    flushSync();
+
+    // Unsaved edit inside the autosave pause must survive a 409 seb_master_frozen refresh.
+    const desc = target.querySelector('#f-description_md') as HTMLTextAreaElement;
+    desc.value = 'Unsaved organiser note';
+    desc.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+
+    const input = target.querySelector('#f-seb_master_code') as HTMLInputElement;
+    input.value = 'DESK-2345-WXYZ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+
+    const saveBtn = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Save master code') as HTMLButtonElement;
+    saveBtn.focus();
+    saveBtn.click();
+    await settle();
+    await new Promise((r) => setTimeout(r, CLEAR_MS + 30));
+
+    expect(contestGets).toBe(2);
+    expect(problemGets).toBe(1);
+    expect(desc.value).toBe('Unsaved organiser note');
+    expect(target.querySelector('#f-seb_master_code')).toBeNull();
+    expect(target.textContent).toContain('fixed because the contest file has been downloaded');
+    expect(regions.polite).toBe(frozenMsg);
+    expect(document.activeElement).toBe(target.querySelector('#seb-sheet-link'));
   });
 });

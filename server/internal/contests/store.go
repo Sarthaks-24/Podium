@@ -328,8 +328,9 @@ type Service struct {
 	StandingsEncodeOnce bool
 	// BoardEvery is the shortest time between two recomputes of a
 	// contest's board (DefaultBoardEvery when zero).
-	BoardEvery time.Duration
-	afterFunc  func(time.Duration, func())
+	BoardEvery      time.Duration
+	afterFunc       func(time.Duration, func())
+	sebFileBeforeTx func()
 
 	// lastSign is each student's latest stored exam sign, for RecordSign's
 	// one a second.
