@@ -17,6 +17,10 @@ import (
 // clockEvery is how often the event stream sends the server's clock.
 var clockEvery = 25 * time.Second
 
+// sebStreamTagPrefix marks tags on contest-scoped SEB streams so the
+// normal-browser second_session check ignores them.
+const sebStreamTagPrefix = "seb:"
+
 // streamTag names the device a stream comes from, for the second-session
 // signal: the address and the browser. A phone changes address when
 // it moves from wifi to cellular, and its old stream lingers until TCP
@@ -81,6 +85,9 @@ func (d Deps) eventStream(w http.ResponseWriter, r *http.Request) {
 	// so it never counts as a second session; seb_second_login covers it.
 	if d.Contests != nil && u.Role == auth.Student && u.ScopeContestID == 0 {
 		for _, other := range d.Hub.Tags(u.ID) {
+			if strings.HasPrefix(other, sebStreamTagPrefix) {
+				continue
+			}
 			if other != tag {
 				if err := d.Contests.RecordSecondSession(r.Context(), u.ID); err != nil {
 					d.Log.Warn("second session not recorded", "user_id", u.ID, "err", err)
@@ -90,7 +97,12 @@ func (d Deps) eventStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	tickSEB := func() {}
-	c, err := d.Hub.SubscribeTagged(u.ID, tag)
+	subscribe := d.Hub.SubscribeTagged
+	if u.ScopeContestID != 0 {
+		subscribe = d.Hub.SubscribeScoped
+		tag = sebStreamTagPrefix + tag
+	}
+	c, err := subscribe(u.ID, tag)
 	if err != nil {
 		w.Header().Set("Retry-After", "30")
 		httpx.WriteError(w, http.StatusServiceUnavailable, "stream_limit", "Too many live connections right now; the page will poll instead.")

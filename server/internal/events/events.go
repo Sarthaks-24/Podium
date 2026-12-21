@@ -50,6 +50,7 @@ type Client struct {
 	Done   chan struct{}
 	userID int64
 	tag    string
+	scoped bool
 	seq    uint64
 	once   sync.Once
 	// replaced is set when a newer stream of the same user took this
@@ -63,10 +64,21 @@ type Client struct {
 // the next tab in turn.
 func (c *Client) Replaced() bool { return c.replaced.Load() }
 
-// SubscribeTagged opens a stream for a user, with an opaque tag kept on
-// the stream (the hashed IP and browser), so a second session on another machine can be
-// noticed.
+// SubscribeTagged opens an unscoped stream for a user, with an opaque tag kept
+// on the stream (the hashed IP and browser), so a second session on another
+// machine can be noticed.
 func (h *Hub) SubscribeTagged(userID int64, tag string) (*Client, error) {
+	return h.subscribe(userID, tag, false)
+}
+
+// SubscribeScoped opens a contest-scoped (SEB) stream for a user. Scoped
+// streams are counted and evicted separately from unscoped ones against
+// MaxPerUser so opening normal-browser tabs never evicts an active exam stream.
+func (h *Hub) SubscribeScoped(userID int64, tag string) (*Client, error) {
+	return h.subscribe(userID, tag, true)
+}
+
+func (h *Hub) subscribe(userID int64, tag string, scoped bool) (*Client, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.clients == nil {
@@ -75,13 +87,18 @@ func (h *Hub) SubscribeTagged(userID int64, tag string) (*Client, error) {
 	if h.clients[userID] == nil {
 		h.clients[userID] = map[*Client]struct{}{}
 	}
-	if len(h.clients[userID]) >= MaxPerUser {
-		var oldest *Client
-		for c := range h.clients[userID] {
-			if oldest == nil || c.seq < oldest.seq {
-				oldest = c
-			}
+	var same int
+	var oldest *Client
+	for c := range h.clients[userID] {
+		if c.scoped != scoped {
+			continue
 		}
+		same++
+		if oldest == nil || c.seq < oldest.seq {
+			oldest = c
+		}
+	}
+	if same >= MaxPerUser {
 		oldest.replaced.Store(true)
 		h.remove(oldest)
 	}
@@ -89,7 +106,7 @@ func (h *Hub) SubscribeTagged(userID int64, tag string) (*Client, error) {
 		return nil, ErrFull
 	}
 	h.next++
-	c := &Client{C: make(chan Event, buffer), Done: make(chan struct{}), userID: userID, tag: tag, seq: h.next}
+	c := &Client{C: make(chan Event, buffer), Done: make(chan struct{}), userID: userID, tag: tag, scoped: scoped, seq: h.next}
 	if h.clients[userID] == nil {
 		h.clients[userID] = map[*Client]struct{}{}
 	}

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sarthaks-24/podium/internal/events"
 	"github.com/Sarthaks-24/podium/internal/seb"
 )
 
@@ -591,6 +592,9 @@ func TestSEBSecondLogin(t *testing.T) {
 	if r := s.login(first, "asha@college.edu", "password-one", sebMacUA); r.code != 200 {
 		t.Fatalf("first login: %d %s", r.code, r.body)
 	}
+	if code, out := first.do("POST", "/api/contests/seb-exam/start", map[string]any{"accept_honour": true}, s.srv.URL); code != 200 {
+		t.Fatalf("start seb-exam: %d %v", code, out)
+	}
 	// The first window has a SEB-tagged stream.
 	req, _ := http.NewRequest("GET", s.srv.URL+"/api/events", nil)
 	req.Header.Set("User-Agent", sebMacUA)
@@ -601,9 +605,9 @@ func TestSEBSecondLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	events := make(chan sse, 16)
+	streamEvents := make(chan sse, 16)
 	go func() {
-		defer close(events)
+		defer close(streamEvents)
 		buf := make([]byte, 4096)
 		var typ string
 		var carry string
@@ -620,7 +624,7 @@ func TestSEBSecondLogin(t *testing.T) {
 				case strings.HasPrefix(line, "event: "):
 					typ = strings.TrimPrefix(line, "event: ")
 				case strings.HasPrefix(line, "data: "):
-					events <- sse{typ, line}
+					streamEvents <- sse{typ, line}
 				}
 			}
 			if err != nil {
@@ -628,15 +632,31 @@ func TestSEBSecondLogin(t *testing.T) {
 			}
 		}
 	}()
-	waitFor(t, events, "clock")
+	waitFor(t, streamEvents, "clock")
 
-	// A normal-browser stream next to a SEB one is not a second session.
+	// Normal-browser streams next to a SEB stream are not a second session, and
+	// filling MaxPerUser normal tabs must never evict the SEB stream.
+	for i := range events.MaxPerUser {
+		nReq, _ := http.NewRequest("GET", s.srv.URL+"/api/events", nil)
+		nReq.Header.Set("User-Agent", plainUA)
+		nc := *s.asha.client
+		nc.Timeout = 0
+		nResp, err := nc.Do(nReq)
+		if err != nil {
+			t.Fatalf("normal stream %d: %v", i, err)
+		}
+		defer nResp.Body.Close()
+		nbuf := make([]byte, 256)
+		if _, err := nResp.Body.Read(nbuf); err != nil {
+			t.Fatalf("normal stream %d clock: %v", i, err)
+		}
+	}
 	var second int
-	if err := s.db.QueryRow(`SELECT count(*) FROM exam_flags WHERE contest_id = ? AND kind = 'second_session'`, s.id).Scan(&second); err != nil {
+	if err := s.db.QueryRow(`SELECT count(*) FROM integrity_events WHERE contest_id = ? AND kind = 'second_session'`, s.id).Scan(&second); err != nil {
 		t.Fatal(err)
 	}
 	if second != 0 {
-		t.Fatalf("a SEB stream raised second_session: %d", second)
+		t.Fatalf("a normal-browser stream next to a SEB stream raised second_session: %d", second)
 	}
 
 	makeRun("password-two")
@@ -644,7 +664,7 @@ func TestSEBSecondLogin(t *testing.T) {
 	if r := s.login(secondWin, "asha@college.edu", "password-two", sebWinUA); r.code != 200 {
 		t.Fatalf("second login: %d %s", r.code, r.body)
 	}
-	waitFor(t, events, "seb_signed_elsewhere")
+	waitFor(t, streamEvents, "seb_signed_elsewhere")
 	if got := s.flags(seb.FlagSecondLogin); got != 1 {
 		t.Fatalf("seb_second_login flags = %d, want 1 (live old stream, different device)", got)
 	}
