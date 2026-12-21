@@ -577,7 +577,7 @@ test('the footer names the site contact and links the approved privacy notice (D
   await expect(foot.getByRole('link', { name: 'priya@college.edu' })).toHaveAttribute('href', 'mailto:priya@college.edu');
   await expect(foot.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
   // The release's codename, never its version number (V4-27).
-  await expect(foot).toContainText(`© ${new Date().getFullYear()} podium Billota`);
+  await expect(foot).toContainText(`© ${new Date().getFullYear()} podium Sheru`);
   await expect(foot).not.toContainText('v2.');
   await page.goto('/privacy');
   await expect(page.locator('h1')).toHaveCount(1);
@@ -715,7 +715,7 @@ test('the Live tab shows the six lines and reads them again only while it is ope
   await page.goto('/admin/dashboard');
   await page.getByRole('tab', { name: 'Live' }).click();
   const live = page.getByRole('tabpanel', { name: 'Live' });
-  for (const line of ['42 people with a page open', 'Last asked for work 3 s ago', '2 waiting, median wait 2.4 s over the last 10 minutes', '18,432 MB free, database 54 MB', 'No backup yet.', 'v2.0.0 Billota']) {
+  for (const line of ['42 people with a page open', 'Last asked for work 3 s ago', '2 waiting, median wait 2.4 s over the last 10 minutes', '18,432 MB free, database 54 MB', 'No backup yet.', 'v3.0.0 Sheru']) {
     await expect(live).toContainText(line);
   }
   await expect.poll(() => reads).toBe(1);

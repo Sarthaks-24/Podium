@@ -1136,6 +1136,10 @@ Run this once on the real lab machines before exam mode is used in a graded exam
 
 If a row does not match, do not use exam mode in the graded exam; keep the screen and note the browser, Windows version and what happened.
 
+## Upgrading to v3.0.0
+
+v3.0.0 Sheru adds Safe Exam Browser (SEB) mode, additive migration `0025_v300_seb` (SEB columns on `contests`, `sessions.scope_contest_id`, `contest_starts.finished_at`, and tables `seb_runs`, `seb_students`, `seb_waivers`, `seb_flags`, `seb_file_fetches`), no new environment variables, and keeps judge protocol 4. Existing contests keep SEB mode off. After upgrading, `/healthz` reports version `v3.0.0` and schema `0025_v300_seb`, and the site footer shows `Sheru`. Because the previous release refuses a database that records migration `0025_v300_seb`, rolling back past the upgrade restores the pre-upgrade database backup and loses data written since; to disable SEB for a contest without rolling back, use **Contest controls -> Turn off SEB for everyone** on the Exam tab. Before scheduling the first live SEB contest, run a hidden test SEB contest on production with a Windows laptop and a Mac, then run a practice SEB contest with students one week ahead.
+
 ## Upgrading to v2.2.7
 
 v2.2.7 adds additive migration `0024_v227_flags` (`contests.flag_policy` default `'review'`, `contests.panel_mode` default `'flag'`, and table `exam_flags`) and keeps judge protocol 4. After upgrading, `/healthz` reports schema `0024_v227_flags`. Because the previous release refuses a database that records migration `0024_v227_flags`, rolling back past the upgrade restores the pre-upgrade database backup and loses data written since; to disable side panel checks without rolling back, switch **Side panel check** to **Off** per contest on the Exam tab, and to disable the Java class archive without rolling back, set `PODIUM_JUDGE_JAVA_CDS=off` and restart `podium-judge`.

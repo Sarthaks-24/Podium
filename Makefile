@@ -39,7 +39,7 @@ BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 BUILDINFO  := github.com/Sarthaks-24/podium/internal/buildinfo
 # The release's name, shown beside the version on the Dashboard (D236).
 # One word: it goes into -ldflags unquoted.
-CODENAME   ?= Billota
+CODENAME   ?= Sheru
 LDFLAGS    := -s -w -X $(BUILDINFO).Version=$(VERSION) -X $(BUILDINFO).Codename=$(CODENAME) -X $(BUILDINFO).Commit=$(COMMIT) -X $(BUILDINFO).Date=$(BUILD_DATE)
 # amd64 keeps the plain name every script and workflow already expects;
 # arm64 releases carry the suffix, so both can sit in release/ together.
