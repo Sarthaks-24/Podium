@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { SEB_STAFF_EVENTS, sebEventForContest, sebFlagText, sebOpenLink, sebStateLine, stuckReason, UNUSED_FOR_MS, type SEBRun } from './seb';
+import {
+  compareExamStudents,
+  examStateLine,
+  plainFlagDetail,
+  SEB_STAFF_EVENTS,
+  sebEventForContest,
+  sebFlagText,
+  sebOpenLink,
+  sebStateLine,
+  studentAttention,
+  studentStatus,
+  stuckReason,
+  UNUSED_FOR_MS,
+  type ExamStudentRow,
+  type SEBRun,
+} from './seb';
 
 const base: SEBRun = {
   user_id: 1, name: 'Asha Rao', email: 'asha@college.edu', made_at: 0, used_at: null, ended_at: null,
@@ -7,6 +22,26 @@ const base: SEBRun = {
   reconnects_used: 0, reconnect_limit: 2,
 };
 const t = (ms: number) => `t${ms}`;
+
+function makeRow(over: Partial<ExamStudentRow> = {}): ExamStudentRow {
+  return {
+    user_id: 1,
+    name: 'Asha Rao',
+    email: 'asha@college.edu',
+    state: 'in',
+    exits: 0,
+    allowed: 3,
+    last_exit_at: 0,
+    signs: 0,
+    ended: false,
+    ended_at: 0,
+    exempt: false,
+    seb_browser_mode: false,
+    run: null,
+    pending_flags: 0,
+    ...over,
+  };
+}
 
 describe('stuckReason', () => {
   it('leaves a fresh unused run and a live session alone', () => {
@@ -19,10 +54,10 @@ describe('stuckReason', () => {
   it('offers the run password when sign-in keeps failing', () => {
     expect(stuckReason({ ...base, login_wait_s: 10 }, 1000, t)?.fix).toBe('reveal');
   });
-  it('says heartbeats stopped, never quit', () => {
+  it('says no signal since time, never heartbeats, quit or left', () => {
     const s = stuckReason({ ...base, used_at: 5, live: false, last_seen_at: 42 }, 1000, t);
-    expect(s?.reason).toBe('Heartbeats stopped at t42.');
-    expect(s?.reason).not.toMatch(/quit|left/i);
+    expect(s?.reason).toBe('No signal since t42.');
+    expect(s?.reason).not.toMatch(/heartbeat|quit|left/i);
   });
   it('offers one more reconnect when none are left', () => {
     const s = stuckReason({ ...base, reconnects_used: 2, reconnect_limit: 2 }, 1000, t);
@@ -35,14 +70,21 @@ describe('stuckReason', () => {
 });
 
 describe('copy', () => {
-  it('names every flag kind in plain words without mentioning exit PIN', () => {
+  it('names every flag kind in plain words without mentioning exit PIN or Config Key', () => {
     for (const k of ['seb_second_login', 'seb_relaunch_no_pin', 'seb_environment', 'seb_not_in_seb']) {
       expect(sebFlagText(k)).not.toBe(k);
-      expect(sebFlagText(k)).not.toMatch(/pin/i);
+      expect(sebFlagText(k)).not.toMatch(/pin|config key/i);
     }
+    expect(sebFlagText('seb_environment')).toBe('Safe Exam Browser settings do not match');
   });
-  it('writes one sentence of state', () => {
-    expect(sebStateLine({ runs: [{ ...base, used_at: 1 }], key_unverified: 2 }, 3)).toBe('1 signed in to Safe Exam Browser, 3 in browser mode, 2 key unverified.');
+  it('writes one sentence of state without jargon', () => {
+    expect(sebStateLine({ runs: [{ ...base, used_at: 1 }], key_unverified: 2 }, 3)).toBe(
+      '1 signed in to Safe Exam Browser, 3 in browser mode, 2 with mismatched settings.',
+    );
+  });
+  it('replaces jargon in server flag details for staff display', () => {
+    expect(plainFlagDetail('Heartbeats stopped at 10:42.')).toBe('No signal since 10:42.');
+    expect(plainFlagDetail('Config Key mismatch on login')).toBe('Safe Exam Browser settings do not match on login');
   });
 });
 
@@ -61,5 +103,70 @@ describe('staff live events', () => {
     expect(sebEventForContest({ contest_id: 8 }, '7')).toBe(false);
     expect(sebEventForContest(null, '7')).toBe(false);
     expect(sebEventForContest({ contest: 'x' }, '7')).toBe(false);
+  });
+});
+
+describe('staff dashboard rules (H4)', () => {
+  it('classifies student status with one label and tone', () => {
+    expect(studentStatus(makeRow({ state: 'banned' }), 1000, true, false)).toEqual({ label: 'Banned', tone: 'bad' });
+    expect(studentStatus(makeRow({ state: 'finished' }), 1000, true, false)).toEqual({ label: 'Finished', tone: 'muted' });
+    expect(studentStatus(makeRow({ ended: true, state: 'ended_early' }), 1000, true, false)).toEqual({ label: 'Ended', tone: 'bad' });
+    expect(studentStatus(makeRow({ seb_browser_mode: true }), 1000, true, false)).toEqual({ label: 'Browser mode', tone: 'part' });
+    expect(
+      studentStatus(makeRow({ run: { ...base, used_at: 5, live: true, last_seen_at: 9 } }), 1000, true, false),
+    ).toEqual({ label: 'In the exam', tone: 'ok' });
+    expect(
+      studentStatus(makeRow({ run: { ...base, used_at: 5, live: false, last_seen_at: 42 } }), 1000, true, false),
+    ).toEqual({ label: 'Signal lost', tone: 'bad' });
+    expect(
+      studentStatus(makeRow({ state: 'not_started', run: { ...base, used_at: null, made_at: 0 } }), 1000, true, false),
+    ).toEqual({ label: 'Not signed in', tone: 'wait' });
+    expect(
+      studentStatus(makeRow({ state: 'not_started', run: null }), 1000, true, false),
+    ).toEqual({ label: 'Not started', tone: 'neutral' });
+  });
+
+  it('flags needs-attention cases: 0 reconnects (even live), signal lost, never signed in after 10 min, pending flags, ended early', () => {
+    const healthy = makeRow({ run: { ...base, used_at: 5, live: true, last_seen_at: 9, reconnects_used: 0, reconnect_limit: 2 } });
+    expect(studentAttention(healthy, 1000, true, false, t).needs).toBe(false);
+
+    const zeroLive = makeRow({ run: { ...base, used_at: 5, live: true, last_seen_at: 9, reconnects_used: 2, reconnect_limit: 2 } });
+    const zeroLiveAtt = studentAttention(zeroLive, 1000, true, false, t);
+    expect(zeroLiveAtt.needs).toBe(true);
+    expect(zeroLiveAtt.reason).toContain('0 of 2 reconnects left');
+
+    const signalLost = makeRow({ run: { ...base, used_at: 5, live: false, last_seen_at: 42 } });
+    const signalAtt = studentAttention(signalLost, 1000, true, false, t);
+    expect(signalAtt.needs).toBe(true);
+    expect(signalAtt.reason).toBe('No signal since t42.');
+
+    const neverSignedIn = makeRow({ state: 'not_started', run: { ...base, made_at: 0, used_at: null } });
+    expect(studentAttention(neverSignedIn, UNUSED_FOR_MS - 1, true, false, t).needs).toBe(false);
+    expect(studentAttention(neverSignedIn, UNUSED_FOR_MS, true, false, t).needs).toBe(true);
+
+    const pendingFlag = makeRow({ run: { ...base, used_at: 5, live: true, last_seen_at: 9 }, pending_flags: 2 });
+    const flagAtt = studentAttention(pendingFlag, 1000, true, false, t);
+    expect(flagAtt.needs).toBe(true);
+    expect(flagAtt.reason).toBe('2 flags waiting.');
+
+    const ended = makeRow({ ended: true, state: 'ended_early' });
+    expect(studentAttention(ended, 1000, false, false, t).needs).toBe(true);
+  });
+
+  it('sorts needs-attention rows first, then alphabetical by name', () => {
+    const rows = [
+      makeRow({ user_id: 1, name: 'Chen Wu', run: { ...base, user_id: 1, used_at: 5, live: true, last_seen_at: 9 } }),
+      makeRow({ user_id: 2, name: 'Asha Rao', run: { ...base, user_id: 2, used_at: 5, live: true, last_seen_at: 9 } }),
+      makeRow({ user_id: 3, name: 'Zoya Ali', run: { ...base, user_id: 3, used_at: 5, live: false, last_seen_at: 42 } }),
+      makeRow({ user_id: 4, name: 'Bilal Khan', run: { ...base, user_id: 4, used_at: 5, live: true, last_seen_at: 9, reconnects_used: 2, reconnect_limit: 2 } }),
+    ];
+    const sorted = [...rows].sort((a, b) => compareExamStudents(a, b, 1000, true, false, t));
+    expect(sorted.map((r) => r.name)).toEqual(['Bilal Khan', 'Zoya Ali', 'Asha Rao', 'Chen Wu']);
+  });
+
+  it('builds the top state line', () => {
+    expect(examStateLine(42, 3, 2)).toBe('42 in the exam, 3 need help, 2 flags waiting');
+    expect(examStateLine(1, 1, 1)).toBe('1 in the exam, 1 needs help, 1 flag waiting');
+    expect(examStateLine(0, 0, 0)).toBe('0 in the exam, 0 need help, 0 flags waiting');
   });
 });

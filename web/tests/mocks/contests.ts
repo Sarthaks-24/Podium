@@ -809,18 +809,65 @@ export async function mockApi(page: Page, options: Options = {}) {
       if (options.seb && path === '/api/admin/contests/4/seb' && method === 'GET') {
         const ago = (min: number) => nowMs() - min * 60_000;
         const run = { has_password: false, key_unverified: false, seb_version: '3.8', live: true, login_wait_s: 0, reconnects_used: 0, reconnect_limit: 3 };
+        const sebFlags = (state.settings.seb_flags as Json[] | undefined) ?? [
+          { id: 5, user_id: 8, name: 'Bilal Khan', email: 'bilal@college.edu', kind: 'seb_second_login', detail: '', created_at: ago(5), state: 'pending', auto: false, reason: '' },
+        ];
+        state.settings.seb_flags = sebFlags;
         return json(route, 200, {
           seb_required: true,
-          turned_off: false,
+          turned_off: Boolean(state.settings.seb_turned_off),
           settings_version: 1,
           key_unverified: 0,
           outside_seb: 0,
           runs: [
-            { ...run, user_id: 7, name: 'Asha Rao', email: 'asha@college.edu', made_at: ago(40), used_at: null, ended_at: null, has_password: true, live: false, last_seen_at: null },
+            { ...run, user_id: 7, name: 'Asha Rao', email: 'asha@college.edu', made_at: ago(40), used_at: null, ended_at: null, has_password: true, live: false, last_seen_at: null, reconnects_used: 3, reconnect_limit: Number(state.settings.asha_reconnect_limit ?? 3) },
             { ...run, user_id: 8, name: 'Bilal Khan', email: 'bilal@college.edu', made_at: ago(30), used_at: ago(25), ended_at: null, last_seen_at: ago(1), reconnects_used: 1 },
           ],
-          flags: [{ id: 5, user_id: 8, name: 'Bilal Khan', email: 'bilal@college.edu', kind: 'seb_second_login', detail: '', created_at: ago(5), state: 'pending' }],
+          flags: sebFlags,
         });
+      }
+      const sebFlagReview = path.match(/^\/api\/admin\/contests\/4\/seb\/flags\/(\d+)\/review$/);
+      if (options.seb && sebFlagReview && method === 'POST') {
+        const body = req.postDataJSON() as Json;
+        const reason = String(body.reason ?? '').trim();
+        if (reason.length < 10 || reason.length > 500) {
+          return apiError(route, 400, 'bad_request', 'Give a reason of 10 to 500 characters.', { fields: { reason: 'Give a reason of 10 to 500 characters.' } });
+        }
+        const sebFlags = (state.settings.seb_flags as Json[] | undefined) ?? [];
+        const f = sebFlags.find((x) => x.id === Number(sebFlagReview[1]));
+        if (!f) return apiError(route, 404, 'not_found', 'There is no such flag in this contest.');
+        if (f.state !== 'pending') return apiError(route, 409, 'already_reviewed', 'This flag was already reviewed.');
+        f.state = body.state;
+        f.auto = false;
+        f.reason = reason;
+        state.examPage.posts.push({ path: `seb/flags/${sebFlagReview[1]}/review`, body });
+        return route.fulfill({ status: 204 });
+      }
+      if (options.seb && path === '/api/admin/contests/4/seb/turn-off' && method === 'PUT') {
+        const body = req.postDataJSON() as Json;
+        state.settings.seb_turned_off = Boolean(body.off);
+        state.examPage.posts.push({ path: 'seb/turn-off', body });
+        return route.fulfill({ status: 204 });
+      }
+      const sebBrowserAct = path.match(/^\/api\/admin\/contests\/4\/seb\/(\d+)\/browser-mode$/);
+      if (options.seb && sebBrowserAct && method === 'PUT') {
+        const body = req.postDataJSON() as Json;
+        const s = state.examPage.students.find((x) => String(x.user_id) === sebBrowserAct[1]);
+        if (s) s.seb_browser_mode = Boolean(body.browser_mode);
+        state.examPage.posts.push({ path: `seb/${sebBrowserAct[1]}/browser-mode`, body });
+        return route.fulfill({ status: 204 });
+      }
+      const sebRevealAct = path.match(/^\/api\/admin\/contests\/4\/seb\/(\d+)\/run-password\/reveal$/);
+      if (options.seb && sebRevealAct && method === 'POST') {
+        state.examPage.posts.push({ path: `seb/${sebRevealAct[1]}/run-password/reveal`, body: {} });
+        return json(route, 200, { password: 'hunter-two-words', visible_for_s: 60 });
+      }
+      const sebRaiseAct = path.match(/^\/api\/admin\/contests\/4\/seb\/(\d+)\/reconnects\/raise$/);
+      if (options.seb && sebRaiseAct && method === 'POST') {
+        const next = Number(state.settings.asha_reconnect_limit ?? 3) + 1;
+        state.settings.asha_reconnect_limit = next;
+        state.examPage.posts.push({ path: `seb/${sebRaiseAct[1]}/reconnects/raise`, body: {} });
+        return json(route, 200, { reconnect_limit: next });
       }
       if (options.seb && path === '/api/admin/contests/4/seb/sheet' && method === 'POST') {
         return json(route, 200, { title: 'Week 6 exam', slug: 'week-6', master_code: 'k7Pq-2mXd-9vRa', starts_at: nowMs() - 3_600_000, ends_at: nowMs() + 3_600_000, reconnect_limit: 3 });
@@ -830,6 +877,7 @@ export async function mockApi(page: Page, options: Options = {}) {
         return json(route, 200, {
           exam_mode: true,
           seb_required: options.seb ?? false,
+          seb_turned_off: Boolean(state.settings.seb_turned_off),
           limit: options.exam?.exam_exit_limit ?? 3,
           on_limit: state.examPage.onLimit,
           panel_mode: state.examPage.panelMode,

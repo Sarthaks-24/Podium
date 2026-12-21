@@ -615,7 +615,8 @@ test('I5: staff Exam tab reviews pending flags, hides Edit review from organiser
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/admin/contests/4/exam');
 
-  const section = page.getByRole('region', { name: 'Suspicious flags' });
+  const section = page.getByRole('region', { name: 'Flags' });
+  await section.locator('summary', { hasText: 'Details' }).first().click();
   await expect(section.getByText('1120 x 900 on 1440 x 900')).toBeVisible();
   await expect(section.getByText('Pending')).toBeVisible();
   await expect(section.getByText('Auto', { exact: true }).first()).toBeVisible();
@@ -634,13 +635,17 @@ test('I5: staff Exam tab reviews pending flags, hides Edit review from organiser
   await expect(section.getByText('Approved (suspicious)')).toBeVisible();
   await expect(section.getByRole('button', { name: /Edit review/ })).toHaveCount(0);
 
-  // Live Side panel check change to Block and flag.
-  await page.getByRole('group', { name: 'Side panel check' }).getByRole('button', { name: 'Block and flag' }).click();
-  const panelDlg = page.getByRole('dialog', { name: 'Switch to Block and flag' });
+  // Live Side panel check change to Block and flag via Contest controls menu.
+  await page.getByRole('button', { name: 'Contest controls' }).click();
+  await page.getByRole('button', { name: 'Side panel check: Flag for review' }).click();
+  const panelDlg = page.getByRole('dialog', { name: 'Change side panel check' });
+  await panelDlg.getByLabel('Block and flag').check();
   await panelDlg.getByLabel('Reason').fill('Turning on cover mode for exam session');
   await panelDlg.getByRole('button', { name: 'Switch to Block and flag' }).click();
   await expect(panelDlg).toHaveCount(0);
-  await expect(page.getByRole('group', { name: 'Side panel check' }).getByRole('button', { name: 'Block and flag' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Contest controls' }).click();
+  await expect(page.getByRole('button', { name: 'Side panel check: Block and flag' })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   const axe = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
   expect(axe.violations).toEqual([]);
@@ -656,6 +661,7 @@ test('I5: staff Exam tab reviews pending flags, hides Edit review from organiser
   await editDlg.getByRole('button', { name: 'Edit review' }).click();
   await expect(editDlg).toHaveCount(0);
   await expect(section.getByText('Approved (suspicious)')).toHaveCount(0);
+  await section.locator('summary', { hasText: 'Details' }).first().click();
   await expect(section.getByText('Verified with invigilator that display ratio changed on dock')).toBeVisible();
 });
 

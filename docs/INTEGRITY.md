@@ -102,7 +102,7 @@ SEB records, including the file link fetches, the reconnect counts and the relau
 | | A SEB whose key does not match the contest's file | A student who learns the master code |
 | | A sign-in again after the live connection stopped | Whether a stopped connection was a crash, a Wi-Fi drop or a quit: the server cannot tell them apart |
 
-A sign-in again after the live connection stopped is a flag, never a charge: staff see "heartbeats stopped at" a time and decide. It costs the student nothing automatically. Flags follow the contest's flag rule (review each, approve automatically or disagree automatically) like other suspicious flags, and staff review them on the Exam tab with a reason.
+A sign-in again after the live connection stopped is a flag, never a charge: staff see "No signal since" a time and decide. It costs the student nothing automatically. Flags follow the contest's flag rule (review each, approve automatically or disagree automatically) like other suspicious flags, and staff review them in the merged Flags table on the Exam tab with a reason.
 
 Staff can switch one student to browser mode, or turn SEB off for everyone, with a reason that goes in the audit log. A student whose laptop cannot run SEB sits the exam in their normal browser that way; their saved code stays.
 

@@ -515,20 +515,20 @@ Safe Exam Browser (SEB) mode adds no new environment variable. Read this with do
 
 **Before the exam**
 
-1. Open the contest's Exam page, then Open the organiser sheet. Print it. It holds the master code and is a secret: keep it at the room desk. Opening it is logged.
-2. Download the contest file from the Exam page for any student whose `sebs://` link does nothing. Students do not get a download.
-3. Check the stuck list five minutes before the start.
+1. Open the contest's Exam page, then choose **Organiser sheet**. Print it. It holds the master code and is a secret: keep it at the room desk. Opening it is logged.
+2. Download the contest file from the Setup page for any student whose `sebs://` link does nothing. Students do not get a download.
+3. Check the **Needs attention** strip on the Exam page five minutes before the start.
 
 **During the exam**
 
 | What staff see | What to do |
 |---|---|
-| Stuck row: no run password made | The student makes one in their normal browser, or staff reveal the one they made (logged) |
-| Stuck row: reconnects used up | Press Give one more reconnect |
-| Run marked key unverified | Switch that student to browser mode with a reason, then they start in their normal browser |
+| Needs attention: run password never signed in | Reveal the run password from the student row (shown for 60 s with a Hide button, logged), or switch the student to browser mode |
+| Needs attention: 0 reconnects left | Press **Give one more reconnect** on the strip or student row (also in the row's **More** menu for any active student) |
+| Status note: Safe Exam Browser settings do not match | Switch that student to browser mode with a reason, then they sit the exam in their normal browser |
 | Student must leave SEB mid-exam | Type the master code into SEB's own quit icon with the student looking away. Never say it aloud |
-| Flag: signed in again during the exam, "heartbeats stopped at T" | Review it. A crash, a kill and a Wi-Fi drop look the same to the server |
-| Most of the room is stuck | Turn off SEB for everyone, with a reason |
+| Flag: signed in again during the exam, "No signal since T" | Review it in the **Flags** table. A crash, a kill and a Wi-Fi drop look the same to the server |
+| Most of the room is stuck | Open **Contest controls** and choose **Turn off SEB for everyone**, with a reason |
 
 **One student's SEB crashed or was closed**
 
