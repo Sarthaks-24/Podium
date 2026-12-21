@@ -195,6 +195,8 @@ func (d *Handlers) contestError(w http.ResponseWriter, r *http.Request, err erro
 		httpx.WriteError(w, http.StatusConflict, "seb_file_expired", err.Error())
 	case errors.Is(err, ErrSEBSecretCleared):
 		httpx.WriteError(w, http.StatusConflict, "seb_secret_cleared", err.Error())
+	case errors.Is(err, ErrSEBMasterFrozen):
+		httpx.WriteError(w, http.StatusConflict, "seb_master_frozen", err.Error())
 	default:
 		d.internalError(w, r, err)
 	}

@@ -215,8 +215,8 @@ func TestSEBRevealsWriteAuditRows(t *testing.T) {
 	if r := s.login(b, "asha@college.edu", "right-password", sebMacUA); r.code != 200 {
 		t.Fatalf("login: %d", r.code)
 	}
-	if code, out := s.owner.do("POST", base+"/master-code", nil, s.srv.URL); code != 200 {
-		t.Fatalf("master: %d %v", code, out)
+	if code, out := s.owner.do("POST", base+"/sheet", nil, s.srv.URL); code != 200 {
+		t.Fatalf("sheet: %d %v", code, out)
 	}
 	if code, _ := s.runPassword(s.asha, "another-password"); code != 201 {
 		t.Fatalf("second run password: %d", code)
@@ -224,7 +224,7 @@ func TestSEBRevealsWriteAuditRows(t *testing.T) {
 	if code, out := s.owner.do("POST", fmt.Sprintf("%s/%d/run-password/reveal", base, uid), nil, s.srv.URL); code != 200 {
 		t.Fatalf("run reveal: %d %v", code, out)
 	}
-	for _, action := range []string{"seb_master_reveal", "seb_run_password_reveal"} {
+	for _, action := range []string{"seb_sheet_open", "seb_run_password_reveal"} {
 		var n int
 		var details string
 		if err := s.db.QueryRow(`SELECT count(*), coalesce(max(details), '') FROM contest_audit WHERE contest_id = ? AND action = ?`, s.id, action).Scan(&n, &details); err != nil {

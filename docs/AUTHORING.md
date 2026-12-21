@@ -809,7 +809,7 @@ Under Exam options on the contest form, turning on Exam mode lets you choose whe
 | Allow copy and paste with other apps | Off by default. Paste inside the exam still follows the exam rules |
 | Spell check and zoom | Fixed off, with no option. Spell check would hint at words in code and statements, and zoom changes the layout that the side panel check measures |
 
-The contest page then shows organisers a Safe Exam Browser section with the master code, the contest file and the organiser sheet. Mid-exam, a student leaves SEB only through SEB's quit icon with the master code typed by staff; after submit, time up or contest end, the exam page shows "Leave Safe Exam Browser". See docs/OPERATIONS.md for the contest-day steps.
+Each SEB contest gets a generated 12-character master code in groups of 4 from A to Z and 2 to 9 (no 0, 1, I or O). Before the first contest file download or student file fetch, an organiser can enter a custom master code of at least 10 characters from the same alphabet (hyphens optional); it freezes at the first download. Only the organiser sheet shows the master code; the contest setup page links to the sheet and to the contest file download. Mid-exam, a student leaves SEB only through SEB's quit icon with the master code typed by staff; after submit, time up or contest end, the exam page shows "Leave Safe Exam Browser". See docs/OPERATIONS.md for the contest-day steps.
 
 ## Example packs
 

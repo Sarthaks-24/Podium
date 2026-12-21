@@ -169,3 +169,116 @@ describe('ContestEditor stage H1', () => {
     expect(puts.at(-1)).toEqual({ exam_mode: false, seb_required: false });
   });
 });
+
+describe('ContestEditor stage H5', () => {
+  it('lets the organiser set a custom master code before download, validates locally, and never shows the code in the editor', async () => {
+    session.user = {
+      id: 1,
+      email: 'owner@college.edu',
+      name: 'Owner',
+      avatar_url: '',
+      role: 'owner',
+      theme: '',
+      verdicts: '',
+      editor_colours: 'night',
+      theme_custom: null,
+      leaderboards_hidden: false,
+      keep_mode: 'nobody',
+      remembered: false,
+    };
+    const masterPuts: Record<string, unknown>[] = [];
+    const current = baseContest({ exam_mode: true, seb_required: true, seb_master_frozen_at: null });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        if (url === '/api/admin/contests/4' && method === 'GET') return reply(current);
+        if (url === '/api/admin/contests/4/seb/master-code' && method === 'PUT') {
+          masterPuts.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+          return reply(null, 204);
+        }
+        if (url === '/api/admin/problems') return reply({ problems: [] });
+        if (url === '/api/admin/contests/4/organisers') return reply({ organisers: [], can_edit: false, server_now: Date.now() });
+        return reply({ error: { code: 'not_found', message: `unmocked ${method} ${url}` } }, 404);
+      }),
+    );
+
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(ContestEditor, { target, props: { id: '4' } });
+    await settle();
+
+    const details = target.querySelector('details#advanced') as HTMLDetailsElement;
+    details.open = true;
+    flushSync();
+
+    // No "Show master code" button; links to the organiser sheet instead.
+    expect(target.textContent).not.toContain('Show master code');
+    const sheetLink = target.querySelector('a[href="/admin/contests/4/seb-sheet"]');
+    expect(sheetLink).not.toBeNull();
+
+    const input = target.querySelector('#f-seb_master_code') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    const saveBtn = [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Save master code') as HTMLButtonElement;
+    expect(saveBtn).not.toBeNull();
+
+    // Too short: rejected without calling the server.
+    input.value = 'ABCD2345';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    saveBtn.click();
+    await settle();
+    expect(masterPuts).toHaveLength(0);
+    expect(target.querySelector('#f-seb_master_code-error')?.textContent).toContain('at least 10');
+
+    // Look-alike character: rejected without calling the server.
+    input.value = 'EXAM-2345-0000';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    saveBtn.click();
+    await settle();
+    expect(masterPuts).toHaveLength(0);
+    expect(target.querySelector('#f-seb_master_code-error')?.textContent).toContain('0, 1, I or O');
+
+    // Valid custom code: sent with PUT, then input cleared so the editor does not show it.
+    input.value = 'DESK-2345-WXYZ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    saveBtn.click();
+    await settle();
+    expect(masterPuts).toEqual([{ master_code: 'DESK-2345-WXYZ' }]);
+    expect(input.value).toBe('');
+    expect(target.textContent).toContain('Open the organiser sheet to view it.');
+  });
+
+  it('hides the custom master code input once frozen by the first download', async () => {
+    session.user = {
+      id: 1,
+      email: 'owner@college.edu',
+      name: 'Owner',
+      avatar_url: '',
+      role: 'owner',
+      theme: '',
+      verdicts: '',
+      editor_colours: 'night',
+      theme_custom: null,
+      leaderboards_hidden: false,
+      keep_mode: 'nobody',
+      remembered: false,
+    };
+    mockEditorFetch({ exam_mode: true, seb_required: true, seb_master_frozen_at: Date.now() - 1000 });
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(ContestEditor, { target, props: { id: '4' } });
+    await settle();
+
+    const details = target.querySelector('details#advanced') as HTMLDetailsElement;
+    details.open = true;
+    flushSync();
+
+    expect(target.querySelector('#f-seb_master_code')).toBeNull();
+    expect(target.textContent).toContain('fixed because the contest file has been downloaded');
+    expect(target.querySelector('a[href="/admin/contests/4/seb-sheet"]')).not.toBeNull();
+  });
+});

@@ -98,7 +98,12 @@ func (s *Service) ServeSEBFile(ctx context.Context, c *Contest, token, method st
 		s.recordSEBFetch(ctx, c.ID, userID, method, "head_ok", ua)
 		return data, nil
 	}
-	res, err := s.DB.ExecContext(ctx, `UPDATE seb_runs SET file_fetched_at = ?, file_fetch_user_agent = ?, file_config_key = ?
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE seb_runs SET file_fetched_at = ?, file_fetch_user_agent = ?, file_config_key = ?
 		WHERE id = ? AND file_fetched_at IS NULL AND file_token_expires_at > ? AND ended_at IS NULL`,
 		nowMS, limitStr(ua, 300), key, runID, nowMS)
 	if err != nil {
@@ -107,6 +112,13 @@ func (s *Service) ServeSEBFile(ctx context.Context, c *Contest, token, method st
 	if n, _ := res.RowsAffected(); n != 1 {
 		s.recordSEBFetch(ctx, c.ID, userID, method, "gone", ua)
 		return nil, ErrSEBFileGone
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE contests SET seb_master_frozen_at = ? WHERE id = ? AND seb_master_frozen_at IS NULL`,
+		nowMS, c.ID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 	s.recordSEBFetch(ctx, c.ID, userID, method, "served", ua)
 	return data, nil

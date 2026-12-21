@@ -800,6 +800,7 @@ export const AUDIT_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'seb_browser_mode', label: 'Safe Exam Browser browser mode' },
   { id: 'seb_reconnect_raise', label: 'Safe Exam Browser reconnect given' },
   { id: 'seb_sheet_open', label: 'Organiser sheet opened' },
+  { id: 'seb_master_set', label: 'Safe Exam Browser master code changed' },
   { id: 'ban', label: 'Student banned from the contest' },
   { id: 'ban_lifted', label: 'Contest ban lifted' },
 ];
@@ -968,6 +969,8 @@ export function auditSummary(e: Pick<AuditEntry, 'action' | 'details'>, names?: 
       return `Gave ${names?.get(num('user_id')) || `user ${num('user_id')}`} one more reconnect, now ${num('to')}`;
     case 'seb_sheet_open':
       return 'Opened the Safe Exam Browser organiser sheet';
+    case 'seb_master_set':
+      return 'Changed the Safe Exam Browser master code';
     case 'ban':
       return `Banned ${names?.get(num('user_id')) || `user ${num('user_id')}`} from this contest`;
     case 'ban_lifted':

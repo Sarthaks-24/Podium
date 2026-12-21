@@ -275,21 +275,56 @@
     cancel?: () => void;
   }>(null);
   let confirmBusy = $state(false);
-  let masterCode = $state('');
+  let customMasterCode = $state('');
   let masterBusy = $state(false);
   let masterError = $state('');
+  let masterSaved = $state('');
   let sebDownloadLine = $state('');
 
-  /** Shows the contest's master code. The server writes an audit row for every reveal. */
-  async function showMasterCode() {
-    if (!contest) return;
-    masterBusy = true;
+  const MASTER_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+  function checkMasterCode(raw: string): string {
+    if (raw.length > 64) {
+      return 'Master code can be at most 64 characters total.';
+    }
+    let alpha = 0;
+    for (const ch of raw) {
+      if (ch === '-') continue;
+      if (!MASTER_CODE_ALPHABET.includes(ch)) {
+        return 'Master code can use only uppercase letters and digits 2 to 9 (no 0, 1, I or O); hyphens are optional.';
+      }
+      alpha++;
+    }
+    if (alpha < 10) {
+      return 'Master code must have at least 10 characters from A to Z and 2 to 9 (hyphens do not count).';
+    }
+    return '';
+  }
+
+  /** Saves a custom master code before the first contest file download (V300-95). */
+  async function saveCustomMasterCode() {
+    if (!contest || masterBusy) return;
     masterError = '';
+    masterSaved = '';
+    const why = checkMasterCode(customMasterCode);
+    if (why) {
+      masterError = why;
+      return;
+    }
+    masterBusy = true;
     try {
-      const out = await sendJSON<{ master_code: string; frozen_at: number | null }>('POST', `/api/admin/contests/${contest.id}/seb/master-code`);
-      masterCode = out.master_code;
+      await sendJSON<void>('PUT', `/api/admin/contests/${contest.id}/seb/master-code`, { master_code: customMasterCode });
+      customMasterCode = '';
+      masterSaved = 'Custom master code saved. Open the organiser sheet to view it.';
+      polite(masterSaved);
     } catch (e) {
-      masterError = errorText(e);
+      if (isSignedOut(e)) return;
+      if (e instanceof ApiError) {
+        masterError = e.fields.master_code ?? e.message;
+        if (e.code === 'seb_master_frozen') void load();
+      } else {
+        masterError = errorText(e);
+      }
     } finally {
       masterBusy = false;
     }
@@ -1519,22 +1554,45 @@
                   {/each}
                   {@render err('seb_settings')}
                   <h3 class="seb-sub">Master code</h3>
-                  <p class="field-help">Quits Safe Exam Browser for any student. Mid-exam, a student leaves Safe Exam Browser only through its quit icon with the master code typed by staff, or when the server or Wi-Fi is down. Fixed from the first time the contest file is downloaded.</p>
-                  <p class="seb-master">
-                    {#if masterCode}
-                      <span class="seb-code">{masterCode}</span>
-                    {:else}
-                      <button class="btn btn-quiet btn-compact" type="button" disabled={masterBusy} onclick={showMasterCode}>Show master code</button>
-                      <span class="muted small">Showing it is logged.</span>
-                    {/if}
-                  </p>
-                  {#if masterError}<p class="field-error" role="alert">{masterError}</p>{/if}
-                  <p>
+                  <p class="field-help">Quits Safe Exam Browser for any student. Mid-exam, a student leaves Safe Exam Browser only through its quit icon with the master code typed by staff, or when the server or Wi-Fi is down. Only the organiser sheet shows it.</p>
+                  {#if contest.seb_master_frozen_at}
+                    <p class="field-help">Master code is fixed because the contest file has been downloaded. Open the organiser sheet to view it.</p>
+                  {:else}
+                    <div class="row">
+                      <div class="field grow">
+                        <label for="f-seb_master_code">Custom master code (optional)</label>
+                        <input
+                          id="f-seb_master_code"
+                          class="input mono"
+                          type="text"
+                          autocomplete="off"
+                          spellcheck="false"
+                          maxlength="64"
+                          placeholder="Leave blank for the generated code"
+                          bind:value={customMasterCode}
+                          oninput={() => {
+                            masterError = '';
+                            masterSaved = '';
+                          }}
+                          aria-invalid={masterError ? 'true' : undefined}
+                          aria-describedby="f-seb_master_code-help{masterError ? ' f-seb_master_code-error' : ''}"
+                        />
+                        <p id="f-seb_master_code-help" class="field-help">
+                          Default is a generated 12-character code in groups of 4. To set your own, use at least 10 characters from A to Z and 2 to 9 (no 0, 1, I or O; hyphens optional). Fixed from the first contest file download.
+                        </p>
+                        {#if masterError}<p id="f-seb_master_code-error" class="field-error" role="alert">{masterError}</p>{/if}
+                        {#if masterSaved}<p class="field-help" role="status">{masterSaved}</p>{/if}
+                      </div>
+                      <button type="button" class="btn btn-secondary" disabled={masterBusy || customMasterCode === ''} onclick={saveCustomMasterCode}>Save master code</button>
+                    </div>
+                  {/if}
+                  <p class="seb-actions">
+                    <a class="btn btn-secondary" href="/admin/contests/{contest.id}/seb-sheet">Open organiser sheet</a>
                     <a
                       class="btn btn-secondary"
                       href="/api/admin/contests/{contest.id}/seb/file"
                       download="{contest.slug}.seb"
-                      onclick={() => (sebDownloadLine = `Downloading ${contest?.slug}.seb to your browser's downloads. Share it only with the student who needs it.`)}
+                      onclick={() => (sebDownloadLine = `Downloading ${contest?.slug}.seb to your browser's downloads. This fixes the master code. Share the file only with the student who needs it.`)}
                       ><Icon name="download" /> Download contest file for a student</a
                     >
                   </p>
@@ -1937,15 +1995,11 @@
     margin-block: var(--space-4) var(--space-1);
     font-size: var(--fs-1);
   }
-  .seb-master {
+  .seb-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-  }
-  .seb-code {
-    font-family: var(--font-mono);
-    letter-spacing: 0.08em;
   }
   .exam-help {
     margin-top: calc(-1 * var(--space-2));

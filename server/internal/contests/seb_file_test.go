@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,13 +41,81 @@ func TestSEBSecretsMadeWhenRequired(t *testing.T) {
 	if err := r.svc.DB.QueryRow(`SELECT seb_master_code, seb_quit_path FROM contests WHERE id = ?`, c.ID).Scan(&code, &quit); err != nil {
 		t.Fatal(err)
 	}
-	if len(code) != seb.MasterCodeLength || quit == "" {
-		t.Fatalf("master %q quit %q", code, quit)
+	if err := seb.ValidateMasterCode(code); err != nil || strings.Count(code, "-") != 2 || len(code) != 14 || quit == "" {
+		t.Fatalf("master %q (err=%v) quit %q", code, err, quit)
 	}
 	plain := r.contest(t, nil)
 	var n int
 	if err := r.svc.DB.QueryRow(`SELECT count(*) FROM contests WHERE id = ? AND seb_master_code IS NULL`, plain.ID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("non-SEB contest got a master code: n=%d err=%v", n, err)
+	}
+}
+
+func TestSetCustomMasterCodeValidationAndFreeze(t *testing.T) {
+	r, c := sebRig(t, nil)
+	ctx := context.Background()
+
+	// Invalid length and alphabet are refused as field errors on master_code.
+	for _, bad := range []string{"", "23456789A", "2345-6789-", "234567890A", "23456789IA", "23456789ab", "2345 6789 AB"} {
+		err := r.svc.SetSEBMasterCode(ctx, c, bad, owner)
+		if fe, ok := err.(FieldErrors); !ok || fe["master_code"] == "" {
+			t.Errorf("SetSEBMasterCode(%q) = %v, want FieldErrors on master_code", bad, err)
+		}
+	}
+
+	// Valid custom master code saves before the first download, writes an audit
+	// row without the code value, appears on the organiser sheet, and hashes into the file.
+	const custom = "EXAM-2345-ABCD"
+	if err := r.svc.SetSEBMasterCode(ctx, c, custom, owner); err != nil {
+		t.Fatalf("SetSEBMasterCode valid: %v", err)
+	}
+	var details string
+	if err := r.svc.DB.QueryRow(`SELECT details FROM contest_audit WHERE contest_id = ? AND action = ?`, c.ID, AuditSEBMasterSet).Scan(&details); err != nil {
+		t.Fatalf("audit row: %v", err)
+	}
+	if strings.Contains(details, custom) {
+		t.Fatalf("audit row leaked custom master code: %s", details)
+	}
+	sheet, err := r.svc.OpenSEBSheet(ctx, c, owner)
+	if err != nil || sheet.MasterCode != custom {
+		t.Fatalf("sheet after custom code: err=%v code=%q", err, sheet.MasterCode)
+	}
+
+	// Downloading the organiser file hashes the custom code and freezes it.
+	data, err := r.svc.BuildOrganiserSEBFile(ctx, c, "https://podium.example", owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte(seb.HashQuitPassword(custom))) || bytes.Contains(data, []byte(custom)) {
+		t.Fatal("file must hold hashed custom master code only")
+	}
+	if err := r.svc.SetSEBMasterCode(ctx, c, "NEXT-2345-ABCD", owner); !errors.Is(err, ErrSEBMasterFrozen) {
+		t.Fatalf("SetSEBMasterCode after organiser download: %v, want ErrSEBMasterFrozen", err)
+	}
+
+	// Student file fetch (GET, not HEAD) also freezes the master code.
+	r2, c2 := sebRig(t, nil)
+	if _, err := r2.svc.DB.Exec(`INSERT INTO seb_runs (contest_id, user_id, password, file_token, file_token_expires_at, made_at) VALUES (?, 2, 'runpass123', 'tok-freeze', ?, 100)`,
+		c2.ID, r2.now.Add(time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r2.svc.ServeSEBFile(ctx, c2, "tok-freeze", "HEAD", false, "https://podium.example", "SEB/3.10"); err != nil {
+		t.Fatalf("HEAD fetch: %v", err)
+	}
+	if err := r2.svc.SetSEBMasterCode(ctx, c2, "HEAD-2345-ABCD", owner); err != nil {
+		t.Fatalf("SetSEBMasterCode after HEAD only: %v", err)
+	}
+	if _, err := r2.svc.ServeSEBFile(ctx, c2, "tok-freeze", "GET", true, "https://podium.example", "SEB/3.10"); err != nil {
+		t.Fatalf("GET fetch: %v", err)
+	}
+	if err := r2.svc.SetSEBMasterCode(ctx, c2, "LATE-2345-ABCD", owner); !errors.Is(err, ErrSEBMasterFrozen) {
+		t.Fatalf("SetSEBMasterCode after student GET: %v, want ErrSEBMasterFrozen", err)
+	}
+
+	// Non-SEB contest returns ErrNotSEB.
+	plain := r.contest(t, nil)
+	if err := r.svc.SetSEBMasterCode(ctx, plain, custom, owner); !errors.Is(err, ErrNotSEB) {
+		t.Fatalf("non-SEB SetSEBMasterCode: %v, want ErrNotSEB", err)
 	}
 }
 
@@ -74,11 +143,11 @@ func TestOrganiserSEBFileFreezesMasterAndAudits(t *testing.T) {
 	if n := r.auditN(t, c, AuditSEBFileDownload); n != 2 {
 		t.Fatalf("download audit rows = %d, want 2", n)
 	}
-	if _, _, err := r.svc.RevealSEBMasterCode(ctx, c, owner); err != nil {
+	if _, err := r.svc.OpenSEBSheet(ctx, c, owner); err != nil {
 		t.Fatal(err)
 	}
-	if n := r.auditN(t, c, AuditSEBMasterReveal); n != 1 {
-		t.Fatalf("reveal audit rows = %d, want 1", n)
+	if n := r.auditN(t, c, AuditSEBSheetOpen); n != 1 {
+		t.Fatalf("sheet open audit rows = %d, want 1", n)
 	}
 }
 

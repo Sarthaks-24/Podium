@@ -103,9 +103,9 @@ const (
 	AuditSEBReconnectRaise = "seb_reconnect_raise"
 	// AuditSEBSheetOpen records staff opening the printable organiser sheet.
 	AuditSEBSheetOpen = "seb_sheet_open"
-	// AuditSEBMasterReveal records a staff member revealing the contest master code.
+	// AuditSEBMasterSet records a staff member setting a custom contest master code.
 	// Details never carry the code itself.
-	AuditSEBMasterReveal = "seb_master_reveal"
+	AuditSEBMasterSet = "seb_master_set"
 	// AuditSEBFileDownload records an organiser or admin downloading the contest .seb file:
 	// {"settings_version", "froze_master"}.
 	AuditSEBFileDownload = "seb_file_download"
