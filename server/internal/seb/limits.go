@@ -90,6 +90,12 @@ const (
 
 	// MaxFlagsPerContest caps anonymous contest-level SEB flag rows per contest.
 	MaxFlagsPerContest = 200
+
+	// MaxFailedFileFetchesPerUser and MaxFailedFileFetchesPerContest cap stored
+	// failed ('gone' or 'refused') rows in seb_file_fetches so repeated requests
+	// for a used, expired or refused token cannot grow the table without bound.
+	MaxFailedFileFetchesPerUser    = 20
+	MaxFailedFileFetchesPerContest = 500
 )
 
 // LoginDelays is the rising per-account delay schedule on failed SEB logins,

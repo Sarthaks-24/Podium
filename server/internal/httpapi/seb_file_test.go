@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"bytes"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -171,5 +174,68 @@ func TestSEBFileStatusForClearedSecretsAndInternalErrors(t *testing.T) {
 	var n int
 	if err := s.db.QueryRow(`SELECT count(*) FROM seb_file_fetches WHERE contest_id = ? AND outcome = 'refused'`, s.id).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("refused rows = %d (%v), want 1", n, err)
+	}
+}
+
+func TestSEBFileRateLimitedBeforeInsert(t *testing.T) {
+	s := newSEBSite(t)
+	tok := s.newToken(s.asha, "rate-limit-pw")
+	h := New(Deps{
+		DB:           s.db,
+		Log:          slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)),
+		WebApp:       http.NotFoundHandler(),
+		Contests:     s.contests,
+		Submissions:  s.subs,
+		BaseURL:      s.srv.URL,
+		preAuthLimit: newIPLimiter(2, 0.01, nil),
+	})
+	var okCount, limited int
+	for range 5 {
+		req := httptest.NewRequest("GET", "/seb/seb-exam/file/"+tok+"/contest.seb", nil)
+		req.RemoteAddr = "203.0.113.9:4000"
+		req.Header.Set("User-Agent", sebMacUA)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		switch rec.Code {
+		case http.StatusOK, http.StatusGone:
+			okCount++
+		case http.StatusTooManyRequests:
+			limited++
+			if rec.Header().Get("Retry-After") == "" {
+				t.Errorf("429 response missing Retry-After")
+			}
+		default:
+			t.Fatalf("unexpected status %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+	if okCount != 2 || limited != 3 {
+		t.Fatalf("ok/gone=%d limited=%d, want 2 and 3", okCount, limited)
+	}
+	var rows int
+	if err := s.db.QueryRow(`SELECT count(*) FROM seb_file_fetches WHERE contest_id = ?`, s.id).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 2 {
+		t.Fatalf("seb_file_fetches rows = %d, want 2 (rate limited before insert)", rows)
+	}
+}
+
+func TestSEBFileFailedFetchRowsBounded(t *testing.T) {
+	s := newSEBSite(t)
+	tok := s.newToken(s.asha, "bound-pw")
+	if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 200 {
+		t.Fatalf("initial GET: %d, want 200", code)
+	}
+	for range 30 {
+		if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 410 {
+			t.Fatalf("repeat GET: %d, want 410", code)
+		}
+	}
+	var gone int
+	if err := s.db.QueryRow(`SELECT count(*) FROM seb_file_fetches WHERE contest_id = ? AND outcome = 'gone'`, s.id).Scan(&gone); err != nil {
+		t.Fatal(err)
+	}
+	if gone == 0 || gone > 20 {
+		t.Fatalf("gone fetch rows = %d, want bounded in 1..20", gone)
 	}
 }

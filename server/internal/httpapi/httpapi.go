@@ -277,7 +277,7 @@ func New(d Deps) http.Handler {
 		console := &contests.Handlers{Contests: d.Contests, Auth: d.Auth, Submissions: d.Submissions, Problems: d.Problems, Log: d.Log,
 			BaseURL: d.BaseURL, Battles: battleSvc, SEBLive: sebLive{d}}
 		d.contestRoutes(mux, console)
-		mux.HandleFunc("GET /seb/{slug}/file/{token}/contest.seb", console.ServeSEBFile)
+		mux.HandleFunc("GET /seb/{slug}/file/{token}/contest.seb", d.preAuth(console.ServeSEBFile))
 		mux.HandleFunc("GET /seb/{slug}/login", d.sebLoginPage)
 		mux.HandleFunc("POST /api/seb/{slug}/login", d.sebLogin)
 		mux.HandleFunc("GET /api/admin/contests/{id}/audit", organiser(console.ContestAudit))

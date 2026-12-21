@@ -48,9 +48,23 @@ func expectedSEBConfigKey(cfg seb.Config) (string, error) {
 }
 
 func (s *Service) recordSEBFetch(ctx context.Context, contestID int64, userID sql.NullInt64, method, outcome, ua string) {
+	nowMS := s.now().UnixMilli()
+	ua = limitStr(ua, 300)
+	if outcome == "gone" || outcome == "refused" {
+		// Cap failed-outcome rows per student and per contest so repeated
+		// requests for a used, expired or refused token cannot grow the table.
+		_, _ = s.DB.ExecContext(ctx, `INSERT INTO seb_file_fetches (contest_id, user_id, method, outcome, user_agent, at)
+			SELECT ?, ?, ?, ?, ?, ?
+			WHERE (SELECT count(*) FROM seb_file_fetches WHERE contest_id = ? AND outcome IN ('gone', 'refused')) < ?
+			  AND (? IS NULL OR (SELECT count(*) FROM seb_file_fetches WHERE contest_id = ? AND user_id = ? AND outcome IN ('gone', 'refused')) < ?)`,
+			contestID, userID, method, outcome, ua, nowMS,
+			contestID, seb.MaxFailedFileFetchesPerContest,
+			userID, contestID, userID, seb.MaxFailedFileFetchesPerUser)
+		return
+	}
 	// A failed audit row must not turn a refusal into a different answer.
 	_, _ = s.DB.ExecContext(ctx, `INSERT INTO seb_file_fetches (contest_id, user_id, method, outcome, user_agent, at) VALUES (?, ?, ?, ?, ?, ?)`,
-		contestID, userID, method, outcome, limitStr(ua, 300), s.now().UnixMilli())
+		contestID, userID, method, outcome, ua, nowMS)
 }
 
 // ServeSEBFile answers a student's file request for token. A HEAD (use false)
