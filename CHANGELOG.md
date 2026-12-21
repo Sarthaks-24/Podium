@@ -10,9 +10,9 @@ Not released. Safe Exam Browser mode, built on `main`; the real-hardware test of
 
 - Organisers can require Safe Exam Browser for a contest, set its options until it starts (block virtual machines, allow a second screen, allow copy and paste with other apps; spell check and zoom are always off), see the master code with an audit row, and download the contest file to share with a student. Students get no file download: they open a one-use `sebs://` link from their run password panel.
 - Students make a one-use run password in their normal browser and sign in with it inside Safe Exam Browser. That session reaches only that contest's exam routes. A relaunch needs a new run password.
-- Leaving mid-exam needs a per-student exit PIN with a 90 second pending exit and a capped guess count; after submit or time up the exit needs no PIN.
-- Every relaunch during the exam uses one reconnect (default 2), except after a server restart. At none left the student sees Ask room staff and staff can give one more. A relaunch with no PIN exit raises a flag.
-- Staff see one line of SEB state, a stuck list with fix buttons, SEB flags with review, the count of runs whose key was unverified, and can reveal a student's run password or exit PIN (logged). Browser mode for one student and Turn off SEB for everyone, both with a reason.
+- Leaving SEB mid-exam uses SEB's own quit icon with the master code typed by staff (no per-student exit PIN, and no Leave button during an exam or SEB contest); after submit, time up or contest end, the exam page inside SEB shows "Leave Safe Exam Browser" using a per-contest quit URL that is unreachable before then.
+- Every relaunch during the exam uses one reconnect (default 2), except after a server restart, and raises a relaunch flag. At none left the student sees Ask room staff and staff can give one more.
+- Staff see one line of SEB state, a stuck list with fix buttons, SEB flags with review, the count of runs whose key was unverified, and can reveal a student's run password (logged). Browser mode for one student and Turn off SEB for everyone, both with a reason.
 - A printable organiser sheet with the master code, the outage steps and the crash steps. Opening it is logged.
 - Review fixes: the request log hides the file token; parallel wrong run passwords for one account meet the delay ladder; unattributed key flags from the public sign-in page are limited to one per client in the quiet window; file link errors answer 404, 410 or 500 as they should; the sign-in email lookup uses the index.
 - Migration `0025_v300_seb`.

@@ -809,7 +809,7 @@ A contest can require Safe Exam Browser (SEB) on the contest form. The options c
 | Allow copy and paste with other apps | Off by default. Paste inside the exam still follows the exam rules |
 | Spell check and zoom | Fixed off, with no option. Spell check would hint at words in code and statements, and zoom changes the layout that the side panel check measures |
 
-The contest page then shows organisers a Safe Exam Browser section with the master code, the contest file and the organiser sheet. See docs/OPERATIONS.md for the contest-day steps.
+The contest page then shows organisers a Safe Exam Browser section with the master code, the contest file and the organiser sheet. Mid-exam, a student leaves SEB only through SEB's quit icon with the master code typed by staff; after submit, time up or contest end, the exam page shows "Leave Safe Exam Browser". See docs/OPERATIONS.md for the contest-day steps.
 
 ## Example packs
 

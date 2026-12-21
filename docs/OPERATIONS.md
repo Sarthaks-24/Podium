@@ -526,7 +526,8 @@ Safe Exam Browser (SEB) mode adds no new environment variable. Read this with do
 | Stuck row: no run password made | The student makes one in their normal browser, or staff reveal the one they made (logged) |
 | Stuck row: reconnects used up | Press Give one more reconnect |
 | Run marked key unverified | Switch that student to browser mode with a reason, then they start in their normal browser |
-| Flag: relaunched with no PIN, "heartbeats stopped at T" | Review it. A crash, a kill and a Wi-Fi drop look the same to the server |
+| Student must leave SEB mid-exam | Type the master code into SEB's own quit icon with the student looking away. Never say it aloud |
+| Flag: signed in again during the exam, "heartbeats stopped at T" | Review it. A crash, a kill and a Wi-Fi drop look the same to the server |
 | Most of the room is stuck | Turn off SEB for everyone, with a reason |
 
 **One student's SEB crashed or was closed**
@@ -541,8 +542,7 @@ Safe Exam Browser (SEB) mode adds no new environment variable. Read this with do
 1. Read out the master code and have students type it in SEB's own quit box. Wait for SEB's error page first. On a Mac over Wi-Fi it can take a while.
 2. Treat the master code as known from now on. Flags carry the load.
 3. When the server is back, students make a new run password and open SEB again. A relaunch after an outage costs no reconnect, because the old session was last seen before the server started.
-4. A suspended laptop that wakes after the 90 s pending exit expired asks staff for the new exit PIN. Reveal it on the Exam page.
-5. Give lost time back with personal extensions.
+4. Give lost time back with personal extensions.
 
 The master code can quit SEB or unlock a relaunch. Podium flags relaunches and does not prevent them.
 
@@ -805,7 +805,7 @@ How long the server keeps each kind of data. The periods are constants in `serve
 | Id | Data | Kept | How it ends |
 |---|---|---|---|
 | `sessions` | Sign-in sessions | 12 hours after sign-in | hourly sweep (while any role is kept signed in, the privacy page adds the idle period of a kept session) |
-| `integrity_events` | Paste, focus, side panel and Safe Exam Browser records and flags during contests, their counts and similar-code checks | 180 days after the contest | retention pass every 12 hours (SEB run passwords clear on use; SEB codes and exit PINs clear when the contest ends) |
+| `integrity_events` | Paste, focus, side panel and Safe Exam Browser records and flags during contests, their counts and similar-code checks | 180 days after the contest | retention pass every 12 hours (SEB run passwords clear on use; SEB codes clear when the contest ends) |
 | `run_payloads` | Custom input and program output of a Run | 30 days | retention pass every 12 hours; the run's verdict row stays |
 | `backups` | Backups | 14 days | `podium-backup` (`PODIUM_BACKUP_KEEP_DAYS`) and the bucket's lifecycle rule |
 
