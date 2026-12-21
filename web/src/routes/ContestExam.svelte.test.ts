@@ -114,8 +114,11 @@ function makeSEB(runs: unknown[] = []) {
 }
 
 async function settle() {
-  for (let i = 0; i < 8; i++) await tick();
-  await Promise.resolve();
+  for (let i = 0; i < 6; i++) {
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise((r) => setTimeout(r, 0));
+    await tick();
+  }
   flushSync();
 }
 
@@ -204,13 +207,13 @@ describe('ContestExam route', () => {
     expect(target.querySelector('table[data-table="students"]')?.textContent).not.toContain('Stale Student');
 
     // Trigger poll #4 which fails transiently: dashboard must remain mounted with an alert line.
-    vi.advanceTimersByTime(15_000);
+    await vi.advanceTimersByTimeAsync(15_000);
     await settle();
     expect(target.querySelector('table[data-table="students"]')?.textContent).toContain('Bilal Khan');
     expect(target.querySelector('[role="alert"]')?.textContent).toContain('Temporary database busy.');
 
     // Next successful poll clears the error line.
-    vi.advanceTimersByTime(15_000);
+    await vi.advanceTimersByTimeAsync(15_000);
     await settle();
     expect(target.querySelector('[role="alert"]')).toBeNull();
   });
@@ -291,7 +294,7 @@ describe('ContestExam route', () => {
     await settle();
     expect(target.querySelector('[aria-labelledby="exam-checklist-heading"]')).not.toBeNull();
 
-    vi.advanceTimersByTime(4_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     await settle();
     expect(target.querySelector('[aria-labelledby="exam-checklist-heading"]')).toBeNull();
   });

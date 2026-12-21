@@ -19,7 +19,6 @@
   import ContactLine from '../components/ContactLine.svelte';
   import Dialog from '../components/Dialog.svelte';
   import MonoDigits from '../components/MonoDigits.svelte';
-  import StandingsView from '../components/StandingsView.svelte';
   import PageState from '../components/PageState.svelte';
   import PlaceFigure from '../components/PlaceFigure.svelte';
   import PageHeader from '../components/PageHeader.svelte';
@@ -31,8 +30,6 @@
   import MessageList from '../components/MessageList.svelte';
   import ProblemRail from '../components/ProblemRail.svelte';
   import StreamNotice from '../components/StreamNotice.svelte';
-  import SEBRunPanel from '../components/SEBRunPanel.svelte';
-  import SEBExitPanel from '../components/SEBExitPanel.svelte';
   import SubmissionList from '../components/SubmissionList.svelte';
   import Workspace from '../components/Workspace.svelte';
   import { ApiError, errorText, getJSON, sendJSON, PAGE_ERROR_MESSAGE, isSignedOut } from '../lib/api';
@@ -71,7 +68,6 @@
   import { adjacentLabel, isPlainKey, isTypingTarget } from '../lib/shortcuts';
   import { shell } from '../lib/shell.svelte';
   import { session } from '../lib/session.svelte';
-  import { sebStudentScreen } from '../lib/seb';
   import { placeFigure, placeSentence, type Standings } from '../lib/standings';
   import { LiveSubscription, type StreamMode } from '../lib/stream';
   import { refreshTicker, ticker, useTicker } from '../lib/ticker.svelte';
@@ -105,6 +101,10 @@
   let fullscreen = $state(false);
   /** The exam layer, fetched only for an exam contest so the first load stays small (G3). */
   let ExamLayer = $state.raw<typeof import('../components/ExamCover.svelte').default | null>(null);
+  /** SEB panels and Standings view, fetched only when opened so the student first load stays within budget. */
+  let SEBRunLayer = $state.raw<typeof import('../components/SEBRunPanel.svelte').default | null>(null);
+  let SEBExitLayer = $state.raw<typeof import('../components/SEBExitPanel.svelte').default | null>(null);
+  let StandingsLayer = $state.raw<typeof import('../components/StandingsView.svelte').default | null>(null);
   /** Raised when the open problem moved to a new revision, so its statement reloads. */
   let statementKey = $state(0);
   /** Raised when staff let this student back into an exam that ended early. */
@@ -169,11 +169,13 @@
   const practice = $derived(contest?.state === 'practice');
   const banner = $derived(contest ? bannerItems(contest, dismissed, lastRead) : []);
   /** An organiser here is in Student view: no honour code, no start, the problems open as they are. */
-  const sebScreen = $derived(
-    contest && phase && (needsSEBRun || inSEBExam)
-      ? sebStudentScreen(phase, inSEBExam, contest.my_exam?.ended === true)
-      : null,
-  );
+  const sebScreen = $derived.by(() => {
+    if (!contest || !phase || (!needsSEBRun && !inSEBExam)) return null;
+    const over = phase === 'after' || contest.my_exam?.ended === true;
+    if (inSEBExam) return over ? 'seb-exit' : phase === 'during' ? 'seb-exam' : 'seb-start';
+    if (over) return 'browser-done';
+    return phase === 'during' ? 'browser-rejoin' : 'browser-start';
+  });
   // No Leave button in exam mode or SEB mode while running, or anywhere inside SEB (V300-90).
   const hideLeave = $derived(!contest?.organiser && (inSEBExam || (phase === 'during' && (contest?.rules.exam_mode === true || contest?.seb_required === true))));
   const canFinishExam = $derived(
@@ -215,6 +217,59 @@
     return () => {
       alive = false;
       clearTimeout(retryTimer);
+    };
+  });
+  $effect(() => {
+    if (!needsSEBRun || SEBRunLayer) return;
+    let alive = true;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const loadPanel = () => {
+      void import('../components/SEBRunPanel.svelte').then(
+        (m) => {
+          if (alive) SEBRunLayer = m.default;
+        },
+        () => {
+          if (alive) retryTimer = setTimeout(loadPanel, 2000);
+        },
+      );
+    };
+    loadPanel();
+    return () => {
+      alive = false;
+      clearTimeout(retryTimer);
+    };
+  });
+  $effect(() => {
+    if (sebScreen !== 'seb-exit' || SEBExitLayer) return;
+    let alive = true;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const loadPanel = () => {
+      void import('../components/SEBExitPanel.svelte').then(
+        (m) => {
+          if (alive) SEBExitLayer = m.default;
+        },
+        () => {
+          if (alive) retryTimer = setTimeout(loadPanel, 2000);
+        },
+      );
+    };
+    loadPanel();
+    return () => {
+      alive = false;
+      clearTimeout(retryTimer);
+    };
+  });
+  $effect(() => {
+    if (!standingsOpen || StandingsLayer) return;
+    let alive = true;
+    void import('../components/StandingsView.svelte').then(
+      (m) => {
+        if (alive) StandingsLayer = m.default;
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
     };
   });
   const startNow = $derived(contest ? startLine(contest, ticker.now) : { kind: 'before' as const, ms: 0 });
@@ -727,7 +782,13 @@
     />
   {/if}
   <Dialog open={standingsOpen} onclose={() => (standingsOpen = false)} title="Standings" kind="sheet">
-    {#if standingsOpen}<StandingsView {slug} />{/if}
+    {#if standingsOpen}
+      {#if StandingsLayer}
+        <StandingsLayer {slug} />
+      {:else}
+        <p class="muted" role="status">Loading standings</p>
+      {/if}
+    {/if}
   </Dialog>
 {:else if preview}
   <!-- Student view for an organiser: the problems and the board as students see them, without the start page. -->
@@ -786,7 +847,11 @@
           The contest is over. Your submissions are saved.
         {/if}
       </p>
-      <SEBExitPanel slug={contest.slug} />
+      {#if SEBExitLayer}
+        <SEBExitLayer slug={contest.slug} />
+      {:else}
+        <p class="muted" role="status">Loading Safe Exam Browser exit</p>
+      {/if}
       <ContactLine email={contest.contact_email} />
     </div>
   </div>
@@ -806,7 +871,11 @@
           <span class="mono figure" role="timer">{formatCountdown(contest.my_window.ends_at - ticker.now)}</span>
         </p>
       {/if}
-      <SEBRunPanel slug={contest.slug} mode="rejoin" />
+      {#if SEBRunLayer}
+        <SEBRunLayer slug={contest.slug} mode="rejoin" />
+      {:else}
+        <p class="muted" role="status">Checking Safe Exam Browser status</p>
+      {/if}
       <ContactLine email={contest.contact_email} />
       <StreamNotice mode={streamMode} onresume={() => stream?.resume()} />
     </div>
@@ -854,7 +923,11 @@
       {#if !contest.organiser}<p class="muted small">Organisers of this contest and admins can read the code you submit.</p>{/if}
 
       {#if needsSEBRun}
-        <SEBRunPanel slug={contest.slug} mode="start" />
+        {#if SEBRunLayer}
+          <SEBRunLayer slug={contest.slug} mode="start" />
+        {:else}
+          <p class="muted" role="status">Checking Safe Exam Browser status</p>
+        {/if}
       {:else}
         <section class="honour-panel" aria-labelledby="honour-title">
           <h2 id="honour-title">Honour code</h2>

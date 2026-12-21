@@ -184,9 +184,10 @@ describe('breakpoints', () => {
 
 // What a student's first load carries.
 describe('first load', () => {
-  // The screens a student can open; every other route is an organiser's and
-  // is loaded with import() from screens.ts.
-  const STUDENT_SCREENS = ['ContestPage', 'Home', 'Landing', 'NotFound', 'Privacy', 'SignIn', 'StandingsPage'];
+  // The screens loaded eagerly for a student's first load; Privacy,
+  // StandingsPage, SEBLogin, and all organiser/battles/points routes load
+  // on demand with import() from screens.ts.
+  const STUDENT_SCREENS = ['ContestPage', 'Home', 'Landing', 'NotFound', 'SignIn'];
 
   it('imports only student screens statically in screens.ts, and no screen in App.svelte', () => {
     const table = sources['/src/screens.ts'];

@@ -80,9 +80,13 @@ class FakeEventSource {
 }
 
 async function settle() {
-  for (let i = 0; i < 8; i++) await tick();
-  await new Promise((r) => setTimeout(r, 20));
-  flushSync();
+  for (let round = 0; round < 30; round++) {
+    for (let i = 0; i < 4; i++) await tick();
+    await new Promise((r) => setTimeout(r, 15));
+    flushSync();
+    const text = document.body.textContent ?? '';
+    if (!text.includes('Checking Safe Exam Browser status') && !text.includes('Loading Safe Exam Browser exit')) break;
+  }
 }
 
 function mountPage(props: { slug: string; label?: string } = { slug: 'week-6' }) {

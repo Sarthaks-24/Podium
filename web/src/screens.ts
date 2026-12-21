@@ -14,9 +14,7 @@ import ContestPage from './routes/ContestPage.svelte';
 import Home from './routes/Home.svelte';
 import Landing from './routes/Landing.svelte';
 import NotFound from './routes/NotFound.svelte';
-import Privacy from './routes/Privacy.svelte';
 import SignIn from './routes/SignIn.svelte';
-import StandingsPage from './routes/StandingsPage.svelte';
 
 /** Any screen: its props are the path's parameters. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,7 +45,7 @@ export const SCREENS: Record<RouteName, ScreenDef> = {
   'ai-new': lazy(() => import('./routes/AiWizard.svelte')),
   contest,
   'contest-problem': contest,
-  standings: { component: StandingsPage },
+  standings: lazy(() => import('./routes/StandingsPage.svelte')),
   'admin-contests': lazy(() => import('./routes/AdminContests.svelte')),
   'admin-contest': lazy(() => import('./routes/ContestEditor.svelte')),
   'contest-console': lazy(() => import('./routes/ContestConsole.svelte')),
@@ -63,7 +61,7 @@ export const SCREENS: Record<RouteName, ScreenDef> = {
   'battle-play': lazy(() => import('./routes/battles/BattlePlay.svelte')),
   'battle-results': lazy(() => import('./routes/battles/BattleResults.svelte')),
   points: lazy(() => import('./routes/points/Points.svelte')),
-  privacy: { component: Privacy },
+  privacy: lazy(() => import('./routes/Privacy.svelte')),
   'seb-login': lazy(() => import('./routes/SEBLogin.svelte')),
   'not-found': { component: NotFound },
 };
