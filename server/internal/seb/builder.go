@@ -58,8 +58,6 @@ type Settings struct {
 	BlockVM                bool `json:"block_vm"`
 	AllowSecondScreen      bool `json:"allow_second_screen"`
 	AllowExternalClipboard bool `json:"allow_external_clipboard"`
-	// ExitPINFormat is digits, letters or mixed. It does not change the file.
-	ExitPINFormat string `json:"exit_pin_format"`
 }
 
 // DefaultSettings returns the default SEB settings for a new contest:
@@ -69,7 +67,6 @@ func DefaultSettings() Settings {
 		BlockVM:                true,
 		AllowSecondScreen:      false,
 		AllowExternalClipboard: false,
-		ExitPINFormat:          PINDigits,
 	}
 }
 

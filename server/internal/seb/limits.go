@@ -13,9 +13,6 @@ import "time"
 // Every value is an initial assumption held here so stages A to E share one
 // source of truth and stage C can tune them in one place.
 const (
-	// ExitPINLength is the default number of characters in a per-student exit PIN.
-	ExitPINLength = 6
-
 	// MasterCodeLength is the number of characters in a contest's master quit code.
 	MasterCodeLength = 16
 
@@ -54,17 +51,9 @@ const (
 	// MaxConcurrentPasswordChecks caps simultaneous password checks before returning 429.
 	MaxConcurrentPasswordChecks = 4
 
-	// PINGuessLimit, PINGuessWindow and PINGuessDelay throttle wrong exit PIN entries.
-	PINGuessLimit  = 5
-	PINGuessWindow = 5 * time.Minute
-	PINGuessDelay  = 60 * time.Second
-
 	// StreamGrace is how long a SEB-tagged SSE stream may be absent before counting as lost
 	// (3 clock ticks of 25 s).
 	StreamGrace = 75 * time.Second
-
-	// PendingExitTTL is how long a PIN-initiated exit stays pending before expiring.
-	PendingExitTTL = 90 * time.Second
 
 	// SecondLoginWindow is the active window within which a login from another
 	// client hash raises a seb_second_login flag.
@@ -72,7 +61,7 @@ const (
 
 	// MaxReconnectLimit is the most reconnects staff can give one student.
 	MaxReconnectLimit = 20
-	// DefaultReconnectLimit is the default number of PIN-exit reconnects per student.
+	// DefaultReconnectLimit is the default number of relaunch reconnects per student.
 	DefaultReconnectLimit = 2
 
 	// RevealWindow is how long a staff reveal remains visible on screen.
@@ -110,7 +99,7 @@ const (
 	FlagEnvironment = "seb_environment"
 	// FlagSecondLogin records a second SEB login within SecondLoginWindow from another client hash.
 	FlagSecondLogin = "seb_second_login"
-	// FlagRelaunchNoPIN records a run-password login after heartbeats stopped with no pending exit.
+	// FlagRelaunchNoPIN records a run-password login after heartbeats stopped during the exam.
 	FlagRelaunchNoPIN = "seb_relaunch_no_pin"
 )
 

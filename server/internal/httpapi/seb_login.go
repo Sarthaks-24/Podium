@@ -318,9 +318,9 @@ func (d Deps) sebLogin(w http.ResponseWriter, r *http.Request) {
 
 // sebAfterLogin raises the second-login flag when the replaced session was
 // live in the last 60 s from another device, and tells the old window. A
-// relaunch with no PIN exit before it (crash, kill, Wi-Fi loss or master
-// code, which the server cannot tell apart) raises seb_relaunch_no_pin with
-// the time heartbeats stopped (V300-43). Whether it cost a reconnect was
+// relaunch during the exam (crash, kill, Wi-Fi loss or master code, which the
+// server cannot tell apart) raises seb_relaunch_no_pin with the time
+// heartbeats stopped (V300-43, V300-90). Whether it cost a reconnect was
 // decided in contests.SEBLogin (V300-85).
 func (d Deps) sebAfterLogin(ctx context.Context, c *contests.Contest, r *http.Request, userID int64, out contests.SEBLoginOut) {
 	hash := d.clientHash(r)
@@ -335,10 +335,10 @@ func (d Deps) sebAfterLogin(ctx context.Context, c *contests.Contest, r *http.Re
 	switch {
 	case second:
 		d.recordSEBFlag(ctx, c, contests.SEBFlagInput{UserID: &userID, Kind: seb.FlagSecondLogin, Detail: "Second Safe Exam Browser login from another device within 60 seconds", ClientHash: hash})
-	case out.Relaunch == contests.SEBRelaunchNoPIN || out.Relaunch == contests.SEBRelaunchOutage:
+	case out.Relaunch == contests.SEBRelaunchNormal || out.Relaunch == contests.SEBRelaunchOutage:
 		// Raised once per login, also when the earlier session row is gone
 		// and out.Previous is empty (V300-85).
-		detail := "Signed in again with no exit PIN."
+		detail := "Signed in again during the exam."
 		if out.LastSeen != nil {
 			detail += " Heartbeats stopped at " + out.LastSeen.UTC().Format("15:04:05") + " UTC."
 		}

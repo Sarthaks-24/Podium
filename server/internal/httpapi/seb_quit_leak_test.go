@@ -9,15 +9,16 @@ import (
 	"testing"
 )
 
-// TestQuitURLNeverReachesAStudentPage is the quit-URL leak scan (V300-44). It
-// walks every student-visible page and payload of a Safe Exam Browser contest,
-// including error replies and the staff contest JSON, and fails if the quit
-// path appears in any of them. The one exception is the exit reply of a
-// student who gave the right PIN, and the .seb file, whose job is to carry it.
+// TestQuitURLNeverReachesAStudentPage is the quit-URL leak scan (V300-44,
+// V300-91). It walks every student-visible page and payload of a Safe Exam
+// Browser contest, including error replies and the staff contest JSON, and
+// fails if the quit path appears in any of them. Before submit, time up or
+// contest end, no route may return the quit URL. The one exception is the
+// plain exit reply after the exam is over, and the .seb file, whose job is
+// to carry it.
 func TestQuitURLNeverReachesAStudentPage(t *testing.T) {
 	s := newSEBSite(t)
 	b := s.examBrowser("asha@college.edu", "right-password", s.asha)
-	pin := s.revealPIN("asha@college.edu")
 	tok := s.newToken(s.ravi, "ravi-password")
 
 	var seen []string
@@ -68,7 +69,7 @@ func TestQuitURLNeverReachesAStudentPage(t *testing.T) {
 	check("me", 200, "GET", "/api/me", nil, b)
 	check("run password panel", 200, "GET", "/api/contests/seb-exam/seb/run", nil, s.ravi)
 	check("exit info", 200, "GET", "/api/contests/seb-exam/seb/exit", nil, b)
-	check("exit, wrong pin", 403, "POST", "/api/contests/seb-exam/seb/exit", map[string]any{"pin": "bad"}, b)
+	check("exit mid-exam refused", 403, "POST", "/api/contests/seb-exam/seb/exit", map[string]any{}, b)
 	check("exam sign", 204, "POST", examBase+"/sign", map[string]any{"kind": "devtools_key", "window_id": "w1"}, b)
 	check("exam window, not an exam-mode contest", 409, "POST", examBase+"/window", map[string]any{"window_id": "w1", "take_over": true}, b)
 	check("exam flag", 204, "POST", examBase+"/flag", map[string]any{
@@ -80,11 +81,6 @@ func TestQuitURLNeverReachesAStudentPage(t *testing.T) {
 	check("staff contest json", 200, "GET", "/api/admin/contests/"+itoa(s.id), nil, s.owner)
 	check("staff seb page", 200, "GET", "/api/admin/contests/"+itoa(s.id)+"/seb", nil, s.owner)
 
-	// The right PIN is the only way to the quit URL.
-	r := s.call(b, "POST", "/api/contests/seb-exam/seb/exit", map[string]any{"pin": pin}, sebMacUA, s.configKey("/api/contests/seb-exam/seb/exit"))
-	if r.code != 200 || !strings.Contains(r.body, testQuitPath) {
-		t.Fatalf("exit with the right pin: %d %s", r.code, r.body)
-	}
 	// The student event stream: a waiver event reaches the student and a
 	// flag event reaches staff, and neither carries the quit path.
 	stream, closeStream := openStream(t, s.asha, sebMacUA)
@@ -107,7 +103,7 @@ func TestQuitURLNeverReachesAStudentPage(t *testing.T) {
 
 	// After the contest ends the plain exit reply carries the quit path by design.
 	s.at(s.start, 60*24*30)
-	r = s.call(b, "POST", "/api/contests/seb-exam/seb/exit", map[string]any{}, sebMacUA, s.configKey("/api/contests/seb-exam/seb/exit"))
+	r := s.call(b, "POST", "/api/contests/seb-exam/seb/exit", map[string]any{}, sebMacUA, s.configKey("/api/contests/seb-exam/seb/exit"))
 	if r.code != 200 || !strings.Contains(r.body, testQuitPath) {
 		t.Fatalf("plain exit after the end: %d %s", r.code, r.body)
 	}

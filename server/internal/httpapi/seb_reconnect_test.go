@@ -39,18 +39,12 @@ func (s *sebSite) firstRun(password string) {
 	openSEBStream(s.t, s, b)()
 }
 
-func TestSEBWifiDropAndFailedQuitCostNoReconnect(t *testing.T) {
+func TestSEBWifiDropCostsNoReconnect(t *testing.T) {
 	s := newSEBSite(t)
 	b := s.examBrowser("asha@college.edu", "right-password", s.asha)
 	openSEBStream(t, s, b)()
 	// The stream stops for ten minutes, then the same window comes back: no sign-in happens.
 	s.clock.set(s.clock.now().Add(10 * time.Minute))
-	// A right PIN starts a pending exit, but the quit navigation fails and nothing signs in again.
-	pin := s.revealPIN("asha@college.edu")
-	if code, out := b.do("POST", "/api/contests/seb-exam/seb/exit", map[string]any{"pin": pin}, s.srv.URL); code != 200 {
-		t.Fatalf("exit: %d %v", code, out)
-	}
-	s.clock.set(s.clock.now().Add(2 * time.Minute))
 	if used, _ := s.reconnects(); used != 0 {
 		t.Fatalf("reconnects used = %d, want 0", used)
 	}
@@ -123,24 +117,6 @@ func TestSEBRelaunchAfterServerRestartCostsNothing(t *testing.T) {
 	}
 }
 
-func TestSEBPINExitRelaunchCostsOneAndRaisesNoFlag(t *testing.T) {
-	s := newSEBSite(t)
-	b := s.examBrowser("asha@college.edu", "right-password", s.asha)
-	pin := s.revealPIN("asha@college.edu")
-	if code, out := b.do("POST", "/api/contests/seb-exam/seb/exit", map[string]any{"pin": pin}, s.srv.URL); code != 200 {
-		t.Fatalf("exit: %d %v", code, out)
-	}
-	if r := s.relaunch("second-password"); r.code != 200 {
-		t.Fatalf("relaunch: %d %s", r.code, r.body)
-	}
-	if used, _ := s.reconnects(); used != 1 {
-		t.Fatalf("used = %d, want 1", used)
-	}
-	if got := s.flags(seb.FlagRelaunchNoPIN); got != 0 {
-		t.Fatalf("a PIN exit raised %d relaunch flags", got)
-	}
-}
-
 func TestSEBRelaunchFlagFollowsFlagPolicy(t *testing.T) {
 	s := newSEBSite(t)
 	s.firstRun("password-1")
@@ -148,12 +124,15 @@ func TestSEBRelaunchFlagFollowsFlagPolicy(t *testing.T) {
 	if r := s.relaunch("password-2"); r.code != 200 {
 		t.Fatalf("relaunch: %d", r.code)
 	}
-	var state string
-	if err := s.db.QueryRow(`SELECT state FROM seb_flags WHERE contest_id = ? AND kind = ?`, s.id, seb.FlagRelaunchNoPIN).Scan(&state); err != nil {
+	var state, detail string
+	if err := s.db.QueryRow(`SELECT state, detail FROM seb_flags WHERE contest_id = ? AND kind = ?`, s.id, seb.FlagRelaunchNoPIN).Scan(&state, &detail); err != nil {
 		t.Fatal(err)
 	}
 	if state != "pending" {
 		t.Fatalf("default policy flag state = %q, want pending", state)
+	}
+	if strings.Contains(strings.ToLower(detail), "pin") {
+		t.Fatalf("relaunch flag detail still mentions PIN: %q", detail)
 	}
 	code, out := s.owner.do("GET", fmt.Sprintf("/api/admin/contests/%d/seb", s.id), nil, "")
 	if code != 200 || len(out["flags"].([]any)) != 1 {
@@ -162,6 +141,12 @@ func TestSEBRelaunchFlagFollowsFlagPolicy(t *testing.T) {
 	run := out["runs"].([]any)[0].(map[string]any)
 	if run["reconnects_used"] != float64(1) || run["reconnect_limit"] != float64(2) {
 		t.Fatalf("run reconnects: %v", run)
+	}
+	if _, hasExitState := run["exit_state"]; hasExitState {
+		t.Fatalf("run still carries exit_state: %v", run)
+	}
+	if _, hasPIN := run["has_pin"]; hasPIN {
+		t.Fatalf("run still carries has_pin: %v", run)
 	}
 }
 
@@ -226,14 +211,13 @@ func TestSEBRevealsWriteAuditRows(t *testing.T) {
 	if code, out := s.owner.do("POST", base+"/master-code", nil, s.srv.URL); code != 200 {
 		t.Fatalf("master: %d %v", code, out)
 	}
-	s.revealPIN("asha@college.edu")
 	if code, _ := s.runPassword(s.asha, "another-password"); code != 201 {
 		t.Fatalf("second run password: %d", code)
 	}
 	if code, out := s.owner.do("POST", fmt.Sprintf("%s/%d/run-password/reveal", base, uid), nil, s.srv.URL); code != 200 {
 		t.Fatalf("run reveal: %d %v", code, out)
 	}
-	for _, action := range []string{"seb_master_reveal", "seb_exit_pin_reveal", "seb_run_password_reveal"} {
+	for _, action := range []string{"seb_master_reveal", "seb_run_password_reveal"} {
 		var n int
 		var details string
 		if err := s.db.QueryRow(`SELECT count(*), coalesce(max(details), '') FROM contest_audit WHERE contest_id = ? AND action = ?`, s.id, action).Scan(&n, &details); err != nil {

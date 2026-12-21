@@ -48,18 +48,11 @@ CREATE UNIQUE INDEX seb_runs_unused ON seb_runs (contest_id, user_id) WHERE used
 CREATE UNIQUE INDEX seb_runs_file_token ON seb_runs (file_token) WHERE file_token IS NOT NULL;
 
 CREATE TABLE seb_students (
-  contest_id        INTEGER NOT NULL REFERENCES contests (id) ON DELETE CASCADE,
-  user_id           INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  -- nulled at contest end
-  exit_pin          TEXT,
-  exit_state        TEXT    NOT NULL DEFAULT 'none' CHECK (exit_state IN ('none', 'pending', 'consumed')),
-  pending_at        INTEGER,
-  pin_guesses       INTEGER NOT NULL DEFAULT 0 CHECK (pin_guesses >= 0),
-  pin_window_start  INTEGER,
-  pin_blocked_until INTEGER,
-  last_seen_at      INTEGER,
-  reconnects_used   INTEGER NOT NULL DEFAULT 0 CHECK (reconnects_used >= 0),
-  reconnect_limit   INTEGER NOT NULL DEFAULT 2 CHECK (reconnect_limit >= 0),
+  contest_id      INTEGER NOT NULL REFERENCES contests (id) ON DELETE CASCADE,
+  user_id         INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  last_seen_at    INTEGER,
+  reconnects_used INTEGER NOT NULL DEFAULT 0 CHECK (reconnects_used >= 0),
+  reconnect_limit INTEGER NOT NULL DEFAULT 2 CHECK (reconnect_limit >= 0),
   PRIMARY KEY (contest_id, user_id)
 ) STRICT;
 

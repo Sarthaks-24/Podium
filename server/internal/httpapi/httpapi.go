@@ -368,7 +368,6 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("GET /api/admin/contests/{id}/seb/file", organiser(console.DownloadSEBFile))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/turn-off", organiser(console.SetSEBTurnOff))
 	mux.HandleFunc("PUT /api/admin/contests/{id}/seb/{user}/browser-mode", organiser(console.SetSEBBrowserMode))
-	mux.HandleFunc("POST /api/admin/contests/{id}/seb/{user}/exit-pin/reveal", organiser(console.RevealSEBExitPIN))
 	mux.HandleFunc("POST /api/admin/contests/{id}/seb/{user}/reconnects/raise", organiser(console.RaiseSEBReconnects))
 	mux.HandleFunc("POST /api/admin/contests/{id}/seb/sheet", organiser(console.OpenSEBSheet))
 	mux.HandleFunc("POST /api/admin/contests/{id}/seb/{user}/run-password/reveal", organiser(console.RevealRunPassword))

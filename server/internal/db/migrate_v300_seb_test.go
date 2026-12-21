@@ -104,7 +104,7 @@ func TestV300SEBMigrationRehearsal(t *testing.T) {
 		t.Error("second active seb_run for the same student accepted")
 	}
 	// Ending the first run allows a new active run.
-	if _, err := d.ExecContext(ctx, `UPDATE seb_runs SET ended_at = 1250, end_reason = 'pin_exit' WHERE contest_id = 10 AND user_id = 1`); err != nil {
+	if _, err := d.ExecContext(ctx, `UPDATE seb_runs SET ended_at = 1250, end_reason = 'replaced' WHERE contest_id = 10 AND user_id = 1`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.ExecContext(ctx, `INSERT INTO seb_runs (contest_id, user_id, made_at, used_at) VALUES (10, 1, 1300, 1400)`); err != nil {
@@ -125,9 +125,15 @@ func TestV300SEBMigrationRehearsal(t *testing.T) {
 		t.Fatalf("replacement unused seb_run failed: %v", err)
 	}
 
-	// seb_students exit_state CHECK constraint.
-	if _, err := d.ExecContext(ctx, `INSERT INTO seb_students (contest_id, user_id, exit_state) VALUES (10, 1, 'bogus')`); err == nil {
-		t.Error("invalid seb_students.exit_state accepted")
+	// seb_students CHECK constraints and no exit PIN columns.
+	if _, err := d.ExecContext(ctx, `INSERT INTO seb_students (contest_id, user_id, reconnects_used) VALUES (10, 1, -1)`); err == nil {
+		t.Error("negative seb_students.reconnects_used accepted")
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO seb_students (contest_id, user_id, exit_pin) VALUES (10, 1, '123456')`); err == nil {
+		t.Error("exit_pin column still exists on seb_students")
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO seb_students (contest_id, user_id) VALUES (10, 1)`); err != nil {
+		t.Fatalf("valid seb_students insert failed: %v", err)
 	}
 
 	// seb_waivers allows one open waiver per contest (user_id NULL) and one per student.

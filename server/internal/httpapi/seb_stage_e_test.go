@@ -54,7 +54,7 @@ func TestSEBRelaunchFlagAndStaffPage(t *testing.T) {
 	}
 	closeStream()
 
-	// Heartbeats stop; past the grace the student signs in again with no PIN exit.
+	// Heartbeats stop; past the grace the student signs in again during the exam.
 	s.clock.set(s.clock.now().Add(seb.StreamGrace + 10*time.Second))
 	if code, out := s.runPassword(s.asha, "password-two"); code != 201 {
 		t.Fatalf("second run password: %d %v", code, out)

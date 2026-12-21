@@ -469,10 +469,6 @@ func (s *Service) Create(ctx context.Context, e Edit, by int64, key string) (*Co
 	if e.SEBSettings != nil {
 		sebSettings = *e.SEBSettings
 	}
-	sebSettings, nerr := normalizeSEBSettings(sebSettings)
-	if nerr != nil {
-		return nil, nerr
-	}
 	sebSettingsJSON, err := json.Marshal(sebSettings)
 	if err != nil {
 		return nil, err
@@ -595,9 +591,6 @@ func (s *Service) Update(ctx context.Context, id int64, e Edit, by Actor) (*Cont
 	sebSettings := c.SEBSettings
 	if e.SEBSettings != nil {
 		sebSettings = *e.SEBSettings
-	}
-	if sebSettings, err = normalizeSEBSettings(sebSettings); err != nil {
-		return nil, err
 	}
 	sebSettingsChanged := sebSettings != c.SEBSettings
 	// Exam mode and its limit are part of what students sign up for, so they
@@ -1606,16 +1599,4 @@ func (s *Service) PinnedInOpenContest(ctx context.Context, problemID, except int
 		WHERE cp.problem_id = ? AND c.id != ? AND c.archived = 0 AND f.final_at > ?)`,
 		problemID, except, s.now().UnixMilli()).Scan(&pending)
 	return pending, err
-}
-
-// normalizeSEBSettings fills the exit PIN format an older client leaves out
-// and refuses one that is not digits, letters or mixed.
-func normalizeSEBSettings(in seb.Settings) (seb.Settings, error) {
-	if in.ExitPINFormat == "" {
-		in.ExitPINFormat = seb.PINDigits
-	}
-	if !seb.ValidPINFormat(in.ExitPINFormat) {
-		return in, FieldErrors{"exit_pin_format": "Pick digits, letters or mixed."}
-	}
-	return in, nil
 }

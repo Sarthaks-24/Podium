@@ -53,16 +53,13 @@ type SEBRunMade struct {
 // SEBRunRow is one student's latest run, for the staff SEB page. It carries
 // no secret: HasPassword says only that one waits to be revealed.
 type SEBRunRow struct {
-	UserID      int64  `json:"user_id"`
-	Name        string `json:"name"`
-	Email       string `json:"email"`
-	MadeAt      int64  `json:"made_at"`
-	UsedAt      *int64 `json:"used_at"`
-	EndedAt     *int64 `json:"ended_at"`
-	HasPassword bool   `json:"has_password"`
-	// ExitState is none, pending or consumed; HasPIN says a PIN waits for staff to reveal.
-	ExitState     string `json:"exit_state"`
-	HasPIN        bool   `json:"has_pin"`
+	UserID        int64  `json:"user_id"`
+	Name          string `json:"name"`
+	Email         string `json:"email"`
+	MadeAt        int64  `json:"made_at"`
+	UsedAt        *int64 `json:"used_at"`
+	EndedAt       *int64 `json:"ended_at"`
+	HasPassword   bool   `json:"has_password"`
 	KeyUnverified bool   `json:"key_unverified"`
 	SEBVersion    string `json:"seb_version"`
 	// ReconnectsUsed and ReconnectLimit count relaunches during the exam (V300-85).
@@ -97,8 +94,7 @@ type SEBLoginIn struct {
 // SEB relaunch kinds in SEBLoginOut.Relaunch.
 const (
 	SEBRelaunchNone   = ""
-	SEBRelaunchPIN    = "pin"
-	SEBRelaunchNoPIN  = "no_pin"
+	SEBRelaunchNormal = "relaunch"
 	SEBRelaunchOutage = "outage"
 )
 
@@ -116,8 +112,8 @@ type SEBPrevious struct {
 type SEBLoginOut struct {
 	Token    string
 	Previous []SEBPrevious
-	// Relaunch says what kind of relaunch this was (SEBRelaunch*). A PIN or
-	// no-PIN relaunch used one reconnect; ReconnectsLeft is what remains.
+	// Relaunch says what kind of relaunch this was (SEBRelaunch*). A normal
+	// relaunch used one reconnect; ReconnectsLeft is what remains.
 	Relaunch       string
 	ReconnectsLeft int
 	// LastSeen is when the replaced session last had a stream, when known.
@@ -231,7 +227,7 @@ func (s *Service) SEBLogin(ctx context.Context, c *Contest, runID, userID int64,
 	switch {
 	case errors.Is(err, ErrSEBReconnectsUsed):
 		s.notifySEBReconnect(ctx, c, userID, 0, true)
-	case err == nil && (out.Relaunch == SEBRelaunchPIN || out.Relaunch == SEBRelaunchNoPIN) && out.ReconnectsLeft <= 0:
+	case err == nil && out.Relaunch == SEBRelaunchNormal && out.ReconnectsLeft <= 0:
 		s.notifySEBReconnect(ctx, c, userID, 0, false)
 	}
 	return out, err
@@ -307,7 +303,7 @@ func (s *Service) sebLogin(ctx context.Context, c *Contest, runID, userID int64,
 	if n, _ := res.RowsAffected(); n != 1 {
 		return SEBLoginOut{}, ErrRunGone
 	}
-	if err := sebStudentLoginTx(ctx, tx, c, userID, now, out.Relaunch == SEBRelaunchPIN || out.Relaunch == SEBRelaunchNoPIN); err != nil {
+	if err := sebStudentLoginTx(ctx, tx, c, userID, out.Relaunch == SEBRelaunchNormal); err != nil {
 		return SEBLoginOut{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -317,11 +313,11 @@ func (s *Service) sebLogin(ctx context.Context, c *Contest, runID, userID int64,
 }
 
 // sebClassifyRelaunch decides what a sign-in over an unended run means and
-// whether it costs a reconnect (V300-85, steps 7, 13 and 14). A valid pending
-// PIN exit or a session whose stream stopped past the grace costs one; a
-// second login while the old session is live, or a session last seen before
-// this server process started, costs nothing. At no reconnects left it
-// refuses with ErrSEBReconnectsUsed and the run password stays unused.
+// whether it costs a reconnect (V300-85, V300-90). A session whose stream
+// stopped past the grace costs one; a second login while the old session is
+// live, or a session last seen before this server process started, costs
+// nothing. At no reconnects left it refuses with ErrSEBReconnectsUsed and the
+// run password stays unused.
 // sebPriorRun is one open, used run seen at login. The session id is empty
 // when the session row was deleted (expired or signed out); such a run still
 // counts for the relaunch rule and is treated as never seen on a stream.
@@ -331,20 +327,15 @@ type sebPriorRun struct {
 }
 
 func (s *Service) sebClassifyRelaunch(ctx context.Context, tx *sql.Tx, c *Contest, userID int64, now time.Time, in SEBLoginIn, out *SEBLoginOut, prior []sebPriorRun) error {
-	var state string
-	var pendingAt sql.NullInt64
 	var used, limit int
-	err := tx.QueryRowContext(ctx, `SELECT exit_state, pending_at, reconnects_used, reconnect_limit FROM seb_students WHERE contest_id = ? AND user_id = ?`, c.ID, userID).
-		Scan(&state, &pendingAt, &used, &limit)
+	err := tx.QueryRowContext(ctx, `SELECT reconnects_used, reconnect_limit FROM seb_students WHERE contest_id = ? AND user_id = ?`, c.ID, userID).
+		Scan(&used, &limit)
 	if errors.Is(err, sql.ErrNoRows) {
-		state, limit = SEBExitNone, seb.DefaultReconnectLimit
+		limit = seb.DefaultReconnectLimit
 	} else if err != nil {
 		return err
 	}
 	kind := SEBRelaunchNone
-	if state == SEBExitPending && pendingAt.Valid && pendingAt.Int64 > now.UnixMilli()-seb.PendingExitTTL.Milliseconds() {
-		kind = SEBRelaunchPIN
-	}
 	for _, p := range prior {
 		last, seen := time.Time{}, false
 		if in.LastSeen != nil && p.sessionID != "" {
@@ -362,12 +353,12 @@ func (s *Service) sebClassifyRelaunch(ctx context.Context, tx *sql.Tx, c *Contes
 		case seen && last.Before(in.ProcessStart), !seen && usedAt.Before(in.ProcessStart):
 			kind = SEBRelaunchOutage
 		case seen && now.Sub(last) > seb.StreamGrace, !seen && now.Sub(usedAt) > seb.StreamGrace:
-			kind = SEBRelaunchNoPIN
+			kind = SEBRelaunchNormal
 		}
 	}
 	out.Relaunch = kind
 	out.ReconnectsLeft = limit - used
-	if kind != SEBRelaunchPIN && kind != SEBRelaunchNoPIN {
+	if kind != SEBRelaunchNormal {
 		return nil
 	}
 	if used >= limit {
@@ -421,7 +412,7 @@ func (s *Service) RevealSEBRunPassword(ctx context.Context, c *Contest, userID i
 
 // SEBRuns lists each student's latest run for the staff SEB page.
 func (s *Service) SEBRuns(ctx context.Context, contestID int64) ([]SEBRunRow, int, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT r.user_id, u.name, u.email, r.made_at, r.used_at, r.ended_at, r.password IS NOT NULL, r.key_unverified, r.seb_version, coalesce(r.session_id, ''), coalesce(ss.exit_state, 'none'), ss.exit_pin IS NOT NULL, coalesce(ss.reconnects_used, 0), coalesce(ss.reconnect_limit, 2)
+	rows, err := s.DB.QueryContext(ctx, `SELECT r.user_id, u.name, u.email, r.made_at, r.used_at, r.ended_at, r.password IS NOT NULL, r.key_unverified, r.seb_version, coalesce(r.session_id, ''), coalesce(ss.reconnects_used, 0), coalesce(ss.reconnect_limit, 2)
 		FROM seb_runs r JOIN users u ON u.id = r.user_id LEFT JOIN seb_students ss ON ss.contest_id = r.contest_id AND ss.user_id = r.user_id
 		WHERE r.contest_id = ? AND r.id = (SELECT max(id) FROM seb_runs WHERE contest_id = r.contest_id AND user_id = r.user_id)
 		ORDER BY r.made_at DESC, r.id DESC LIMIT 2000`, contestID)
@@ -434,7 +425,7 @@ func (s *Service) SEBRuns(ctx context.Context, contestID int64) ([]SEBRunRow, in
 		var r SEBRunRow
 		var used, ended sql.NullInt64
 		var unverified int
-		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &r.MadeAt, &used, &ended, &r.HasPassword, &unverified, &r.SEBVersion, &r.sessionID, &r.ExitState, &r.HasPIN, &r.ReconnectsUsed, &r.ReconnectLimit); err != nil {
+		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &r.MadeAt, &used, &ended, &r.HasPassword, &unverified, &r.SEBVersion, &r.sessionID, &r.ReconnectsUsed, &r.ReconnectLimit); err != nil {
 			return nil, 0, fmt.Errorf("seb runs: %w", err)
 		}
 		if used.Valid {

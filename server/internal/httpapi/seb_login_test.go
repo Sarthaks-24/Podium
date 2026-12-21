@@ -403,6 +403,8 @@ var scopedAllowed = map[string]bool{
 	"POST /api/contests/{slug}/exam/sign":               true,
 	"POST /api/contests/{slug}/exam/flag":               true,
 	"POST /api/contests/{slug}/exam/window":             true,
+	"GET /api/contests/{slug}/seb/exit":                 true,
+	"POST /api/contests/{slug}/seb/exit":                true,
 }
 
 // TestScopedSessionRefusedEverywhereElse probes every registered route with

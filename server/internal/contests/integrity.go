@@ -65,7 +65,7 @@ func (s *Service) RecordSecondSession(ctx context.Context, userID int64) error {
 // per-submission integrity counts (client hash, typed and pasted characters,
 // focus losses, full-screen exits) of every contest that ended for everyone
 // more than RetentionPeriod ago. It also clears SEB secrets (master codes,
-// quit paths, unused run passwords, file tokens and exit PINs) once a contest
+// quit paths, unused run passwords and file tokens) once a contest
 // is archived or has been over for everyone for seb.SecretClearGrace, plus any
 // expired file tokens (V300-2, V300-65, V300-66). It is idempotent and returns
 // how many records and submissions it changed.
@@ -110,7 +110,6 @@ func (s *Service) Retain(ctx context.Context) (events, subs int64, err error) {
 	for _, q := range []string{
 		"UPDATE contests SET seb_master_code = NULL, seb_quit_path = NULL WHERE id IN (" + secretsDone + ") AND (seb_master_code IS NOT NULL OR seb_quit_path IS NOT NULL)",
 		"UPDATE seb_runs SET password = NULL, file_token = NULL WHERE contest_id IN (" + secretsDone + ") AND (password IS NOT NULL OR file_token IS NOT NULL)",
-		"UPDATE seb_students SET exit_pin = NULL WHERE contest_id IN (" + secretsDone + ") AND exit_pin IS NOT NULL",
 	} {
 		res, err := tx.ExecContext(ctx, q, secretCutoff)
 		if err != nil {
