@@ -86,7 +86,7 @@
     <h3>Quit navigation fails or the student still cannot get in</h3>
     <ol>
       <li>Open the Exam page and find the student in the Stuck list.</li>
-      <li>Show the run password or exit PIN if they forgot it. Each show is logged.</li>
+      <li>Show the run password if they forgot it. Each show is logged.</li>
       <li>If that does not help, switch that student to browser mode and give a reason. If most of the room is stuck, use Turn off SEB for everyone.</li>
     </ol>
 

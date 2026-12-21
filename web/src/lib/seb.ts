@@ -15,10 +15,6 @@ export interface SEBRun {
   ended_at: number | null;
   /** True when an unused run password waits; staff can reveal it. */
   has_password: boolean;
-  /** none, pending or consumed. Staff copy never says quit or left (V300-43). */
-  exit_state?: 'none' | 'pending' | 'consumed';
-  /** True when the student has an exit PIN staff can reveal. */
-  has_pin?: boolean;
   key_unverified: boolean;
   seb_version: string;
   /** True when the exam session had an event stream within the grace. */
@@ -90,7 +86,7 @@ export function sebFlagText(kind: string): string {
     case 'seb_second_login':
       return 'Second sign-in from another device';
     case 'seb_relaunch_no_pin':
-      return 'Signed in again with no exit PIN';
+      return 'Signed in again during the exam';
     case 'seb_environment':
       return 'Safe Exam Browser key did not match';
     case 'seb_not_in_seb':
@@ -117,12 +113,10 @@ export function sebOpenLink(host: string, slug: string, token: string): string {
   return `sebs://${host}/seb/${encodeURIComponent(slug)}/file/${encodeURIComponent(token)}/contest.seb`;
 }
 
-/** GET /api/contests/:slug/seb/exit: what the student's exit box shows. */
+/** GET /api/contests/:slug/seb/exit: what the student's plain exit box shows. */
 export interface SEBExitInfo {
-  /** True after submit, time up or contest over: no PIN is needed. */
+  /** True after submit, time up or contest over. */
   plain: boolean;
-  state: 'none' | 'pending' | 'consumed';
-  blocked_for_s: number;
   secrets_gone: boolean;
 }
 

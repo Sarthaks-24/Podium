@@ -20,6 +20,7 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
+  import SEBExitPanel from './SEBExitPanel.svelte';
   import { claimWindow, closeWindow, openWindow, watchExam, type ExitAnswer } from '../lib/exam';
   import type { ExamOptions, PanelMode, StudentExam } from '../lib/contests';
 
@@ -35,6 +36,7 @@
     onleft,
     onhide,
     letBack = 0,
+    inSEB = false,
   }: {
     api: string;
     slug: string;
@@ -47,6 +49,7 @@
     onleft?: (left: number | null) => void;
     onhide?: (hidden: boolean) => void;
     letBack?: number;
+    inSEB?: boolean;
   } = $props();
 
   let answer = $state.raw<ExitAnswer | null>(null);
@@ -223,7 +226,7 @@
     <p id="exam-ended-text" class="lead">
       Your exam ended because you left full screen more than {limit} {limit === 1 ? 'time' : 'times'}. Your code is saved. Ask the person running the exam if this was a mistake.
     </p>
-    <a class="btn btn-secondary" href="/">Your contests</a>
+    {#if inSEB}<SEBExitPanel {slug} />{:else}<a class="btn btn-secondary" href="/">Your contests</a>{/if}
   </dialog>
 {:else if coverKind === 'other'}
   <dialog

@@ -46,7 +46,6 @@
     type OrganiserCandidate,
     type ContestSettings,
     type SEBSettings,
-    type ExitPinFormat,
   } from '../lib/contests';
   import { focusFirstInvalid, keepHeadingFocus } from '../lib/focus';
   import { countOf, formatDateTime } from '../lib/format';
@@ -119,19 +118,12 @@
   }
 
   type SEBKey = 'block_vm' | 'allow_second_screen' | 'allow_external_clipboard';
-  const SEB_DEFAULTS: SEBSettings = { block_vm: true, allow_second_screen: false, allow_external_clipboard: false, exit_pin_format: 'digits' };
+  const SEB_DEFAULTS: SEBSettings = { block_vm: true, allow_second_screen: false, allow_external_clipboard: false };
   /** The Safe Exam Browser options (V300-27). Spell check and zoom are always off and have no switch (V300-38). */
   const SEB_OPTIONS: readonly { key: SEBKey; label: string; help: string; unverified: boolean }[] = [
     { key: 'block_vm', label: 'Block virtual machines', help: 'Not yet tested against a real virtual machine. If it stops an honest student, switch them to browser mode.', unverified: true },
     { key: 'allow_second_screen', label: 'Allow a second screen', help: 'Not yet tested with a second monitor.', unverified: true },
     { key: 'allow_external_clipboard', label: 'Allow copy and paste with other apps', help: 'Copy and paste inside the exam page always works.', unverified: false },
-  ];
-
-  /** The exit PIN formats (stage D). Staff read the PIN out, so look-alike characters are left out. */
-  const PIN_FORMATS: readonly { value: ExitPinFormat; label: string }[] = [
-    { value: 'digits', label: 'Digits, like 482913' },
-    { value: 'letters', label: 'Letters, like KQMRTV' },
-    { value: 'mixed', label: 'Digits and letters, like 7KQ3M9' },
   ];
 
   type ExamKey = 'full_screen' | 'count_focus' | 'block_paste' | 'block_copy';
@@ -1560,28 +1552,8 @@
                   <p id="f-seb-{x.key}-help" class="field-help exam-help">{x.help}</p>
                 {/each}
                 {@render err('seb_settings')}
-                <fieldset class="group" aria-describedby="f-seb-pin-help">
-                  <legend>Exit PIN</legend>
-                  {#each PIN_FORMATS as opt (opt.value)}
-                    <label class="choice" class:off={startedOrOver}>
-                      <input
-                        type="radio"
-                        name="seb_exit_pin_format"
-                        value={opt.value}
-                        checked={form.seb_settings.exit_pin_format === opt.value}
-                        disabled={startedOrOver}
-                        onchange={() => {
-                          if (form) form.seb_settings = { ...form.seb_settings, exit_pin_format: opt.value };
-                          change(['seb_settings'], true);
-                        }}
-                      />
-                      {opt.label}
-                    </label>
-                  {/each}
-                  <p id="f-seb-pin-help" class="field-help">Each student gets their own PIN. Staff read it out when the student must leave Safe Exam Browser during the exam. It changes after every use.</p>
-                </fieldset>
                 <h3 class="seb-sub">Master code</h3>
-                <p class="field-help">Quits Safe Exam Browser for any student. Used only when the server or Wi-Fi is down. Fixed from the first time the contest file is downloaded.</p>
+                <p class="field-help">Quits Safe Exam Browser for any student. Mid-exam, a student leaves Safe Exam Browser only through its quit icon with the master code typed by staff, or when the server or Wi-Fi is down. Fixed from the first time the contest file is downloaded.</p>
                 <p class="seb-master">
                   {#if masterCode}
                     <span class="seb-code">{masterCode}</span>

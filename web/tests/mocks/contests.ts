@@ -498,7 +498,7 @@ export async function mockApi(page: Page, options: Options = {}) {
     flag_policy: state.examPage.flagPolicy,
     panel_mode: state.examPage.panelMode,
     seb_required: options.seb ?? false,
-    seb_settings: { block_vm: true, allow_second_screen: false, allow_external_clipboard: false, exit_pin_format: 'digits' },
+    seb_settings: { block_vm: true, allow_second_screen: false, allow_external_clipboard: false },
     seb_settings_version: 1,
     seb_master_frozen_at: null,
     ...examOptions(),
@@ -808,7 +808,7 @@ export async function mockApi(page: Page, options: Options = {}) {
       }
       if (options.seb && path === '/api/admin/contests/4/seb' && method === 'GET') {
         const ago = (min: number) => nowMs() - min * 60_000;
-        const run = { has_password: false, exit_state: 'none', has_pin: true, key_unverified: false, seb_version: '3.8', live: true, login_wait_s: 0, reconnects_used: 0, reconnect_limit: 3 };
+        const run = { has_password: false, key_unverified: false, seb_version: '3.8', live: true, login_wait_s: 0, reconnects_used: 0, reconnect_limit: 3 };
         return json(route, 200, {
           seb_required: true,
           turned_off: false,

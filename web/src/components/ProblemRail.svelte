@@ -28,9 +28,10 @@
     contact?: string;
     changed?: ReadonlySet<string>;
     onleave?: () => void;
+    showLeave?: boolean;
   }
 
-  let { problems, slug, current, layout, unread = 0, onmessages, onhelp, onstandings, clock, contestTitle = '', contact = '', changed = new Set<string>(), onleave }: Props = $props();
+  let { problems, slug, current, layout, unread = 0, onmessages, onhelp, onstandings, clock, contestTitle = '', contact = '', changed = new Set<string>(), onleave, showLeave = true }: Props = $props();
 
   const base = $derived(`/contests/${encodeURIComponent(slug)}`);
   // Past six letters the row scrolls; the open one stays in view.
@@ -103,7 +104,7 @@
 
 {#if layout === 'bar'}
   <div class="contest-bar">
-    {@render leave('btn btn-quiet btn-compact leave')}
+    {#if showLeave}{@render leave('btn btn-quiet btn-compact leave')}{/if}
     <p class="contest-title">{contestTitle}</p>
     {@render chips()}
     {#if clock}<div class="row-clock">{@render clock()}</div>{/if}
@@ -140,7 +141,7 @@
         </li>
         {#if onhelp}<li><button type="button" class="item" onclick={() => pick(onhelp)}>Help</button></li>{/if}
         {#if contact}<li><a class="item item-stack" href="mailto:{contact}" aria-label="Email organisers, {contact}">Email organisers<span class="item-sub">{contact}</span></a></li>{/if}
-        <li>{@render leave('item')}</li>
+        {#if showLeave}<li>{@render leave('item')}</li>{/if}
       </ul>
     </div>
   </div>

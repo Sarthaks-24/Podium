@@ -154,6 +154,8 @@
   // The run password panel shows in the normal browser on a SEB contest the student must sit in SEB (V300-75).
   const needsSEBRun = $derived(contest?.seb_required === true && contest.seb_waived !== true && contest.organiser !== true && session.user?.seb_contest_id === undefined);
   const inSEBExam = $derived(contest?.seb_required === true && contest.organiser !== true && session.user?.seb_contest_id !== undefined);
+  // No Leave button in exam mode or SEB mode while running, or anywhere inside SEB (V300-90).
+  const hideLeave = $derived(!contest?.organiser && (inSEBExam || (phase === 'during' && (contest?.rules.exam_mode === true || contest?.seb_required === true))));
   const preview = $derived(readonlyView || (contest?.organiser === true && phase !== null && phase !== 'during' && phase !== 'after'));
   const showWorkspace = $derived(
     !readonlyView && contest !== null && currentProblem !== null && (phase === 'during' || ((phase === 'after' || preview) && label !== '')),
@@ -523,6 +525,9 @@
   {#if phase === 'during'}
     <ContestBanner items={banner} ondismiss={dismiss} ondismissall={dismissAll} onopen={openMessages} />
   {/if}
+  {#if phase === 'after' && inSEBExam && contest}
+    <SEBExitPanel slug={contest.slug} />
+  {/if}
 {/snippet}
 
 {#snippet railSnippet(layout: string)}
@@ -539,7 +544,8 @@
     contestTitle={contest?.title ?? ''}
     contact={contest?.contact_email ?? ''}
     {changed}
-    onleave={phase === 'during' ? () => (leaveOpen = true) : undefined}
+    onleave={phase === 'during' && !hideLeave ? () => (leaveOpen = true) : undefined}
+    showLeave={!hideLeave}
   />
 {/snippet}
 
@@ -576,6 +582,7 @@
         onleft={(n) => (examLeft = n)}
         onhide={(h) => (examHideStatement = h)}
         letBack={letBackKey}
+        inSEB={inSEBExam}
       />
     {/if}
     {#key `${current}:${phase}:${letBackKey}`}
@@ -737,7 +744,6 @@
         </div>
       </section>
       {#if needsSEBRun}<SEBRunPanel slug={contest.slug} />{/if}
-      {#if inSEBExam}<SEBExitPanel slug={contest.slug} />{/if}
       <p class="muted small">
         <button type="button" class="btn btn-link btn-compact help-link" onclick={() => (shell.help = true)}>Read the rules and how Run and Submit work</button>
       </p>
@@ -769,6 +775,8 @@
     <ContactLine email={contest.contact_email} />
 
     {#if timeUp}<p class="time-up" role="status">Time is up. Your submissions are saved.</p>{/if}
+
+    {#if inSEBExam}<SEBExitPanel slug={contest.slug} />{/if}
 
     {#if label !== '' && !currentProblem}
       <p class="lead">This contest has no problem {label}.</p>

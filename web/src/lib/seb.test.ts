@@ -35,8 +35,11 @@ describe('stuckReason', () => {
 });
 
 describe('copy', () => {
-  it('names every flag kind in plain words', () => {
-    for (const k of ['seb_second_login', 'seb_relaunch_no_pin', 'seb_environment', 'seb_not_in_seb']) expect(sebFlagText(k)).not.toBe(k);
+  it('names every flag kind in plain words without mentioning exit PIN', () => {
+    for (const k of ['seb_second_login', 'seb_relaunch_no_pin', 'seb_environment', 'seb_not_in_seb']) {
+      expect(sebFlagText(k)).not.toBe(k);
+      expect(sebFlagText(k)).not.toMatch(/pin/i);
+    }
   });
   it('writes one sentence of state', () => {
     expect(sebStateLine({ runs: [{ ...base, used_at: 1 }], key_unverified: 2 }, 3)).toBe('1 signed in to Safe Exam Browser, 3 in browser mode, 2 key unverified.');

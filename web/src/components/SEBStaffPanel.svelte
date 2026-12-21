@@ -34,7 +34,6 @@
   let data = $state.raw<SEBOverview | null>(null);
   let loadError = $state('');
   let revealed = $state<Record<number, string>>({});
-  let revealedPin = $state<Record<number, string>>({});
   let revealError = $state('');
   let announce = $state('');
   let hideTimers: ReturnType<typeof setTimeout>[] = [];
@@ -56,10 +55,10 @@
     hideTimers.push(setTimeout(fn, seconds * 1000));
   }
 
-  async function showRevealed(key: string) {
-    announce = key === 'password' ? 'Run password shown' : 'Exit PIN shown';
+  async function showRevealed() {
+    announce = 'Run password shown';
     await tick();
-    document.getElementById(key === 'password' ? `seb-secret-${lastRevealed}` : `seb-pin-${lastRevealed}`)?.focus();
+    document.getElementById(`seb-secret-${lastRevealed}`)?.focus();
   }
   let lastRevealed = 0;
 
@@ -88,7 +87,6 @@
   $effect(() => {
     void id;
     revealed = {};
-    revealedPin = {};
     announce = '';
     for (const t of hideTimers) clearTimeout(t);
     hideTimers = [];
@@ -117,7 +115,7 @@
         revealed = rest;
       }, out.visible_for_s);
       lastRevealed = run.user_id;
-      void showRevealed('password');
+      void showRevealed();
     } catch (e) {
       revealError = errorText(e);
     }
@@ -129,23 +127,6 @@
       await sendJSON('POST', `${base}/${run.user_id}/reconnects/raise`);
       showToast(`One more reconnect: ${run.name}`);
       await load();
-    } catch (e) {
-      revealError = errorText(e);
-    }
-  }
-
-  async function revealPin(run: SEBRun) {
-    revealError = '';
-    try {
-      const out = await sendJSON<{ pin: string; visible_for_s: number }>('POST', `${base}/${run.user_id}/exit-pin/reveal`);
-      revealedPin = { ...revealedPin, [run.user_id]: out.pin };
-      hideLater(() => {
-        const rest = { ...revealedPin };
-        delete rest[run.user_id];
-        revealedPin = rest;
-      }, out.visible_for_s);
-      lastRevealed = run.user_id;
-      void showRevealed('pin');
     } catch (e) {
       revealError = errorText(e);
     }
@@ -208,11 +189,6 @@
                     <span class="secret" id={`seb-secret-${run.user_id}`} tabindex="-1">{revealed[run.user_id]}</span>
                   {:else if run.has_password}
                     <button type="button" class="btn btn-quiet btn-compact" onclick={() => reveal(run)}>Show run password<span class="visually-hidden"> for {run.name}</span></button>
-                  {/if}
-                  {#if revealedPin[run.user_id]}
-                    <span class="secret" id={`seb-pin-${run.user_id}`} tabindex="-1">{revealedPin[run.user_id]}</span>
-                  {:else if run.has_pin}
-                    <button type="button" class="btn btn-quiet btn-compact" onclick={() => revealPin(run)}>Show exit PIN<span class="visually-hidden"> for {run.name}</span></button>
                   {/if}
                   {#if s.raise}
                     <button type="button" class="btn btn-quiet btn-compact" onclick={() => raise(run)}>Give one more reconnect<span class="visually-hidden"> to {run.name}</span></button>

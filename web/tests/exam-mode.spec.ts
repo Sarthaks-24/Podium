@@ -658,3 +658,36 @@ test('I5: staff Exam tab reviews pending flags, hides Edit review from organiser
   await expect(section.getByText('Approved (suspicious)')).toHaveCount(0);
   await expect(section.getByText('Verified with invigilator that display ratio changed on dock')).toBeVisible();
 });
+
+test('no Leave control renders during an exam-mode or SEB contest (V300-90)', async ({ page }) => {
+  await fakeFullscreen(page);
+  await contests.mockApi(page, { who: 'student', phase: 'during', exam: { exam_mode: true }, myExam: { exits: 0, allowed: 3, ended: false, exempt: true } });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/contests/week-6/problems/A');
+  await expect(page.getByRole('button', { name: 'Standings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Leave' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Leave' })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole('button', { name: /^Menu/ }).click();
+  await expect(page.locator('#strip-menu')).toBeVisible();
+  await expect(page.locator('#strip-menu').getByText('Leave')).toHaveCount(0);
+
+  await contests.mockApi(page, { who: 'student', phase: 'during', seb: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/contests/week-6/problems/A');
+  await expect(page.getByRole('button', { name: 'Standings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Leave' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Leave' })).toHaveCount(0);
+});
+
+test('SEB editor has no exit PIN setting and explains master code exit (V300-90)', async ({ page }) => {
+  await contests.mockApi(page, { who: 'organiser', phase: 'upcoming', published: false, seb: true });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/contests/4');
+  await page.getByRole('heading', { name: 'Advanced' }).click();
+  const seb = page.getByRole('group', { name: 'Safe Exam Browser' });
+  await expect(seb).toBeVisible();
+  await expect(seb.getByText(/exit pin/i)).toHaveCount(0);
+  await expect(seb.getByText(/quit icon with the master code typed by staff/)).toBeVisible();
+});

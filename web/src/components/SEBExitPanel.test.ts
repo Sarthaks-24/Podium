@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// The exit box: a plain exit after the exam asks for nothing, a mid-exam exit
-// sends the PIN, and a wrong PIN shows the server's words and no quit address.
+// The exit box: renders nothing while the exam is running (no exit PIN),
+// offers a plain "Leave Safe Exam Browser" button once the exam is over, and
+// shows a closed notice without a button when secrets are cleared.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import SEBExitPanel from './SEBExitPanel.svelte';
@@ -24,44 +25,51 @@ async function settle() {
   flushSync();
 }
 
-function info(plain: boolean) {
-  return { plain, state: 'none', blocked_for_s: 0, secrets_gone: false };
-}
-
 describe('SEBExitPanel', () => {
-  it('asks for a PIN mid-exam and shows a wrong PIN as an error', async () => {
-    const sent: unknown[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+  it('renders nothing while the exam is running', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply(200, { plain: false, secrets_gone: false })));
+    const target = document.createElement('div');
+    document.body.append(target);
+    app = mount(SEBExitPanel, { target, props: { slug: 'dsa-midsem' } });
+    await settle();
+    expect(target.querySelector('section')).toBeNull();
+    expect(target.querySelector('input')).toBeNull();
+    expect(target.querySelector('button')).toBeNull();
+  });
+
+  it('offers a plain exit with no PIN field once the exam is over and posts without a PIN', async () => {
+    const posts: { url: string; body: BodyInit | null | undefined }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'POST') {
-        sent.push(JSON.parse(String(init.body)));
-        return reply(403, { error: { code: 'exit_pin_wrong', message: 'That exit PIN is not right. Ask room staff for the current one.' } });
+        posts.push({ url, body: init.body });
+        return reply(403, { error: { code: 'exam_not_over', message: 'You cannot leave Safe Exam Browser while the exam is running.' } });
       }
-      return reply(200, info(false));
+      return reply(200, { plain: true, secrets_gone: false });
     }));
     const target = document.createElement('div');
     document.body.append(target);
     app = mount(SEBExitPanel, { target, props: { slug: 'dsa-midsem' } });
     await settle();
-    const input = target.querySelector<HTMLInputElement>('#seb-exit-pin');
-    expect(input).not.toBeNull();
-    expect(target.querySelector<HTMLButtonElement>('button')?.disabled).toBe(true);
-    input!.value = '123456';
-    input!.dispatchEvent(new Event('input', { bubbles: true }));
-    await settle();
+    expect(target.querySelector('input')).toBeNull();
+    expect(target.textContent).not.toMatch(/pin/i);
+    const btn = target.querySelector<HTMLButtonElement>('button[type="submit"]');
+    expect(btn?.textContent).toBe('Leave Safe Exam Browser');
+    expect(btn?.disabled).toBe(false);
     target.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await settle();
-    expect(sent).toEqual([{ pin: '123456' }]);
-    expect(target.querySelector('[role="alert"]')?.textContent).toContain('not right');
+    expect(posts).toHaveLength(1);
+    expect(posts[0].url).toBe('/api/contests/dsa-midsem/seb/exit');
+    expect(posts[0].body).toBeUndefined();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('cannot leave');
   });
 
-  it('offers a plain exit with no PIN field once the exam is over', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => reply(200, info(true))));
+  it('shows a closed notice without a button when contest secrets are cleared', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply(200, { plain: true, secrets_gone: true })));
     const target = document.createElement('div');
     document.body.append(target);
     app = mount(SEBExitPanel, { target, props: { slug: 'dsa-midsem' } });
     await settle();
-    expect(target.querySelector('#seb-exit-pin')).toBeNull();
-    expect(target.textContent).toContain('you do not need a PIN');
-    expect(target.querySelector<HTMLButtonElement>('button')?.disabled).toBe(false);
+    expect(target.textContent).toContain('contest is closed');
+    expect(target.querySelector('button')).toBeNull();
   });
 });

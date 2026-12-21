@@ -40,5 +40,6 @@ describe('SEBSheet', () => {
     expect(target.textContent).toContain('Anyone who learns it can quit Safe Exam Browser or unlock a relaunch.');
     expect(target.textContent).toContain('It shows as dots when typed.');
     expect(target.textContent).toContain('Podium detects relaunches by flag and does not prevent them.');
+    expect(target.textContent).not.toMatch(/exit pin/i);
   });
 });

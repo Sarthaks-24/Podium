@@ -40,7 +40,6 @@ const run = {
   used_at: null,
   ended_at: null,
   has_password: true,
-  has_pin: false,
   key_unverified: false,
   seb_version: '3.8',
   live: false,
@@ -90,6 +89,7 @@ describe('SEBStaffPanel', () => {
     expect(secret.getAttribute('tabindex')).toBe('-1');
     expect(secret.getAttribute('aria-live')).toBeNull();
     expect(target.querySelector('[role="status"]')?.textContent).toBe('Run password shown');
+    expect(target.textContent).not.toMatch(/exit pin/i);
     props.id = 'c2';
     await settle();
     expect(target.querySelector('.secret')).toBeNull();
