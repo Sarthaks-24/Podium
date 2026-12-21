@@ -227,9 +227,13 @@
     oncancel={(e) => e.preventDefault()}
     onkeydown={blockEscape}
   >
-    <h1 id="exam-ended-title">Exam ended</h1>
+    <h1 id="exam-ended-title">{initial?.finished ? 'Exam finished' : 'Exam ended'}</h1>
     <p id="exam-ended-text" class="lead">
-      Your exam ended because you left full screen more than {limit} {limit === 1 ? 'time' : 'times'}. Your code is saved. Ask the person running the exam if this was a mistake.
+      {#if initial?.finished}
+        You finished the exam. Your submissions are saved.
+      {:else}
+        Your exam ended because you left full screen more than {limit} {limit === 1 ? 'time' : 'times'}. Your code is saved. Ask the person running the exam if this was a mistake.
+      {/if}
     </p>
     {#if inSEB}<SEBExitPanel {slug} />{:else}<a class="btn btn-secondary" href="/">Your contests</a>{/if}
   </dialog>

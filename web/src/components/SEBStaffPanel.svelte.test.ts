@@ -731,4 +731,56 @@ describe('SEBStaffPanel (H4 exam dashboard)', () => {
     await settle();
     expect(setTimeoutSpy.mock.calls.length).toBe(timeoutsBeforeUnmount);
   });
+
+  it('shows voluntarily finished student as Finished, out of Needs attention, with Let back in in More menu', async () => {
+    const now = Date.now();
+    const finishedStudent: ExamStudentRow = {
+      user_id: 21,
+      name: 'Meera Patel',
+      email: 'meera@college.edu',
+      state: 'finished',
+      exits: 0,
+      allowed: 2,
+      last_exit_at: 0,
+      signs: 0,
+      ended: true,
+      ended_at: now - 5_000,
+      exempt: false,
+      seb_browser_mode: false,
+      pending_flags: 0,
+      run: {
+        user_id: 21,
+        name: 'Meera Patel',
+        email: 'meera@college.edu',
+        made_at: now - 30 * 60_000,
+        used_at: now - 25 * 60_000,
+        ended_at: null,
+        has_password: false,
+        key_unverified: false,
+        seb_version: '3.10.3',
+        live: false,
+        last_seen_at: now - 5_000,
+        login_wait_s: 0,
+        reconnects_used: 0,
+        reconnect_limit: 2,
+      },
+    };
+    const { target, actions } = mountPanel({ students: [finishedStudent], flags: [] });
+    await settle();
+
+    expect(target.textContent).toContain('0 in the exam, 0 need help, 0 flags waiting');
+    expect(target.querySelector('[aria-labelledby="exam-attention-heading"]')).toBeNull();
+    const table = target.querySelector('table[data-table="students"]')!;
+    expect(table.textContent).toContain('Finished');
+
+    const moreBtn = target.querySelector<HTMLButtonElement>('#student-more-21')!;
+    expect(moreBtn).toBeTruthy();
+    moreBtn.click();
+    await settle();
+    const letBackItem = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Let back in');
+    expect(letBackItem).toBeTruthy();
+    letBackItem!.click();
+    await settle();
+    expect(actions).toContain('let-back:21');
+  });
 });

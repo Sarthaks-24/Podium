@@ -35,7 +35,7 @@
   import SEBExitPanel from '../components/SEBExitPanel.svelte';
   import SubmissionList from '../components/SubmissionList.svelte';
   import Workspace from '../components/Workspace.svelte';
-  import { ApiError, getJSON, sendJSON, PAGE_ERROR_MESSAGE, isSignedOut } from '../lib/api';
+  import { ApiError, errorText, getJSON, sendJSON, PAGE_ERROR_MESSAGE, isSignedOut } from '../lib/api';
   import { loader } from '../lib/loader.svelte';
   import { serverClock } from '../lib/clock';
   import {
@@ -88,6 +88,10 @@
   let standingsOpen = $state(false);
   // Leave asks while the contest is live; the code is saved and the clock keeps running.
   let leaveOpen = $state(false);
+  // Finish exam asks before permanently ending an exam attempt early.
+  let finishOpen = $state(false);
+  let finishBusy = $state(false);
+  let finishError = $state('');
   /** Problems whose statement changed since the student last opened them: a dot on the letter. */
   let changed = $state.raw<Set<string>>(new Set());
   let dismissed = $state<Set<string>>(new Set());
@@ -172,6 +176,9 @@
   );
   // No Leave button in exam mode or SEB mode while running, or anywhere inside SEB (V300-90).
   const hideLeave = $derived(!contest?.organiser && (inSEBExam || (phase === 'during' && (contest?.rules.exam_mode === true || contest?.seb_required === true))));
+  const canFinishExam = $derived(
+    !contest?.organiser && phase === 'during' && contest?.rules.exam_mode === true && !contest?.my_exam?.ended,
+  );
   const preview = $derived(readonlyView || (contest?.organiser === true && phase !== null && phase !== 'during' && phase !== 'after'));
   const showWorkspace = $derived(
     !readonlyView &&
@@ -455,6 +462,21 @@
     if ((event.currentTarget as HTMLDetailsElement).open) void loadHistory(l);
   }
 
+  async function finishExam() {
+    if (finishBusy) return;
+    finishBusy = true;
+    finishError = '';
+    try {
+      await sendJSON<{ ended: boolean; finished: boolean }>('POST', `${api}/exam/finish`);
+      finishOpen = false;
+      await load();
+    } catch (err) {
+      finishError = errorText(err);
+    } finally {
+      finishBusy = false;
+    }
+  }
+
   // "[" and "]" open the previous and next problem, unless the student is
   // typing (both are everyday characters in code) or a dialog is open.
   function onKeydown(event: KeyboardEvent) {
@@ -573,6 +595,12 @@
     {changed}
     onleave={phase === 'during' && !hideLeave ? () => (leaveOpen = true) : undefined}
     showLeave={!hideLeave}
+    onfinish={canFinishExam
+      ? () => {
+          finishError = '';
+          finishOpen = true;
+        }
+      : undefined}
   />
 {/snippet}
 
@@ -681,6 +709,23 @@
       oncancel={() => (leaveOpen = false)}
     />
   {/if}
+  {#if canFinishExam || finishOpen}
+    <ConfirmDialog
+      open={finishOpen}
+      title="Finish the exam?"
+      body={inSEBExam
+        ? 'You cannot return or submit again. This opens the button to close Safe Exam Browser.'
+        : 'You cannot return or submit again.'}
+      confirmLabel="Finish exam"
+      danger={true}
+      busy={finishBusy}
+      error={finishError}
+      onconfirm={() => void finishExam()}
+      oncancel={() => {
+        if (!finishBusy) finishOpen = false;
+      }}
+    />
+  {/if}
   <Dialog open={standingsOpen} onclose={() => (standingsOpen = false)} title="Standings" kind="sheet">
     {#if standingsOpen}<StandingsView {slug} />{/if}
   </Dialog>
@@ -731,7 +776,9 @@
     <PageHeader title={contest.title} />
     <div class="before">
       <p class="lead" role="status">
-        {#if contest.my_exam?.ended}
+        {#if contest.my_exam?.finished}
+          You finished the exam. Your submissions are saved.
+        {:else if contest.my_exam?.ended}
           Your exam has ended. Your submissions are saved.
         {:else if timeUp}
           Time is up. Your submissions are saved.
@@ -770,7 +817,7 @@
     <div class="before">
       <section class="seb-done" aria-labelledby="seb-done-title">
         <h2 id="seb-done-title">Done</h2>
-        <p>Your exam has ended. Your submissions are saved. You can close this page.</p>
+        <p>{contest.my_exam?.finished ? 'You finished the exam. Your submissions are saved. You can close this page.' : 'Your exam has ended. Your submissions are saved. You can close this page.'}</p>
         <p><a class="btn btn-secondary" href="/">Your contests</a></p>
       </section>
       <ContactLine email={contest.contact_email} />

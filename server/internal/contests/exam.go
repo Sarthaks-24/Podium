@@ -12,6 +12,9 @@ import (
 // because the student passed the exit limit.
 const AuditExamEnded = "exam_ended"
 
+// AuditExamFinished is {"user_id"}: the student voluntarily finished the exam.
+const AuditExamFinished = "exam_finished"
+
 // ExitState is a student's exit count against their allowance.
 type ExitState struct {
 	Exits   int  `json:"exits"`
@@ -20,12 +23,13 @@ type ExitState struct {
 }
 
 // StudentExam is the per-student exam status returned with GET /api/contests/{slug}
-// so reloads preserve exits left, early end, and full-screen exemption.
+// so reloads preserve exits left, early end, voluntary finish, and full-screen exemption.
 type StudentExam struct {
-	Exits   int  `json:"exits"`
-	Allowed int  `json:"allowed"`
-	Ended   bool `json:"ended"`
-	Exempt  bool `json:"exempt"`
+	Exits    int  `json:"exits"`
+	Allowed  int  `json:"allowed"`
+	Ended    bool `json:"ended"`
+	Finished bool `json:"finished,omitempty"`
+	Exempt   bool `json:"exempt"`
 }
 
 // StudentExamState returns the student's current exam status for an exam-mode
@@ -37,10 +41,10 @@ func (s *Service) StudentExamState(ctx context.Context, c *Contest, userID int64
 	var resetAt int64
 	var allowance sql.NullInt64
 	var exempt int
-	var endedAt sql.NullInt64
-	err := s.DB.QueryRowContext(ctx, `SELECT exits_reset_at, exit_allowance, exempt, ended_early_at
+	var endedAt, finishedAt sql.NullInt64
+	err := s.DB.QueryRowContext(ctx, `SELECT exits_reset_at, exit_allowance, exempt, ended_early_at, finished_at
 		FROM contest_starts WHERE contest_id = ? AND user_id = ?`, c.ID, userID).
-		Scan(&resetAt, &allowance, &exempt, &endedAt)
+		Scan(&resetAt, &allowance, &exempt, &endedAt, &finishedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -56,7 +60,62 @@ func (s *Service) StudentExamState(ctx context.Context, c *Contest, userID int64
 	if allowance.Valid {
 		allowed = int(allowance.Int64)
 	}
-	return &StudentExam{Exits: exits, Allowed: allowed, Ended: endedAt.Valid, Exempt: exempt != 0}, nil
+	return &StudentExam{Exits: exits, Allowed: allowed, Ended: endedAt.Valid, Finished: finishedAt.Valid, Exempt: exempt != 0}, nil
+}
+
+// FinishExam permanently ends the student's own exam attempt so they can stop
+// early and unlock plain Safe Exam Browser exit. Staff can still undo it via
+// LetBack if the student clicked by mistake.
+func (s *Service) FinishExam(ctx context.Context, c *Contest, userID int64) error {
+	if !c.Exam.ExamMode {
+		return ErrNotExam
+	}
+	now := s.now()
+	st, err := s.StateAt(ctx, c, userID, now)
+	if err != nil {
+		return err
+	}
+	if st.Ban != nil {
+		return ErrBanned
+	}
+	nowMS := now.UnixMilli()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var endedAt sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT ended_early_at FROM contest_starts WHERE contest_id = ? AND user_id = ?`, c.ID, userID).Scan(&endedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if endedAt.Valid || !now.Before(st.Window.Ends) {
+		return nil
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE contest_starts SET ended_early_at = ?, finished_at = ?
+		WHERE contest_id = ? AND user_id = ? AND ended_early_at IS NULL`, nowMS, nowMS, c.ID, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil
+	}
+	var email, role string
+	if err := tx.QueryRowContext(ctx, `SELECT email, role FROM users WHERE id = ?`, userID).Scan(&email, &role); err != nil {
+		return err
+	}
+	if err := recordAt(ctx, tx, c.ID, Actor{ID: userID, Email: email, Role: role}, AuditExamFinished,
+		map[string]any{"user_id": userID}, nowMS); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("finish exam: %w", err)
+	}
+	s.changed(c.ID)
+	return nil
 }
 
 // maxExitRows bounds the exits stored for one attempt. Exits are not rate

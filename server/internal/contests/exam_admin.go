@@ -91,7 +91,7 @@ func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
 	now := s.now()
 	nowMS := now.UnixMilli()
 	contestEndMS := c.Schedule.Close().UnixMilli()
-	rows, err := s.DB.QueryContext(ctx, `SELECT u.id, u.name, u.email, 1 AS started, cs.exempt, coalesce(cs.ended_early_at, 0),
+	rows, err := s.DB.QueryContext(ctx, `SELECT u.id, u.name, u.email, 1 AS started, cs.exempt, coalesce(cs.ended_early_at, 0), coalesce(cs.finished_at, 0),
 			coalesce(cs.exit_allowance, ?),
 			(SELECT count(*) FROM exam_exits x WHERE x.contest_id = cs.contest_id AND x.user_id = cs.user_id AND x.at > cs.exits_reset_at),
 			coalesce((SELECT max(x.at) FROM exam_exits x WHERE x.contest_id = cs.contest_id AND x.user_id = cs.user_id), 0),
@@ -103,7 +103,7 @@ func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
 		FROM contest_starts cs JOIN users u ON u.id = cs.user_id
 		WHERE cs.contest_id = ?
 		UNION ALL
-		SELECT u.id, u.name, u.email, 0 AS started, 0 AS exempt, 0 AS ended_early_at,
+		SELECT u.id, u.name, u.email, 0 AS started, 0 AS exempt, 0 AS ended_early_at, 0 AS finished_at,
 			?, 0, 0, 0, 0,
 			EXISTS(SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.lifted_at IS NULL AND (b.until IS NULL OR b.until > ?)
 				AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = ci.contest_id))),
@@ -112,7 +112,7 @@ func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
 		WHERE ci.contest_id = ? AND ? = 1
 			AND NOT EXISTS (SELECT 1 FROM contest_starts cs WHERE cs.contest_id = ci.contest_id AND cs.user_id = ci.user_id)
 		UNION ALL
-		SELECT u.id, u.name, u.email, 0 AS started, 0 AS exempt, 0 AS ended_early_at,
+		SELECT u.id, u.name, u.email, 0 AS started, 0 AS exempt, 0 AS ended_early_at, 0 AS finished_at,
 			?, 0, 0, 0, 0,
 			EXISTS(SELECT 1 FROM bans b WHERE b.user_id = u.id AND b.lifted_at IS NULL AND (b.until IS NULL OR b.until > ?)
 				AND (b.scope IN ('site', 'contests') OR (b.scope = 'contest' AND b.contest_id = sw.contest_id))),
@@ -133,7 +133,8 @@ func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
 	for rows.Next() {
 		var r ExamRow
 		var started, exempt, extMins, banned, browserMode int
-		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &started, &exempt, &r.EndedAt, &r.Allowed, &r.Exits, &r.LastExitAt, &r.Signs, &extMins, &banned, &browserMode); err != nil {
+		var finishedAt int64
+		if err := rows.Scan(&r.UserID, &r.Name, &r.Email, &started, &exempt, &r.EndedAt, &finishedAt, &r.Allowed, &r.Exits, &r.LastExitAt, &r.Signs, &extMins, &banned, &browserMode); err != nil {
 			return nil, fmt.Errorf("exam rows: %w", err)
 		}
 		r.Exempt, r.Ended, r.SEBBrowserMode = exempt != 0, r.EndedAt != 0, browserMode != 0
@@ -143,7 +144,7 @@ func (s *Service) ExamRows(ctx context.Context, c *Contest) ([]ExamRow, error) {
 			r.State = "banned"
 		case started == 0:
 			r.State = "not_started"
-		case nowMS >= personalEndMS:
+		case nowMS >= personalEndMS || finishedAt != 0:
 			r.State = "finished"
 		case r.Ended:
 			r.State = "ended_early"
@@ -239,7 +240,7 @@ func (s *Service) LetBack(ctx context.Context, c *Contest, userID int64, reason 
 		if !ended {
 			return nil, ErrNotEnded
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE contest_starts SET ended_early_at = NULL, exits_reset_at = ?, exit_allowance = ?
+		if _, err := tx.ExecContext(ctx, `UPDATE contest_starts SET ended_early_at = NULL, finished_at = NULL, exits_reset_at = ?, exit_allowance = ?
 			WHERE contest_id = ? AND user_id = ?`, s.now().UnixMilli(), exits, c.ID, userID); err != nil {
 			return nil, err
 		}

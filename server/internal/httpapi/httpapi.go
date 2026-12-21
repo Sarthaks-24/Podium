@@ -323,6 +323,7 @@ func (d Deps) contestRoutes(mux *http.ServeMux, console *contests.Handlers) {
 	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/submit", scoped(d.requireSEB(console.SubmitContestCode)))
 	mux.HandleFunc("POST /api/contests/{slug}/problems/{label}/events", scoped(d.requireSEB(console.RecordContestEvents)))
 	mux.HandleFunc("POST /api/contests/{slug}/exam/exit", scoped(d.requireSEB(console.RecordExamExit)))
+	mux.HandleFunc("POST /api/contests/{slug}/exam/finish", scoped(d.requireSEB(console.FinishExam)))
 	mux.HandleFunc("POST /api/contests/{slug}/exam/sign", scoped(d.requireSEB(console.RecordExamSign)))
 	mux.HandleFunc("POST /api/contests/{slug}/exam/flag", scoped(d.requireSEB(console.RecordExamFlag)))
 	mux.HandleFunc("POST /api/contests/{slug}/exam/window", scoped(d.limitReads(d.requireSEB(console.ClaimExamWindow))))

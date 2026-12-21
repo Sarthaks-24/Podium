@@ -566,3 +566,81 @@ func TestRecordFlagIgnoredWhenExemptOffNonExamOrEnded(t *testing.T) {
 		t.Error("ended or unstarted student stored a flag")
 	}
 }
+
+func TestFinishExamAndLetBack(t *testing.T) {
+	r, c := examRig(t, 2, nil)
+	ctx := context.Background()
+
+	// Unstarted student cannot finish.
+	if err := r.svc.FinishExam(ctx, c, 3); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unstarted FinishExam = %v, want ErrNotFound", err)
+	}
+
+	// Non-exam contest refuses FinishExam.
+	rNoExam, cNoExam := examRig(t, 0, func(e *Edit) { e.Exam = ExamOptions{} })
+	if err := rNoExam.svc.FinishExam(ctx, cNoExam, 2); !errors.Is(err, ErrNotExam) {
+		t.Fatalf("non-exam FinishExam = %v, want ErrNotExam", err)
+	}
+
+	// Student 2 finishes their own exam.
+	if err := r.svc.FinishExam(ctx, c, 2); err != nil {
+		t.Fatalf("FinishExam: %v", err)
+	}
+	// Repeating FinishExam is idempotent and does not write a second audit row.
+	if err := r.svc.FinishExam(ctx, c, 2); err != nil {
+		t.Fatalf("repeat FinishExam: %v", err)
+	}
+	var audits int
+	if err := r.svc.DB.QueryRow(`SELECT count(*) FROM contest_audit WHERE contest_id = ? AND action = ?`, c.ID, AuditExamFinished).Scan(&audits); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 1 {
+		t.Fatalf("exam_finished audit rows = %d, want 1", audits)
+	}
+
+	se, err := r.svc.StudentExamState(ctx, c, 2)
+	if err != nil || se == nil || !se.Ended || !se.Finished {
+		t.Fatalf("StudentExamState after finish = %+v, err=%v", se, err)
+	}
+	st, err := r.svc.StateAt(ctx, c, 2, *r.now)
+	if err != nil || st.Open || !st.EndedEarly {
+		t.Fatalf("StateAt after finish: open=%v endedEarly=%v err=%v", st.Open, st.EndedEarly, err)
+	}
+	exitInfo, err := r.svc.SEBExitInfoFor(ctx, c, 2)
+	if err != nil || !exitInfo.Plain {
+		t.Fatalf("SEBExitInfoFor after finish = %+v, err=%v", exitInfo, err)
+	}
+
+	// Staff ExamRows shows state "finished" (not "ended_early") while keeping Ended true for LetBack.
+	rows, err := r.svc.ExamRows(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *ExamRow
+	for i := range rows {
+		if rows[i].UserID == 2 {
+			found = &rows[i]
+		}
+	}
+	if found == nil || found.State != "finished" || !found.Ended {
+		t.Fatalf("ExamRow after finish = %+v, want state=finished ended=true", found)
+	}
+
+	// Organiser lets the student back in: clears both ended_early_at and finished_at.
+	owner := Actor{ID: 1, Email: "owner@college.edu", Role: "owner"}
+	if err := r.svc.LetBack(ctx, c, 2, "Clicked finish by mistake", 0, 2, owner); err != nil {
+		t.Fatalf("LetBack after finish: %v", err)
+	}
+	se, err = r.svc.StudentExamState(ctx, c, 2)
+	if err != nil || se == nil || se.Ended || se.Finished {
+		t.Fatalf("StudentExamState after LetBack = %+v, err=%v", se, err)
+	}
+
+	// Banned student cannot finish.
+	if _, err := r.svc.DB.Exec(`INSERT INTO bans (user_id, scope, contest_id, reason, at) VALUES (2, 'contest', ?, 'rule breach', 0)`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.svc.FinishExam(ctx, c, 2); !errors.Is(err, ErrBanned) {
+		t.Fatalf("banned FinishExam = %v, want ErrBanned", err)
+	}
+}

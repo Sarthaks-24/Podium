@@ -51,4 +51,34 @@ describe('ProblemRail', () => {
       document.body.innerHTML = '';
     }
   });
+
+  it('shows Finish exam in bar and strip layouts only when onfinish is provided', () => {
+    for (const layout of ['bar', 'strip']) {
+      let calls = 0;
+      const target = document.createElement('div');
+      document.body.append(target);
+      app = mount(ProblemRail, {
+        target,
+        props: {
+          problems,
+          slug: 'week-6',
+          current: 'A',
+          layout,
+          onmessages: () => {},
+          showLeave: false,
+          onfinish: () => {
+            calls++;
+          },
+        },
+      });
+      flushSync();
+      const finishBtn = [...target.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Finish exam');
+      expect(finishBtn).toBeTruthy();
+      finishBtn!.click();
+      expect(calls).toBe(1);
+      unmount(app);
+      app = null;
+      document.body.innerHTML = '';
+    }
+  });
 });

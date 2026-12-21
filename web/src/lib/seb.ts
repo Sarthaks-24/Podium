@@ -270,7 +270,7 @@ export function studentAttention(
   sebTurnedOff: boolean,
   formatTime: (ms: number) => string,
 ): StudentAttention {
-  if (row.ended || row.state === 'ended_early') {
+  if ((row.ended || row.state === 'ended_early') && row.state !== 'finished') {
     return { needs: true, priority: 0, reason: 'Attempt ended early.', primaryAction: 'let-back' };
   }
 

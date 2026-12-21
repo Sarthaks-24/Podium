@@ -15,6 +15,8 @@ ALTER TABLE sessions ADD COLUMN scope_contest_id INTEGER REFERENCES contests (id
 
 CREATE INDEX sessions_by_scope_contest ON sessions (scope_contest_id) WHERE scope_contest_id IS NOT NULL;
 
+ALTER TABLE contest_starts ADD COLUMN finished_at INTEGER;
+
 CREATE TABLE seb_runs (
   id                    INTEGER PRIMARY KEY,
   contest_id            INTEGER NOT NULL REFERENCES contests (id) ON DELETE CASCADE,

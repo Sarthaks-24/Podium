@@ -169,3 +169,44 @@ func TestSEBExitWithClearedSecrets(t *testing.T) {
 		t.Fatalf("cleared secrets exit: %d %v", code, out)
 	}
 }
+
+func TestSEBFinishExamUnlocksPlainExit(t *testing.T) {
+	s := newSEBSite(t)
+	b := s.examBrowser("asha@college.edu", "right-password", s.asha)
+
+	// Start the exam inside SEB.
+	code, out := b.do("POST", "/api/contests/seb-exam/start", map[string]any{"accept_honour": true}, s.srv.URL)
+	if code != 200 {
+		t.Fatalf("start inside SEB: %d %v", code, out)
+	}
+
+	// Mid-exam: plain exit is false and POST /seb/exit is refused with no quit_url.
+	code, out = b.do("GET", "/api/contests/seb-exam/seb/exit", nil, "")
+	if code != 200 || out["plain"] != false {
+		t.Fatalf("mid-exam exit info: %d %v", code, out)
+	}
+	code, out = b.do("POST", "/api/contests/seb-exam/seb/exit", map[string]any{}, s.srv.URL)
+	if code != 403 || out["quit_url"] != nil {
+		t.Fatalf("mid-exam POST exit: %d %v", code, out)
+	}
+
+	// Normal browser cannot call finish on a SEB-required contest.
+	code, out = s.asha.do("POST", "/api/contests/seb-exam/exam/finish", map[string]any{}, s.srv.URL)
+	if code != 403 {
+		t.Fatalf("normal browser finish: %d %v, want 403", code, out)
+	}
+
+	// Scoped SEB session finishes the exam -> unlocks plain exit and quit_url.
+	code, out = b.do("POST", "/api/contests/seb-exam/exam/finish", map[string]any{}, s.srv.URL)
+	if code != 200 || out["ended"] != true || out["finished"] != true {
+		t.Fatalf("SEB finish: %d %v", code, out)
+	}
+	code, out = b.do("GET", "/api/contests/seb-exam/seb/exit", nil, "")
+	if code != 200 || out["plain"] != true {
+		t.Fatalf("post-finish exit info: %d %v", code, out)
+	}
+	code, out = b.do("POST", "/api/contests/seb-exam/seb/exit", map[string]any{}, s.srv.URL)
+	if code != 200 || out["plain"] != true || out["quit_url"] == nil || out["quit_url"] == "" {
+		t.Fatalf("post-finish POST exit: %d %v", code, out)
+	}
+}

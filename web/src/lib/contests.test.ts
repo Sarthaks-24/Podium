@@ -513,6 +513,8 @@ describe('E1 contest audit labels', () => {
     expect(auditSummary({ action: 'seb_master_confirmed', details: {} })).toBe(
       'Confirmed holding the Safe Exam Browser master code',
     );
+    expect(AUDIT_ACTIONS.some((a) => a.id === 'exam_finished')).toBe(true);
+    expect(auditSummary({ action: 'exam_finished', details: { user_id: 7 } }, names)).toBe('Asha Rao finished the exam');
   });
 });
 

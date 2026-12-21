@@ -204,6 +204,7 @@ export interface StudentExam {
   exits: number;
   allowed: number;
   ended: boolean;
+  finished?: boolean;
   exempt: boolean;
 }
 
@@ -787,6 +788,7 @@ export const AUDIT_ACTIONS: readonly { id: string; label: string }[] = [
   { id: 'invites_added', label: 'Students invited' },
   { id: 'invite_removed', label: 'Invite removed' },
   { id: 'exam_ended', label: 'Exam ended on exit limit' },
+  { id: 'exam_finished', label: 'Exam finished by student' },
   { id: 'exam_window_taken', label: 'Exam moved to another window' },
   { id: 'exam_let_back', label: 'Student let back into exam' },
   { id: 'exam_allowance', label: 'Exam exits allowed changed' },
@@ -944,6 +946,8 @@ export function auditSummary(e: Pick<AuditEntry, 'action' | 'details'>, names?: 
       return `Removed the invite of ${names?.get(num('user_id')) || `user ${num('user_id')}`}`;
     case 'exam_ended':
       return `Ended the exam for ${names?.get(num('user_id')) || `user ${num('user_id')}`} (${num('exits')} exits, limit ${num('allowed')})`;
+    case 'exam_finished':
+      return `${names?.get(num('user_id')) || `User ${num('user_id')}`} finished the exam`;
     case 'exam_window_taken':
       return `${names?.get(num('user_id')) || `User ${num('user_id')}`} moved the exam to another window`;
     case 'exam_let_back': {

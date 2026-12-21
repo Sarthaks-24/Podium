@@ -304,3 +304,82 @@ test('student SEB flow: browser start, SEB sign-in and submit, browser rejoin, a
   await expect.poll(() => flow.exitPosts).toBe(1);
   await expect.poll(() => flow.quitHit).toContain('/seb/quit/secret-quit-test');
 });
+
+test('student SEB flow: Finish exam permanently ends attempt and unlocks plain Leave Safe Exam Browser', async ({ page }) => {
+  let finished = false;
+  const { flow } = await setupSEBFlow(page, { inSEB: true, phase: 'during', accepted: true });
+
+  await page.route('**/api/contests/week-6/exam/finish', (route) => {
+    finished = true;
+    flow.endedEarly = true;
+    return contests.json(route, 200, { ended: true, finished: true });
+  });
+  await page.route('**/api/contests/week-6', (route) => {
+    if (route.request().method() !== 'GET' || !finished) return route.fallback();
+    const now = Date.now();
+    return contests.json(route, 200, {
+      id: 4,
+      slug: 'week-6',
+      title: 'Week 6 contest',
+      starts_at: now - 30 * 60_000,
+      ends_at: now + 90 * 60_000,
+      problem_count: 3,
+      state: 'live',
+      my_score: 100,
+      max_score: 300,
+      my_window: { started_at: now - 30 * 60_000, ends_at: now + 90 * 60_000 },
+      description_md: '',
+      rules: {
+        min_gap_s: 30,
+        max_per_problem: 15,
+        unlimited_submissions: false,
+        languages: ['cpp17', 'python3'],
+        freeze_minutes: 0,
+        practice_after_end: false,
+        exam_mode: true,
+        full_screen: true,
+        count_focus: true,
+        block_paste: true,
+        block_copy: true,
+        exam_exit_limit: 2,
+        exam_on_limit: 'end',
+      },
+      honour_text: 'Work alone during this exam.',
+      problems: contests.PROBLEMS.map((p) => ({
+        label: p.label,
+        title: p.title,
+        my_score: p.label === 'A' ? 100 : null,
+        max_score: p.max,
+        my_submission_count: 1,
+        revision_id: 10 + p.id,
+      })),
+      accepted: true,
+      organiser: false,
+      organised_by: ['Priya Sharma'],
+      contact_email: 'priya@college.edu',
+      graded: true,
+      announcements: [],
+      my_clarifications: [],
+      public_clarifications: [],
+      editorial_md: null,
+      seb_required: true,
+      seb_waived: false,
+      my_exam: { exits: 0, allowed: 2, ended: true, finished: true, exempt: false },
+      panel_mode: 'off',
+      server_now: now,
+    });
+  });
+
+  await page.goto('/contests/week-6/problems/A');
+  await expect(page.getByRole('button', { name: 'Submit', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Finish exam' }).click();
+  await expect(page.getByRole('heading', { name: 'Finish the exam?' })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Finish exam' }).click();
+
+  await expect(page.getByText('You finished the exam. Your submissions are saved.')).toBeVisible();
+  const leaveBtn = page.getByRole('button', { name: 'Leave Safe Exam Browser' });
+  await expect(leaveBtn).toBeVisible();
+  await leaveBtn.click();
+  await expect.poll(() => flow.exitPosts).toBe(1);
+  await expect.poll(() => flow.quitHit).toContain('/seb/quit/secret-quit-test');
+});

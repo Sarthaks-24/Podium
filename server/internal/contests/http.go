@@ -448,6 +448,24 @@ func (d *Handlers) RecordExamExit(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
+// FinishExam is POST /api/contests/{slug}/exam/finish: voluntarily ends the
+// student's own exam attempt and opens plain Safe Exam Browser exit.
+func (d *Handlers) FinishExam(w http.ResponseWriter, r *http.Request) {
+	c, access, ok := d.studentContest(w, r)
+	if !ok {
+		return
+	}
+	if access != AccessParticipate {
+		d.contestError(w, r, ErrNotFound)
+		return
+	}
+	if err := d.Contests.FinishExam(r.Context(), c, auth.UserFrom(r.Context()).ID); err != nil {
+		d.contestError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]bool{"ended": true, "finished": true})
+}
+
 // RecordExamSign is POST exam/sign: one sign from the page. It answers 204
 // whether or not the sign was stored; signs never end an attempt.
 func (d *Handlers) RecordExamSign(w http.ResponseWriter, r *http.Request) {

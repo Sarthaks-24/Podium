@@ -29,9 +29,10 @@
     changed?: ReadonlySet<string>;
     onleave?: () => void;
     showLeave?: boolean;
+    onfinish?: () => void;
   }
 
-  let { problems, slug, current, layout, unread = 0, onmessages, onhelp, onstandings, clock, contestTitle = '', contact = '', changed = new Set<string>(), onleave, showLeave = true }: Props = $props();
+  let { problems, slug, current, layout, unread = 0, onmessages, onhelp, onstandings, clock, contestTitle = '', contact = '', changed = new Set<string>(), onleave, showLeave = true, onfinish }: Props = $props();
 
   const base = $derived(`/contests/${encodeURIComponent(slug)}`);
   // Past six letters the row scrolls; the open one stays in view.
@@ -120,6 +121,7 @@
       {/if}
       {#if onhelp}<button type="button" class="btn btn-quiet btn-compact" aria-keyshortcuts="?" onclick={onhelp}>Help</button>{/if}
       {#if contact}<a class="btn btn-quiet btn-compact" href="mailto:{contact}" title={contact} aria-label="Email organisers, {contact}">Email organisers</a>{/if}
+      {#if onfinish}<button type="button" class="btn btn-secondary btn-compact" onclick={onfinish}>Finish exam</button>{/if}
     </div>
   </div>
 {:else if layout === 'strip'}
@@ -141,6 +143,7 @@
         </li>
         {#if onhelp}<li><button type="button" class="item" onclick={() => pick(onhelp)}>Help</button></li>{/if}
         {#if contact}<li><a class="item item-stack" href="mailto:{contact}" aria-label="Email organisers, {contact}">Email organisers<span class="item-sub">{contact}</span></a></li>{/if}
+        {#if onfinish}<li><button type="button" class="item" onclick={() => pick(onfinish)}>Finish exam</button></li>{/if}
         {#if showLeave}<li>{@render leave('item')}</li>{/if}
       </ul>
     </div>
