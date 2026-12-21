@@ -13,8 +13,20 @@ import "time"
 // Every value is an initial assumption held here so stages A to E share one
 // source of truth and stage C can tune them in one place.
 const (
-	// MasterCodeLength is the number of characters in a contest's master quit code.
-	MasterCodeLength = 16
+	// MasterCodeLength is the number of alphabet characters in a generated master quit code,
+	// formatted in groups of MasterCodeGroupSize joined by hyphens (V300-95).
+	MasterCodeLength = 12
+
+	// MasterCodeGroupSize is the number of characters per hyphen-separated group in a generated master code.
+	MasterCodeGroupSize = 4
+
+	// MasterCodeMinLen is the minimum number of alphabet characters in a custom master code
+	// (hyphens do not count). Assumption until Q-47 is answered: the code sits in the .seb
+	// file as an unsalted SHA-256 hash.
+	MasterCodeMinLen = 10
+
+	// MasterCodeMaxLen is the maximum total byte length of a custom master code.
+	MasterCodeMaxLen = 64
 
 	// MasterCodeAlphabet is a 32-character alphabet without the look-alikes 0, 1, I and O.
 	MasterCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"

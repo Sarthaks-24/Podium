@@ -26,6 +26,9 @@ var ErrSEBFileExpired = errors.New("This contest has ended, so its Safe Exam Bro
 // ErrSEBSecretCleared refuses master code or file operations after secrets were cleared.
 var ErrSEBSecretCleared = errors.New("Safe Exam Browser secrets are no longer available for this contest.")
 
+// ErrSEBMasterFrozen refuses changing the master code after the first contest file download.
+var ErrSEBMasterFrozen = errors.New("The master code is fixed after the first contest file download.")
+
 // ErrBadSEBFlag refuses an unregistered SEB flag kind or invalid user id.
 var ErrBadSEBFlag = errors.New("Unknown Safe Exam Browser flag kind.")
 
@@ -529,44 +532,44 @@ func (d *Handlers) SetSEBTurnOff(w http.ResponseWriter, r *http.Request) {
 	d.examDone(w, r, c, 0, AuditSEBTurnOff, err)
 }
 
-// RevealSEBMasterCode returns the contest's master quit code for staff and
-// writes an AuditSEBMasterReveal row in the same transaction. The code itself
-// is never written to the audit log.
-func (s *Service) RevealSEBMasterCode(ctx context.Context, c *Contest, by Actor) (string, *int64, error) {
-	tx, err := s.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return "", nil, err
+// SetSEBMasterCode replaces the contest's master quit code before the first
+// contest file download (V300-95) and writes an AuditSEBMasterSet row in the
+// same transaction. The code itself is never written to the audit log.
+func (s *Service) SetSEBMasterCode(ctx context.Context, c *Contest, code string, by Actor) error {
+	if err := seb.ValidateMasterCode(code); err != nil {
+		return FieldErrors{"master_code": err.Error()}
 	}
-	defer tx.Rollback()
-
-	var req int
-	var code sql.NullString
-	var frozen sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT seb_required, seb_master_code, seb_master_frozen_at FROM contests WHERE id = ?`, c.ID).
-		Scan(&req, &code, &frozen); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", nil, ErrNotFound
+	nowMS := s.now().UnixMilli()
+	return s.audited(ctx, c.ID, by, AuditSEBMasterSet, func(tx *sql.Tx) (any, bool, error) {
+		var req int
+		var cur sql.NullString
+		var frozen sql.NullInt64
+		if err := tx.QueryRowContext(ctx, `SELECT seb_required, seb_master_code, seb_master_frozen_at FROM contests WHERE id = ?`, c.ID).
+			Scan(&req, &cur, &frozen); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, false, ErrNotFound
+			}
+			return nil, false, err
 		}
-		return "", nil, err
-	}
-	if req == 0 {
-		return "", nil, ErrNotSEB
-	}
-	if !code.Valid || code.String == "" {
-		return "", nil, ErrSEBSecretCleared
-	}
-	if err := s.recordTx(ctx, tx, c.ID, by, AuditSEBMasterReveal, map[string]any{}); err != nil {
-		return "", nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return "", nil, err
-	}
-	var frozenAt *int64
-	if frozen.Valid {
-		v := frozen.Int64
-		frozenAt = &v
-	}
-	return code.String, frozenAt, nil
+		if req == 0 {
+			return nil, false, ErrNotSEB
+		}
+		if !cur.Valid || cur.String == "" {
+			return nil, false, ErrSEBSecretCleared
+		}
+		if frozen.Valid {
+			return nil, false, ErrSEBMasterFrozen
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE contests SET seb_master_code = ?, updated_at = ? WHERE id = ? AND seb_master_frozen_at IS NULL`,
+			code, nowMS, c.ID)
+		if err != nil {
+			return nil, false, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil, false, ErrSEBMasterFrozen
+		}
+		return map[string]any{}, true, nil
+	})
 }
 
 // BuildOrganiserSEBFile builds the contest's .seb file for an organiser or
@@ -638,21 +641,23 @@ func (s *Service) BuildOrganiserSEBFile(ctx context.Context, c *Contest, baseURL
 	return data, nil
 }
 
-// RevealSEBMasterCode is POST /api/admin/contests/{id}/seb/master-code.
-func (d *Handlers) RevealSEBMasterCode(w http.ResponseWriter, r *http.Request) {
+// SetSEBMasterCode is PUT /api/admin/contests/{id}/seb/master-code.
+func (d *Handlers) SetSEBMasterCode(w http.ResponseWriter, r *http.Request) {
 	c, ok := d.OrganisedContest(w, r)
 	if !ok {
 		return
 	}
-	code, frozenAt, err := d.Contests.RevealSEBMasterCode(r.Context(), c, actor(r))
-	if err != nil {
+	var req struct {
+		MasterCode string `json:"master_code"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if err := d.Contests.SetSEBMasterCode(r.Context(), c, req.MasterCode, actor(r)); err != nil {
 		d.contestError(w, r, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"master_code": code,
-		"frozen_at":   frozenAt,
-	})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // DownloadSEBFile is GET /api/admin/contests/{id}/seb/file.

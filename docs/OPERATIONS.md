@@ -515,9 +515,10 @@ Safe Exam Browser (SEB) mode adds no new environment variable. Read this with do
 
 **Before the exam**
 
-1. Open the contest's Exam page, then choose **Organiser sheet**. Print or note the master code, then press **I have the master code** on the pre-start checklist (logged in the audit log). The sheet is a secret: keep it at the room desk. Opening it is logged.
-2. Download the contest file from the Setup page for any student whose `sebs://` link does nothing. Students do not get a download.
-3. Check the **Needs attention** strip on the Exam page five minutes before the start.
+1. If you want a custom master code instead of the generated 12-character code, set it on the contest Setup page before downloading the contest file (the first download or student file fetch freezes it).
+2. Open the contest's Exam or Setup page, then choose **Organiser sheet** and print it. Only the organiser sheet shows the master code; it is a secret, so keep it at the room desk. Opening it is logged. Then press **I have the master code** on the pre-start checklist on the Exam page (logged in the audit log).
+3. Download the contest file from the Setup page for any student whose `sebs://` link does nothing. Students do not get a download.
+4. Check the **Needs attention** strip on the Exam page five minutes before the start.
 
 **During the exam**
 

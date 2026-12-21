@@ -19,6 +19,7 @@ func TestSEBGateWaiversAndSSE(t *testing.T) {
 	pa := s.importProblem(owner, "plus-seb")
 	start := time.Now().Add(time.Hour).Truncate(time.Minute)
 	id := s.createContest(owner, "seb-exam", start, map[string]int64{"A": pa}, map[string]any{
+		"exam_mode":    true,
 		"seb_required": true,
 	})
 	// Plant secret values to confirm they never leak in contest JSON or exports.
@@ -84,8 +85,8 @@ func TestSEBGateWaiversAndSSE(t *testing.T) {
 		if code, _ := who.c.do("GET", sebBase+"/file", nil, ""); code != who.want {
 			t.Errorf("%s GET seb file: %d, want %d", who.name, code, who.want)
 		}
-		if code, _ := who.c.do("POST", sebBase+"/master-code", nil, s.srv.URL); code != who.want {
-			t.Errorf("%s POST master code: %d, want %d", who.name, code, who.want)
+		if code, _ := who.c.do("PUT", sebBase+"/master-code", map[string]any{"master_code": "EXAM-2345-ABCD"}, s.srv.URL); code != who.want {
+			t.Errorf("%s PUT master code: %d, want %d", who.name, code, who.want)
 		}
 	}
 	if code, _ := otherOrg.do("PUT", ashaBrowser, map[string]any{"browser_mode": true, "reason": "Unrelated organiser refused"}, s.srv.URL); code != 404 {
@@ -114,9 +115,12 @@ func TestSEBGateWaiversAndSSE(t *testing.T) {
 	if code, out := asha.do("GET", "/api/contests/seb-exam/problems/A", nil, ""); code != 200 {
 		t.Fatalf("asha workspace in browser mode: %d %v", code, out)
 	}
-	if code, out := asha.do("POST", "/api/contests/seb-exam/problems/A/submit", map[string]any{
+	if code, out := asha.do("POST", "/api/contests/seb-exam/exam/window", map[string]any{"window_id": "w1"}, s.srv.URL); code != 200 {
+		t.Fatalf("asha claim window in browser mode: %d %v", code, out)
+	}
+	if code, out := asha.doWindow("POST", "/api/contests/seb-exam/problems/A/submit", "w1", map[string]any{
 		"language": "cpp17", "source": "correct", "client_key": "k-asha-1",
-	}, s.srv.URL); code != 202 {
+	}); code != 202 {
 		t.Fatalf("asha submit in browser mode: %d %v", code, out)
 	}
 	// Ravi is still blocked.
@@ -241,6 +245,7 @@ func TestSEBGateDoesNotLeakUnpublishedSlug(t *testing.T) {
 		"title":        "Hidden SEB",
 		"starts_at":    start.UnixMilli(),
 		"ends_at":      start.Add(2 * time.Hour).UnixMilli(),
+		"exam_mode":    true,
 		"seb_required": true,
 	}, s.srv.URL)
 	if code != 201 {
@@ -250,5 +255,135 @@ func TestSEBGateDoesNotLeakUnpublishedSlug(t *testing.T) {
 	s.at(start, 5)
 	if code, out := asha.do("POST", "/api/contests/"+slug+"/start", map[string]any{"accept_honour": true}, s.srv.URL); code != 404 {
 		t.Fatalf("unpublished SEB contest start: %d %v, want 404", code, out)
+	}
+}
+
+func TestSEBRequiredRefusedWithoutExamMode(t *testing.T) {
+	s := newSite(t)
+	owner := s.signedIn("owner@college.edu", "Owner")
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+
+	// POST with seb_required true and exam_mode off is refused.
+	code, out := owner.do("POST", "/api/admin/contests", map[string]any{
+		"title":        "SEB Without Exam",
+		"starts_at":    start.UnixMilli(),
+		"ends_at":      start.Add(2 * time.Hour).UnixMilli(),
+		"seb_required": true,
+		"exam_mode":    false,
+	}, s.srv.URL)
+	if code != 400 {
+		t.Fatalf("POST seb_required without exam_mode: %d %v, want 400", code, out)
+	}
+
+	// POST with seb_required true and exam_mode true succeeds.
+	code, created := owner.do("POST", "/api/admin/contests", map[string]any{
+		"title":        "SEB Exam",
+		"starts_at":    start.UnixMilli(),
+		"ends_at":      start.Add(2 * time.Hour).UnixMilli(),
+		"seb_required": true,
+		"exam_mode":    true,
+	}, s.srv.URL)
+	if code != 201 || created["exam_mode"] != true || created["seb_required"] != true {
+		t.Fatalf("POST seb_required with exam_mode: %d %v", code, created)
+	}
+	id := int64(created["id"].(float64))
+
+	// PUT turning exam_mode off while seb_required stays true is refused.
+	if code, out := owner.do("PUT", fmt.Sprintf("/api/admin/contests/%d", id), map[string]any{
+		"exam_mode": false,
+	}, s.srv.URL); code != 400 {
+		t.Fatalf("PUT exam_mode false while seb_required true: %d %v, want 400", code, out)
+	}
+
+	// Plain contest: PUT seb_required true without exam_mode is refused; with exam_mode true succeeds.
+	code, plain := owner.do("POST", "/api/admin/contests", map[string]any{
+		"title":     "Plain Contest",
+		"starts_at": start.UnixMilli(),
+		"ends_at":   start.Add(2 * time.Hour).UnixMilli(),
+	}, s.srv.URL)
+	if code != 201 {
+		t.Fatalf("create plain: %d %v", code, plain)
+	}
+	plainID := int64(plain["id"].(float64))
+	if code, out := owner.do("PUT", fmt.Sprintf("/api/admin/contests/%d", plainID), map[string]any{
+		"seb_required": true,
+	}, s.srv.URL); code != 400 {
+		t.Fatalf("PUT seb_required without exam_mode: %d %v, want 400", code, out)
+	}
+	if code, out := owner.do("PUT", fmt.Sprintf("/api/admin/contests/%d", plainID), map[string]any{
+		"exam_mode":    true,
+		"seb_required": true,
+	}, s.srv.URL); code != 200 || out["exam_mode"] != true || out["seb_required"] != true {
+		t.Fatalf("PUT seb_required with exam_mode: %d %v", code, out)
+	}
+}
+
+func TestSEBCustomMasterCodeRouteAndSheetOnly(t *testing.T) {
+	s := newSite(t)
+	owner := s.signedIn("owner@college.edu", "Owner")
+	if code, out := owner.do("POST", "/api/admin/people", map[string]any{"email": "other@college.edu", "role": "organiser"}, s.srv.URL); code >= 300 {
+		t.Fatalf("grant organiser: %d %v", code, out)
+	}
+	otherOrg := s.signedIn("other@college.edu", "Other")
+	asha := s.signedIn("asha@college.edu", "Asha Rao")
+	pa := s.importProblem(owner, "plus-seb-mc")
+	start := time.Now().Add(time.Hour).Truncate(time.Minute)
+	id := s.createContest(owner, "seb-mc", start, map[string]int64{"A": pa}, map[string]any{
+		"exam_mode":    true,
+		"seb_required": true,
+	})
+	base := fmt.Sprintf("/api/admin/contests/%d/seb", id)
+
+	// Role enforcement on PUT master-code.
+	if code, _ := asha.do("PUT", base+"/master-code", map[string]any{"master_code": "EXAM-2345-ABCD"}, s.srv.URL); code != 403 {
+		t.Fatalf("student PUT master-code: %d, want 403", code)
+	}
+	if code, _ := otherOrg.do("PUT", base+"/master-code", map[string]any{"master_code": "EXAM-2345-ABCD"}, s.srv.URL); code != 404 {
+		t.Fatalf("unrelated organiser PUT master-code: %d, want 404", code)
+	}
+
+	// Only the organiser sheet shows the master code; POST /seb/master-code is gone.
+	if code, _ := owner.do("POST", base+"/master-code", nil, s.srv.URL); code != 404 {
+		t.Fatalf("POST master-code reveal route: %d, want 404", code)
+	}
+
+	// Validation: too short and bad alphabet return 400 with fields.master_code.
+	for _, bad := range []string{"SHORT123", "EXAM-2345-0000", "exam-2345-abcd"} {
+		code, out := owner.do("PUT", base+"/master-code", map[string]any{"master_code": bad}, s.srv.URL)
+		errObj, _ := out["error"].(map[string]any)
+		fields, _ := errObj["fields"].(map[string]any)
+		if code != 400 || fields["master_code"] == nil {
+			t.Errorf("PUT bad master_code %q: %d %v, want 400 fields.master_code", bad, code, out)
+		}
+	}
+
+	// Valid custom master code returns 204 and never leaks into contest JSON, logs, or audit details.
+	const custom = "DESK-2345-WXYZ"
+	if code, out := owner.do("PUT", base+"/master-code", map[string]any{"master_code": custom}, s.srv.URL); code != 204 {
+		t.Fatalf("PUT valid master_code: %d %v, want 204", code, out)
+	}
+	_, adminC := owner.do("GET", fmt.Sprintf("/api/admin/contests/%d", id), nil, "")
+	if _, ok := adminC["seb_master_code"]; ok {
+		t.Fatal("admin contest JSON leaked seb_master_code")
+	}
+	if strings.Contains(s.logs.String(), custom) {
+		t.Fatal("server logs leaked custom master code")
+	}
+
+	// The organiser sheet returns the custom master code.
+	code, sheet := owner.do("POST", base+"/sheet", nil, s.srv.URL)
+	if code != 200 || sheet["master_code"] != custom {
+		t.Fatalf("sheet after custom code: %d %v", code, sheet)
+	}
+
+	// First download freezes the master code; later PUT is refused with 409 seb_master_frozen.
+	fCode, _, fRaw := owner.doRaw("GET", base+"/file", nil, "")
+	if fCode != 200 || strings.Contains(string(fRaw), custom) {
+		t.Fatalf("file download: %d (leaked=%v)", fCode, strings.Contains(string(fRaw), custom))
+	}
+	code, out := owner.do("PUT", base+"/master-code", map[string]any{"master_code": "LATE-2345-WXYZ"}, s.srv.URL)
+	errObj, _ := out["error"].(map[string]any)
+	if code != 409 || errObj["code"] != "seb_master_frozen" {
+		t.Fatalf("PUT after download: %d %v, want 409 seb_master_frozen", code, out)
 	}
 }

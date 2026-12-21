@@ -35,11 +35,15 @@ func (s *Service) ExpectedSEBConfigKey(ctx context.Context, c *Contest, baseURL 
 	if err != nil || !ok {
 		return "", false, err
 	}
-	key, err = seb.ConfigKey(cfg)
+	key, err = expectedSEBConfigKey(cfg)
 	if err != nil {
 		return "", false, err
 	}
 	return key, true, nil
+}
+
+func expectedSEBConfigKey(cfg seb.Config) (string, error) {
+	return seb.ConfigKey(cfg)
 }
 
 func (s *Service) recordSEBFetch(ctx context.Context, contestID int64, userID sql.NullInt64, method, outcome, ua string) {
@@ -74,39 +78,64 @@ func (s *Service) ServeSEBFile(ctx context.Context, c *Contest, token, method st
 		s.recordSEBFetch(ctx, c.ID, userID, method, "gone", ua)
 		return nil, ErrSEBFileGone
 	}
-	cfg, ok, err := s.SEBConfig(ctx, c, baseURL)
+	if !use {
+		cfg, ok, err := s.SEBConfig(ctx, c, baseURL)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			s.recordSEBFetch(ctx, c.ID, userID, method, "refused", ua)
+			return nil, ErrSEBSecretCleared
+		}
+		data, err := seb.Build(cfg)
+		if err != nil {
+			return nil, err
+		}
+		s.recordSEBFetch(ctx, c.ID, userID, method, "head_ok", ua)
+		return data, nil
+	}
+	if s.sebFileBeforeTx != nil {
+		s.sebFileBeforeTx()
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	cfg, ok, err := sebConfigFrom(ctx, tx, c, baseURL)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
+		_ = tx.Rollback()
 		s.recordSEBFetch(ctx, c.ID, userID, method, "refused", ua)
 		return nil, ErrSEBSecretCleared
 	}
-	key, ok, err := s.ExpectedSEBConfigKey(ctx, c, baseURL)
+	key, err := expectedSEBConfigKey(cfg)
 	if err != nil {
 		return nil, err
-	}
-	if !ok {
-		s.recordSEBFetch(ctx, c.ID, userID, method, "refused", ua)
-		return nil, ErrSEBSecretCleared
 	}
 	data, err := seb.Build(cfg)
 	if err != nil {
 		return nil, err
 	}
-	if !use {
-		s.recordSEBFetch(ctx, c.ID, userID, method, "head_ok", ua)
-		return data, nil
-	}
-	res, err := s.DB.ExecContext(ctx, `UPDATE seb_runs SET file_fetched_at = ?, file_fetch_user_agent = ?, file_config_key = ?
+	res, err := tx.ExecContext(ctx, `UPDATE seb_runs SET file_fetched_at = ?, file_fetch_user_agent = ?, file_config_key = ?
 		WHERE id = ? AND file_fetched_at IS NULL AND file_token_expires_at > ? AND ended_at IS NULL`,
 		nowMS, limitStr(ua, 300), key, runID, nowMS)
 	if err != nil {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
+		_ = tx.Rollback()
 		s.recordSEBFetch(ctx, c.ID, userID, method, "gone", ua)
 		return nil, ErrSEBFileGone
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE contests SET seb_master_frozen_at = ? WHERE id = ? AND seb_master_frozen_at IS NULL`,
+		nowMS, c.ID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 	s.recordSEBFetch(ctx, c.ID, userID, method, "served", ua)
 	return data, nil

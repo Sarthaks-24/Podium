@@ -799,17 +799,17 @@ Only one pack import, test replacement or pack download runs at a time; a second
 
 ### Safe Exam Browser options (v3.0.0)
 
-A contest can require Safe Exam Browser (SEB) on the contest form. The options can change until the contest starts and are locked after that.
+Under Exam options on the contest form, turning on Exam mode lets you choose where students sit it: Browser (full screen tracking) or Safe Exam Browser. Choosing Safe Exam Browser turns exam mode on and hides the browser-only full screen exit options. The server refuses Safe Exam Browser with exam mode off. These options can change until the contest starts and are locked after that.
 
 | Option | Meaning |
 |---|---|
-| Require Safe Exam Browser | Students sit the exam only inside SEB, signing in with a run password |
+| Where students sit it: Safe Exam Browser | Students sit the exam only inside SEB, signing in with a run password |
 | Block virtual machines | On by default. Written into the file. Not yet verified on real hardware |
 | Allow a second screen | Off by default |
 | Allow copy and paste with other apps | Off by default. Paste inside the exam still follows the exam rules |
 | Spell check and zoom | Fixed off, with no option. Spell check would hint at words in code and statements, and zoom changes the layout that the side panel check measures |
 
-The contest page then shows organisers a Safe Exam Browser section with the master code, the contest file and the organiser sheet. Mid-exam, a student leaves SEB only through SEB's quit icon with the master code typed by staff; after submit, time up or contest end, the exam page shows "Leave Safe Exam Browser". See docs/OPERATIONS.md for the contest-day steps.
+Each SEB contest gets a generated 12-character master code in groups of 4 from A to Z and 2 to 9 (no 0, 1, I or O). Before the first contest file download or student file fetch, an organiser can enter a custom master code of at least 10 characters from the same alphabet (hyphens optional); it freezes at the first download. Only the organiser sheet shows the master code; the contest setup page links to the sheet and to the contest file download. Mid-exam, a student leaves SEB only through SEB's quit icon with the master code typed by staff; after submit, time up or contest end, the exam page shows "Leave Safe Exam Browser". See docs/OPERATIONS.md for the contest-day steps.
 
 ## Example packs
 

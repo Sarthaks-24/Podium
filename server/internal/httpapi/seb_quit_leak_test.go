@@ -71,7 +71,7 @@ func TestQuitURLNeverReachesAStudentPage(t *testing.T) {
 	check("exit info", 200, "GET", "/api/contests/seb-exam/seb/exit", nil, b)
 	check("exit mid-exam refused", 403, "POST", "/api/contests/seb-exam/seb/exit", map[string]any{}, b)
 	check("exam sign", 204, "POST", examBase+"/sign", map[string]any{"kind": "devtools_key", "window_id": "w1"}, b)
-	check("exam window, not an exam-mode contest", 409, "POST", examBase+"/window", map[string]any{"window_id": "w1", "take_over": true}, b)
+	check("exam window", 200, "POST", examBase+"/window", map[string]any{"window_id": "w1", "take_over": true}, b)
 	check("exam flag", 204, "POST", examBase+"/flag", map[string]any{
 		"kind": "side_panel", "client_id": "f1", "window_id": "w1",
 		"page_w": 1500, "page_h": 1080, "screen_w": 1920, "screen_h": 1080}, b)
@@ -169,7 +169,7 @@ func TestTwoContestsNeverShareAQuitURL(t *testing.T) {
 	pa := s.importProblem(s.owner, "plus-seb-two")
 	var paths []string
 	for _, slug := range []string{"seb-two", "seb-three", "seb-four"} {
-		id := s.createContest(s.owner, slug, s.start, map[string]int64{"A": pa}, map[string]any{"seb_required": true})
+		id := s.createContest(s.owner, slug, s.start, map[string]int64{"A": pa}, map[string]any{"exam_mode": true, "seb_required": true})
 		var q *string
 		if err := s.db.QueryRow(`SELECT seb_quit_path FROM contests WHERE id = ?`, id).Scan(&q); err != nil || q == nil || len(*q) < 20 {
 			t.Fatalf("%s quit path: %v %v", slug, q, err)

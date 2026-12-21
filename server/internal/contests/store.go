@@ -328,8 +328,9 @@ type Service struct {
 	StandingsEncodeOnce bool
 	// BoardEvery is the shortest time between two recomputes of a
 	// contest's board (DefaultBoardEvery when zero).
-	BoardEvery time.Duration
-	afterFunc  func(time.Duration, func())
+	BoardEvery      time.Duration
+	afterFunc       func(time.Duration, func())
+	sebFileBeforeTx func()
 
 	// lastSign is each student's latest stored exam sign, for RecordSign's
 	// one a second.
@@ -414,6 +415,9 @@ func (e *Edit) check() FieldErrors {
 	}
 	if e.Exam.ExamMode {
 		e.Exam.FullScreen, e.Exam.CountFocus, e.Exam.BlockPaste, e.Exam.BlockCopy = true, true, true, true
+	}
+	if e.SEBRequired && !e.Exam.ExamMode {
+		errs["seb_required"] = "Safe Exam Browser requires exam mode."
 	}
 	if e.Audience == "" {
 		e.Audience = AudienceEveryone

@@ -4,6 +4,7 @@ package seb
 
 import (
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -11,6 +12,9 @@ import (
 func TestMasterCodeAlphabetAndLength(t *testing.T) {
 	if len(MasterCodeAlphabet) != 32 {
 		t.Fatalf("MasterCodeAlphabet length = %d, want 32", len(MasterCodeAlphabet))
+	}
+	if MasterCodeLength != 12 {
+		t.Fatalf("MasterCodeLength = %d, want 12", MasterCodeLength)
 	}
 
 	// Every character in the alphabet must be unique and exclude look-alikes.
@@ -31,18 +35,74 @@ func TestMasterCodeAlphabetAndLength(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GenerateMasterCode failed: %v", err)
 		}
-		if len(code) != MasterCodeLength {
-			t.Fatalf("master code length = %d, want %d", len(code), MasterCodeLength)
+		groups := strings.Split(code, "-")
+		if len(groups) != 3 {
+			t.Fatalf("master code %q has %d groups, want 3 groups of 4", code, len(groups))
 		}
-		for _, r := range code {
-			if !seenChars[r] {
-				t.Fatalf("master code %q contains character %q outside alphabet", code, r)
+		for _, g := range groups {
+			if len(g) != MasterCodeGroupSize {
+				t.Fatalf("master code %q has group %q of len %d, want %d", code, g, len(g), MasterCodeGroupSize)
 			}
+			for _, r := range g {
+				if !seenChars[r] {
+					t.Fatalf("master code %q contains character %q outside alphabet", code, r)
+				}
+			}
+		}
+		if err := ValidateMasterCode(code); err != nil {
+			t.Fatalf("generated master code %q failed validation: %v", code, err)
 		}
 		if seenCodes[code] {
 			t.Fatalf("duplicate master code generated")
 		}
 		seenCodes[code] = true
+	}
+}
+
+func TestValidateMasterCode(t *testing.T) {
+	valid := []string{
+		"23456789AB",
+		"2345-6789-AB",
+		"K7QM-2XWP-9HTD",
+		"K7QM2XWP9HTD4RNA",
+		strings.Repeat("A", MasterCodeMaxLen),
+	}
+	for _, code := range valid {
+		if err := ValidateMasterCode(code); err != nil {
+			t.Errorf("ValidateMasterCode(%q) = %v, want nil", code, err)
+		}
+	}
+
+	tooShort := []string{
+		"",
+		"23456789A",
+		"2345-6789-",
+		"----------",
+		"2345-6789-A",
+	}
+	for _, code := range tooShort {
+		if err := ValidateMasterCode(code); !errors.Is(err, ErrMasterCodeLength) {
+			t.Errorf("ValidateMasterCode(%q) = %v, want ErrMasterCodeLength", code, err)
+		}
+	}
+
+	if err := ValidateMasterCode(strings.Repeat("A", MasterCodeMaxLen+1)); !errors.Is(err, ErrMasterCodeLength) {
+		t.Errorf("too long code: %v, want ErrMasterCodeLength", err)
+	}
+
+	badAlphabet := []string{
+		"234567890A",   // zero
+		"234567891A",   // one
+		"23456789IA",   // I
+		"23456789OA",   // O
+		"23456789ab",   // lowercase
+		"2345 6789 AB", // space
+		"23456789A!",   // punctuation
+	}
+	for _, code := range badAlphabet {
+		if err := ValidateMasterCode(code); !errors.Is(err, ErrMasterCodeAlphabet) {
+			t.Errorf("ValidateMasterCode(%q) = %v, want ErrMasterCodeAlphabet", code, err)
+		}
 	}
 }
 

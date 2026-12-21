@@ -680,6 +680,7 @@ test('no Leave control renders during an exam-mode or SEB contest (V300-90)', as
   await expect(page.locator('#strip-menu').getByText('Leave')).toHaveCount(0);
 
   await contests.mockApi(page, { who: 'student', phase: 'during', seb: true });
+  await page.route('**/api/me', (route) => contests.json(route, 200, { ...contests.STUDENT, seb_contest_id: 4 }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/contests/week-6/problems/A');
   await expect(page.getByRole('button', { name: 'Standings' })).toBeVisible();
@@ -687,13 +688,19 @@ test('no Leave control renders during an exam-mode or SEB contest (V300-90)', as
   await expect(page.getByRole('link', { name: 'Leave' })).toHaveCount(0);
 });
 
-test('SEB editor has no exit PIN setting and explains master code exit (V300-90)', async ({ page }) => {
+test('SEB editor merges into exam options, has no exit PIN setting, and explains master code exit (V300-90, V300-92, V300-95)', async ({ page }) => {
   await contests.mockApi(page, { who: 'organiser', phase: 'upcoming', published: false, seb: true });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/admin/contests/4');
   await page.getByRole('heading', { name: 'Advanced' }).click();
-  const seb = page.getByRole('group', { name: 'Safe Exam Browser' });
-  await expect(seb).toBeVisible();
-  await expect(seb.getByText(/exit pin/i)).toHaveCount(0);
-  await expect(seb.getByText(/quit icon with the master code typed by staff/)).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Safe Exam Browser' })).toHaveCount(0);
+  const exam = page.getByRole('group', { name: 'Exam options' });
+  await expect(exam).toBeVisible();
+  await expect(exam.getByRole('radio', { name: 'Safe Exam Browser' })).toBeChecked();
+  await expect(exam.getByLabel('Exits allowed')).toHaveCount(0);
+  await expect(exam.getByText(/exit pin/i)).toHaveCount(0);
+  await expect(exam.getByText(/quit icon with the master code typed by staff/)).toBeVisible();
+  await expect(exam.getByRole('button', { name: 'Show master code' })).toHaveCount(0);
+  await expect(exam.getByLabel('Custom master code (optional)')).toBeVisible();
+  await expect(exam.getByRole('link', { name: 'Open organiser sheet' })).toBeVisible();
 });

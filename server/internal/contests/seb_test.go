@@ -17,12 +17,58 @@ func sebRig(t *testing.T, mutate func(*Edit)) (*svcRig, *Contest) {
 	t.Helper()
 	r := newSvc(t)
 	c := r.contest(t, func(e *Edit) {
+		e.Exam.ExamMode = true
 		e.SEBRequired = true
 		if mutate != nil {
 			mutate(e)
 		}
 	})
 	return r, c
+}
+
+func TestSEBRequiredNeedsExamMode(t *testing.T) {
+	r := newSvc(t)
+	ctx := context.Background()
+
+	// Create refuses seb_required with exam_mode off.
+	_, err := r.svc.Create(ctx, Edit{
+		Title: "Bad SEB", StartsAt: at(0), EndsAt: at(120), PracticeAfterEnd: true,
+		MinGapS: 30, MaxPerProblem: 15, Languages: []string{"cpp17"}, SEBRequired: true,
+	}, 1, "")
+	if fe, ok := err.(FieldErrors); !ok || fe["seb_required"] == "" {
+		t.Fatalf("create seb_required without exam_mode: %v", err)
+	}
+
+	// Update refuses turning seb_required on while exam_mode is off.
+	c := r.contest(t, nil)
+	_, err = r.svc.Update(ctx, c.ID, examEdit(c, func(e *Edit) { e.SEBRequired = true }), owner)
+	if fe, ok := err.(FieldErrors); !ok || fe["seb_required"] == "" {
+		t.Fatalf("update seb_required without exam_mode: %v", err)
+	}
+
+	// Saving SEB with exam_mode on succeeds and forces the exam options on.
+	u, err := r.svc.Update(ctx, c.ID, examEdit(c, func(e *Edit) {
+		e.SEBRequired = true
+		e.Exam.ExamMode = true
+	}), owner)
+	if err != nil || !u.SEBRequired || !u.Exam.ExamMode || !u.Exam.FullScreen || !u.Exam.BlockPaste || !u.Exam.BlockCopy {
+		t.Fatalf("update seb_required with exam_mode: err=%v c=%+v", err, u)
+	}
+
+	// Turning exam_mode off while seb_required stays on is refused.
+	_, err = r.svc.Update(ctx, c.ID, examEdit(u, func(e *Edit) { e.Exam.ExamMode = false }), owner)
+	if fe, ok := err.(FieldErrors); !ok || fe["seb_required"] == "" {
+		t.Fatalf("turning exam_mode off while seb_required is on: %v", err)
+	}
+
+	// Turning both off before start is allowed.
+	off, err := r.svc.Update(ctx, c.ID, examEdit(u, func(e *Edit) {
+		e.Exam.ExamMode = false
+		e.SEBRequired = false
+	}), owner)
+	if err != nil || off.SEBRequired || off.Exam.ExamMode {
+		t.Fatalf("turning both off before start: err=%v seb=%v exam=%v", err, off != nil && off.SEBRequired, off != nil && off.Exam.ExamMode)
+	}
 }
 
 func TestSEBRequiredSwitchAndLock(t *testing.T) {
@@ -32,13 +78,13 @@ func TestSEBRequiredSwitchAndLock(t *testing.T) {
 	if c.SEBRequired {
 		t.Fatal("seb_required default should be false")
 	}
-	u, err := r.svc.Update(ctx, c.ID, examEdit(c, func(e *Edit) { e.SEBRequired = true }), owner)
-	if err != nil || !u.SEBRequired {
-		t.Fatalf("turn on before start: err=%v seb_required=%v", err, u != nil && u.SEBRequired)
+	u, err := r.svc.Update(ctx, c.ID, examEdit(c, func(e *Edit) { e.Exam.ExamMode = true; e.SEBRequired = true }), owner)
+	if err != nil || !u.SEBRequired || !u.Exam.ExamMode {
+		t.Fatalf("turn on before start: err=%v seb_required=%v exam_mode=%v", err, u != nil && u.SEBRequired, u != nil && u.Exam.ExamMode)
 	}
-	// Cloned contest keeps seb_required.
+	// Cloned contest keeps seb_required and exam_mode.
 	dup, err := r.svc.Clone(ctx, c.ID, "", "SEB Copy", at(48*60), at(50*60), owner)
-	if err != nil || !dup.SEBRequired {
+	if err != nil || !dup.SEBRequired || !dup.Exam.ExamMode {
 		t.Fatalf("clone: err=%v seb_required=%v", err, dup != nil && dup.SEBRequired)
 	}
 	// After start, seb_required is locked.
@@ -202,7 +248,7 @@ func TestSetSEBBrowserModeDoesNotLeakOverSSE(t *testing.T) {
 	}
 
 	// 2. Archived published contest must not emit SSE to the student.
-	arch := r.contest(t, func(e *Edit) { e.Title = "Archived SEB"; e.SEBRequired = true })
+	arch := r.contest(t, func(e *Edit) { e.Title = "Archived SEB"; e.Exam.ExamMode = true; e.SEBRequired = true })
 	if _, err := r.svc.DB.Exec(`UPDATE contests SET published = 1 WHERE id = ?`, arch.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +263,12 @@ func TestSetSEBBrowserModeDoesNotLeakOverSSE(t *testing.T) {
 	<-orgSub.C
 
 	// 3. Invite-only published contest: uninvited student gets no SSE; invited student does.
-	inv := r.contest(t, func(e *Edit) { e.Title = "Invited SEB"; e.SEBRequired = true; e.Audience = AudienceInvited })
+	inv := r.contest(t, func(e *Edit) {
+		e.Title = "Invited SEB"
+		e.Exam.ExamMode = true
+		e.SEBRequired = true
+		e.Audience = AudienceInvited
+	})
 	if _, err := r.svc.DB.Exec(`UPDATE contests SET published = 1 WHERE id = ?`, inv.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +296,7 @@ func TestSetSEBBrowserModeDoesNotLeakOverSSE(t *testing.T) {
 	<-orgSub.C
 
 	// 4. Banned student gets no SSE.
-	pub := r.contest(t, func(e *Edit) { e.Title = "Open SEB"; e.SEBRequired = true })
+	pub := r.contest(t, func(e *Edit) { e.Title = "Open SEB"; e.Exam.ExamMode = true; e.SEBRequired = true })
 	if _, err := r.svc.DB.Exec(`UPDATE contests SET published = 1 WHERE id = ?`, pub.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -466,10 +517,10 @@ func TestRecordSEBFlagUsesNotInSEBPartialIndex(t *testing.T) {
 func TestRetentionCoversAllSEBTablesAndSecrets(t *testing.T) {
 	r := newSvc(t)
 	ctx := context.Background()
-	endedRecently := r.contest(t, func(e *Edit) { e.Title = "Ended Recent"; e.SEBRequired = true })
-	endedOld := r.contest(t, func(e *Edit) { e.Title = "Ended Old"; e.SEBRequired = true })
-	live := r.contest(t, func(e *Edit) { e.Title = "Still Live"; e.SEBRequired = true })
-	archivedFuture := r.contest(t, func(e *Edit) { e.Title = "Archived Future"; e.SEBRequired = true })
+	endedRecently := r.contest(t, func(e *Edit) { e.Title = "Ended Recent"; e.Exam.ExamMode = true; e.SEBRequired = true })
+	endedOld := r.contest(t, func(e *Edit) { e.Title = "Ended Old"; e.Exam.ExamMode = true; e.SEBRequired = true })
+	live := r.contest(t, func(e *Edit) { e.Title = "Still Live"; e.Exam.ExamMode = true; e.SEBRequired = true })
+	archivedFuture := r.contest(t, func(e *Edit) { e.Title = "Archived Future"; e.Exam.ExamMode = true; e.SEBRequired = true })
 
 	// Set contest times relative to t0.
 	setTimes := func(cid int64, end time.Time, tokenExp time.Time) {

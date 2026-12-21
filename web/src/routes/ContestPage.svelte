@@ -71,6 +71,7 @@
   import { adjacentLabel, isPlainKey, isTypingTarget } from '../lib/shortcuts';
   import { shell } from '../lib/shell.svelte';
   import { session } from '../lib/session.svelte';
+  import { sebStudentScreen } from '../lib/seb';
   import { placeFigure, placeSentence, type Standings } from '../lib/standings';
   import { LiveSubscription, type StreamMode } from '../lib/stream';
   import { refreshTicker, ticker, useTicker } from '../lib/ticker.svelte';
@@ -151,14 +152,36 @@
   const practice = $derived(contest?.state === 'practice');
   const banner = $derived(contest ? bannerItems(contest, dismissed, lastRead) : []);
   /** An organiser here is in Student view: no honour code, no start, the problems open as they are. */
-  // The run password panel shows in the normal browser on a SEB contest the student must sit in SEB (V300-75).
-  const needsSEBRun = $derived(contest?.seb_required === true && contest.seb_waived !== true && contest.organiser !== true && session.user?.seb_contest_id === undefined);
-  const inSEBExam = $derived(contest?.seb_required === true && contest.organiser !== true && session.user?.seb_contest_id !== undefined);
+  // The run password panel shows in the normal browser on a SEB contest the student must sit in SEB (V300-75, V300-94).
+  const needsSEBRun = $derived(
+    contest?.seb_required === true &&
+      contest.seb_waived !== true &&
+      contest.organiser !== true &&
+      session.user?.seb_contest_id !== contest.id,
+  );
+  const inSEBExam = $derived(
+    contest?.seb_required === true &&
+      contest.organiser !== true &&
+      session.user?.seb_contest_id === contest.id,
+  );
+  const sebScreen = $derived(
+    contest && phase && (needsSEBRun || inSEBExam)
+      ? sebStudentScreen(phase, inSEBExam, contest.my_exam?.ended === true)
+      : null,
+  );
   // No Leave button in exam mode or SEB mode while running, or anywhere inside SEB (V300-90).
   const hideLeave = $derived(!contest?.organiser && (inSEBExam || (phase === 'during' && (contest?.rules.exam_mode === true || contest?.seb_required === true))));
   const preview = $derived(readonlyView || (contest?.organiser === true && phase !== null && phase !== 'during' && phase !== 'after'));
   const showWorkspace = $derived(
-    !readonlyView && contest !== null && currentProblem !== null && (phase === 'during' || ((phase === 'after' || preview) && label !== '')),
+    !readonlyView &&
+      contest !== null &&
+      currentProblem !== null &&
+      sebScreen !== 'browser-start' &&
+      sebScreen !== 'browser-rejoin' &&
+      sebScreen !== 'seb-start' &&
+      sebScreen !== 'seb-exit' &&
+      !(sebScreen === 'browser-done' && phase === 'during') &&
+      (phase === 'during' || ((phase === 'after' || preview) && label !== '')),
   );
   const totalScore = $derived(problems.reduce((n, p) => n + (p.my_score ?? 0), 0));
   const totalMax = $derived(problems.reduce((n, p) => n + p.max_score, 0));
@@ -388,7 +411,7 @@
 
   // After the end: where the student finished, if the board is open to them.
   $effect(() => {
-    if (phase !== 'after' || label !== '') return;
+    if (phase !== 'after' || label !== '' || inSEBExam) return;
     untrack(async () => {
       try {
         standings = await getJSON<Standings>(`${api}/standings`);
@@ -412,7 +435,7 @@
   // After the end: load the submissions of every problem the student tried
   // and open the one with the newest submission.
   $effect(() => {
-    if (phase !== 'after' || label !== '') return;
+    if (phase !== 'after' || label !== '' || inSEBExam) return;
     const tried = problems.filter((p) => (p.my_submission_count ?? 0) > 0).map((p) => p.label);
     untrack(async () => {
       await Promise.all(tried.map((l) => loadHistory(l)));
@@ -459,6 +482,10 @@
     const onFullscreen = () => (fullscreen = !!document.fullscreenElement);
     onFullscreen();
     document.addEventListener('fullscreenchange', onFullscreen);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && needsSEBRun) refetchSoon(0);
+    };
+    document.addEventListener('visibilitychange', onVisible);
     if (typeof BroadcastChannel !== 'undefined') {
       try {
         channel = new BroadcastChannel(`podium-contest:${slug}`);
@@ -474,6 +501,7 @@
     return () => {
       stopTicker();
       document.removeEventListener('fullscreenchange', onFullscreen);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   });
 
@@ -524,9 +552,6 @@
   {/if}
   {#if phase === 'during'}
     <ContestBanner items={banner} ondismiss={dismiss} ondismissall={dismissAll} onopen={openMessages} />
-  {/if}
-  {#if phase === 'after' && inSEBExam && contest}
-    <SEBExitPanel slug={contest.slug} />
   {/if}
 {/snippet}
 
@@ -631,17 +656,19 @@
     onclose={() => (messagesOpen = false)}
     onasked={onAsked}
   />
-  <ConfirmDialog
-    open={leaveOpen}
-    title="Leave the contest?"
-    body="Your code is saved. The clock keeps running while you are away."
-    confirmLabel="Leave"
-    onconfirm={() => {
-      leaveOpen = false;
-      navigate('/');
-    }}
-    oncancel={() => (leaveOpen = false)}
-  />
+  {#if !hideLeave}
+    <ConfirmDialog
+      open={leaveOpen}
+      title="Leave the contest?"
+      body="Your code is saved. The clock keeps running while you are away."
+      confirmLabel="Leave"
+      onconfirm={() => {
+        leaveOpen = false;
+        navigate('/');
+      }}
+      oncancel={() => (leaveOpen = false)}
+    />
+  {/if}
   <Dialog open={standingsOpen} onclose={() => (standingsOpen = false)} title="Standings" kind="sheet">
     {#if standingsOpen}<StandingsView {slug} />{/if}
   </Dialog>
@@ -687,9 +714,60 @@
       {/if}
     </div>
   </div>
-{:else if phase === 'upcoming' || phase === 'ready'}
+{:else if sebScreen === 'seb-exit'}
+  <div class="page page-wide">
+    <PageHeader title={contest.title} />
+    <div class="before">
+      <p class="lead" role="status">
+        {#if contest.my_exam?.ended}
+          Your exam has ended. Your submissions are saved.
+        {:else if timeUp}
+          Time is up. Your submissions are saved.
+        {:else}
+          The contest is over. Your submissions are saved.
+        {/if}
+      </p>
+      <SEBExitPanel slug={contest.slug} />
+      <ContactLine email={contest.contact_email} />
+    </div>
+  </div>
+{:else if sebScreen === 'browser-rejoin'}
   <div class="page page-wide">
     <PageHeader title={contest.title} back={{ href: '/', label: 'Your contests' }}>
+      <p class="meta">
+        <span><MonoDigits text={formatDateTime(contest.starts_at)} />, {lengthText(contest)}, {contest.problem_count}
+          {contest.problem_count === 1 ? 'problem' : 'problems'}.</span>
+        <span class="state-word" data-state={studentState(contest.state)}>{studentStateWord(contest.state)}</span>
+      </p>
+    </PageHeader>
+    <div class="before">
+      {#if contest.my_window}
+        <p class="countdown">
+          <span class="count-lead">Ends in</span>
+          <span class="mono figure" role="timer">{formatCountdown(contest.my_window.ends_at - ticker.now)}</span>
+        </p>
+      {/if}
+      <SEBRunPanel slug={contest.slug} mode="rejoin" />
+      <ContactLine email={contest.contact_email} />
+      <StreamNotice mode={streamMode} onresume={() => stream?.resume()} />
+    </div>
+  </div>
+{:else if sebScreen === 'browser-done' && phase === 'during'}
+  <div class="page page-wide">
+    <PageHeader title={contest.title} back={{ href: '/', label: 'Your contests' }} />
+    <div class="before">
+      <section class="seb-done" aria-labelledby="seb-done-title">
+        <h2 id="seb-done-title">Done</h2>
+        <p>Your exam has ended. Your submissions are saved. You can close this page.</p>
+        <p><a class="btn btn-secondary" href="/">Your contests</a></p>
+      </section>
+      <ContactLine email={contest.contact_email} />
+      <StreamNotice mode={streamMode} onresume={() => stream?.resume()} />
+    </div>
+  </div>
+{:else if phase === 'upcoming' || phase === 'ready'}
+  <div class="page page-wide">
+    <PageHeader title={contest.title} back={inSEBExam ? undefined : { href: '/', label: 'Your contests' }}>
       <p class="meta">
         <span><MonoDigits text={formatDateTime(contest.starts_at)} />, {lengthText(contest)}, {contest.problem_count}
           {contest.problem_count === 1 ? 'problem' : 'problems'}.</span>
@@ -716,34 +794,37 @@
       </dl>
       {#if !contest.organiser}<p class="muted small">Organisers of this contest and admins can read the code you submit.</p>{/if}
 
-      <section class="honour-panel" aria-labelledby="honour-title">
-        <h2 id="honour-title">Honour code</h2>
-        <div class="honour">
-          <Markdown source={contest.honour_text.trim() !== '' ? contest.honour_text : 'Work alone, and do not share code or ideas until the contest ends.'} />
-        </div>
-        <div class="start">
-          {#if exam?.exam_mode}
-            <ul class="exam-rules" aria-label="Exam rules">
-              {#each examRules(exam, contest.my_exam?.exempt === true, contest.panel_mode ?? 'off') as line (line)}<li>{line}</li>{/each}
-            </ul>
-            {#if typeof document !== 'undefined' && document.fullscreenEnabled === false && !contest.my_exam?.exempt}
-              <p class="muted small">This browser cannot enter full screen. Ask the person running the exam to exempt you after you start.</p>
-            {/if}
-          {:else if examText}<p class="exam-line">{examText}</p>{/if}
-          <button type="button" class="btn btn-primary" disabled={phase === 'upcoming' || startBusy} aria-describedby="start-help" onclick={start}>
-            {exam?.exam_mode ? 'Start the exam' : 'I agree, start the contest'}
-          </button>
-          <p id="start-help" class="muted small">
-            {#if phase === 'upcoming'}
-              You can start at <MonoDigits text={formatDateTime(contest.starts_at)} />.
-            {:else}
-              Pressing it records that you agreed, then opens the problems.
-            {/if}
-          </p>
-          {#if startError}<p class="field-error" role="alert">{startError}</p>{/if}
-        </div>
-      </section>
-      {#if needsSEBRun}<SEBRunPanel slug={contest.slug} />{/if}
+      {#if needsSEBRun}
+        <SEBRunPanel slug={contest.slug} mode="start" />
+      {:else}
+        <section class="honour-panel" aria-labelledby="honour-title">
+          <h2 id="honour-title">Honour code</h2>
+          <div class="honour">
+            <Markdown source={contest.honour_text.trim() !== '' ? contest.honour_text : 'Work alone, and do not share code or ideas until the contest ends.'} />
+          </div>
+          <div class="start">
+            {#if exam?.exam_mode}
+              <ul class="exam-rules" aria-label="Exam rules">
+                {#each examRules(exam, contest.my_exam?.exempt === true, contest.panel_mode ?? 'off') as line (line)}<li>{line}</li>{/each}
+              </ul>
+              {#if typeof document !== 'undefined' && document.fullscreenEnabled === false && !contest.my_exam?.exempt}
+                <p class="muted small">This browser cannot enter full screen. Ask the person running the exam to exempt you after you start.</p>
+              {/if}
+            {:else if examText}<p class="exam-line">{examText}</p>{/if}
+            <button type="button" class="btn btn-primary" disabled={phase === 'upcoming' || startBusy} aria-describedby="start-help" onclick={start}>
+              {exam?.exam_mode ? 'Start the exam' : 'I agree, start the contest'}
+            </button>
+            <p id="start-help" class="muted small">
+              {#if phase === 'upcoming'}
+                You can start at <MonoDigits text={formatDateTime(contest.starts_at)} />.
+              {:else}
+                Pressing it records that you agreed, then opens the problems.
+              {/if}
+            </p>
+            {#if startError}<p class="field-error" role="alert">{startError}</p>{/if}
+          </div>
+        </section>
+      {/if}
       <p class="muted small">
         <button type="button" class="btn btn-link btn-compact help-link" onclick={() => (shell.help = true)}>Read the rules and how Run and Submit work</button>
       </p>
@@ -775,8 +856,7 @@
     <ContactLine email={contest.contact_email} />
 
     {#if timeUp}<p class="time-up" role="status">Time is up. Your submissions are saved.</p>{/if}
-
-    {#if inSEBExam}<SEBExitPanel slug={contest.slug} />{/if}
+    {#if needsSEBRun}<p class="lead" role="status">Done. Your submissions are saved. You can close this page.</p>{/if}
 
     {#if label !== '' && !currentProblem}
       <p class="lead">This contest has no problem {label}.</p>
@@ -911,8 +991,15 @@
     margin: 0;
   }
 
-  .honour-panel h2 {
+  .honour-panel h2,
+  .seb-done h2 {
     font-size: var(--fs-2);
+  }
+
+  .seb-done {
+    display: grid;
+    gap: var(--space-3);
+    justify-items: start;
   }
 
   .help-link {

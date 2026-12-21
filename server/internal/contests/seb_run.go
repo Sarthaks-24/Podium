@@ -48,6 +48,18 @@ type SEBRunMade struct {
 	MadeAt             int64  `json:"made_at"`
 	FileToken          string `json:"file_token"`
 	FileTokenExpiresAt int64  `json:"file_token_expires_at"`
+	FileUsed           bool   `json:"file_used,omitempty"`
+	FileExpired        bool   `json:"file_expired,omitempty"`
+}
+
+// SEBStudentRunState is the answer to GET /api/contests/{slug}/seb/run: the
+// student's unused run (if any), whether they have signed in to SEB before,
+// and their reconnect counts (V300-94, F2, F4). It never carries the password.
+type SEBStudentRunState struct {
+	Run            *SEBRunMade `json:"run"`
+	ReconnectsUsed int         `json:"reconnects_used"`
+	ReconnectLimit int         `json:"reconnect_limit"`
+	SignedIn       bool        `json:"signed_in"`
 }
 
 // SEBRunRow is one student's latest run, for the staff SEB page. It carries
@@ -176,24 +188,58 @@ func (s *Service) CreateSEBRunPassword(ctx context.Context, c *Contest, userID i
 }
 
 // SEBRunFor returns userID's unused run password state, or nil. The file
-// token is included only while it is valid; it is the student's own.
+// token is included only while it is valid; when it has already been fetched
+// or expired, FileUsed or FileExpired reports why it is gone (F4).
 func (s *Service) SEBRunFor(ctx context.Context, c *Contest, userID int64) (*SEBRunMade, error) {
 	var out SEBRunMade
 	var tok sql.NullString
 	var exp sql.NullInt64
-	err := s.DB.QueryRowContext(ctx, `SELECT made_at, CASE WHEN file_fetched_at IS NULL THEN file_token END, file_token_expires_at FROM seb_runs
+	var fetched int
+	err := s.DB.QueryRowContext(ctx, `SELECT made_at, file_token, file_token_expires_at, file_fetched_at IS NOT NULL FROM seb_runs
 		WHERE contest_id = ? AND user_id = ? AND used_at IS NULL AND ended_at IS NULL AND password IS NOT NULL`, c.ID, userID).
-		Scan(&out.MadeAt, &tok, &exp)
+		Scan(&out.MadeAt, &tok, &exp, &fetched)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if tok.Valid && exp.Int64 > s.now().UnixMilli() {
+	switch {
+	case fetched != 0:
+		out.FileUsed = true
+	case tok.Valid && exp.Valid && exp.Int64 > s.now().UnixMilli():
 		out.FileToken, out.FileTokenExpiresAt = tok.String, exp.Int64
+	case exp.Valid:
+		out.FileExpired = true
 	}
 	return &out, nil
+}
+
+// SEBStudentRun returns the student's unused run state along with their
+// reconnect counts and whether they have signed in to SEB before.
+func (s *Service) SEBStudentRun(ctx context.Context, c *Contest, userID int64) (SEBStudentRunState, error) {
+	run, err := s.SEBRunFor(ctx, c, userID)
+	if err != nil {
+		return SEBStudentRunState{}, err
+	}
+	out := SEBStudentRunState{
+		Run:            run,
+		ReconnectLimit: seb.DefaultReconnectLimit,
+	}
+	var used, limit int
+	err = s.DB.QueryRowContext(ctx, `SELECT reconnects_used, reconnect_limit FROM seb_students WHERE contest_id = ? AND user_id = ?`,
+		c.ID, userID).Scan(&used, &limit)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return SEBStudentRunState{}, err
+	}
+	if err == nil {
+		out.ReconnectsUsed, out.ReconnectLimit = used, limit
+	}
+	if err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM seb_runs WHERE contest_id = ? AND user_id = ? AND used_at IS NOT NULL)`,
+		c.ID, userID).Scan(&out.SignedIn); err != nil {
+		return SEBStudentRunState{}, err
+	}
+	return out, nil
 }
 
 // CheckSEBRunPassword finds the unused run of the student with this email and
@@ -368,14 +414,15 @@ func (s *Service) sebClassifyRelaunch(ctx context.Context, tx *sql.Tx, c *Contes
 	return nil
 }
 
-// SEBConfig loads the inputs of the contest's Config Key. ok is false while
-// the master code or quit path has not been made yet, so no key can be
-// computed.
-func (s *Service) SEBConfig(ctx context.Context, c *Contest, baseURL string) (cfg seb.Config, ok bool, err error) {
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func sebConfigFrom(ctx context.Context, q rowQuerier, c *Contest, baseURL string) (cfg seb.Config, ok bool, err error) {
 	var raw string
 	var version int
 	var master, quit sql.NullString
-	if err := s.DB.QueryRowContext(ctx, `SELECT seb_settings, seb_settings_version, seb_master_code, seb_quit_path FROM contests WHERE id = ?`, c.ID).
+	if err := q.QueryRowContext(ctx, `SELECT seb_settings, seb_settings_version, seb_master_code, seb_quit_path FROM contests WHERE id = ?`, c.ID).
 		Scan(&raw, &version, &master, &quit); err != nil {
 		return seb.Config{}, false, err
 	}
@@ -387,6 +434,13 @@ func (s *Service) SEBConfig(ctx context.Context, c *Contest, baseURL string) (cf
 		return seb.Config{}, false, fmt.Errorf("seb settings of contest %d: %w", c.ID, err)
 	}
 	return seb.Config{BaseURL: baseURL, ContestSlug: c.Slug, SettingsVersion: version, MasterCode: master.String, QuitPath: quit.String, Settings: settings}, true, nil
+}
+
+// SEBConfig loads the inputs of the contest's Config Key. ok is false while
+// the master code or quit path has not been made yet, so no key can be
+// computed.
+func (s *Service) SEBConfig(ctx context.Context, c *Contest, baseURL string) (cfg seb.Config, ok bool, err error) {
+	return sebConfigFrom(ctx, s.DB, c, baseURL)
 }
 
 // RevealSEBRunPassword returns the student's unused run password to staff and
@@ -480,8 +534,9 @@ func (d *Handlers) CreateRunPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetRunPassword is GET /api/contests/{slug}/seb/run: the student's own
-// unused run, so the page can show "Open in Safe Exam Browser" after a reload.
-// It never returns the password.
+// unused run and reconnect counts, so the page can show "Open in Safe Exam
+// Browser", "Link used" or "N of M reconnects left" after a reload. It never
+// returns the password.
 func (d *Handlers) GetRunPassword(w http.ResponseWriter, r *http.Request) {
 	c, access, ok := d.studentContest(w, r)
 	if !ok {
@@ -491,13 +546,13 @@ func (d *Handlers) GetRunPassword(w http.ResponseWriter, r *http.Request) {
 		d.contestError(w, r, ErrNotFound)
 		return
 	}
-	run, err := d.Contests.SEBRunFor(r.Context(), c, auth.UserFrom(r.Context()).ID)
+	state, err := d.Contests.SEBStudentRun(r.Context(), c, auth.UserFrom(r.Context()).ID)
 	if err != nil {
 		d.internalError(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"run": run})
+	httpx.WriteJSON(w, http.StatusOK, state)
 }
 
 // RevealRunPassword is POST /api/admin/contests/{id}/seb/{user}/run-password/reveal.

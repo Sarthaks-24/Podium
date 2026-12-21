@@ -151,7 +151,7 @@ export function sebEventForContest(data: unknown, id: string): boolean {
   return typeof n === 'number' && String(n) === id;
 }
 
-// --- Staff exam dashboard (H4, V300-93) ---
+// Staff exam dashboard (H4, V300-93).
 
 /** Five minutes: a recent full-screen exit still shows under needs attention. */
 export const RECENT_EXIT_MS = 5 * 60_000;
@@ -374,4 +374,78 @@ export function examStateLine(inExam: number, needHelp: number, flagsWaiting: nu
   const help = needHelp === 1 ? '1 needs help' : `${needHelp} need help`;
   const flags = flagsWaiting === 1 ? '1 flag waiting' : `${flagsWaiting} flags waiting`;
   return `${inExam} in the exam, ${help}, ${flags}`;
+}
+
+// Student SEB screens (v3.0.0 stage H3, V300-94, F2, F3, F4).
+
+/** Student's own run and reconnect state from GET /api/contests/:slug/seb/run. */
+export interface SEBStudentRun {
+  run: {
+    made_at: number;
+    file_token?: string;
+    file_token_expires_at?: number;
+    file_used?: boolean;
+    file_expired?: boolean;
+  } | null;
+  reconnects_used?: number;
+  reconnect_limit?: number;
+  signed_in?: boolean;
+}
+
+/**
+ * The one screen state for a student on a Safe Exam Browser contest (V300-94):
+ * - 'browser-start': normal browser, contest upcoming or ready (not started)
+ * - 'browser-rejoin': normal browser, exam running (rejoin path, F2)
+ * - 'browser-done': normal browser, ended early, time up, or contest over
+ * - 'seb-start': inside SEB, contest upcoming or ready (honour code + Start)
+ * - 'seb-exam': inside SEB, exam running (workspace, submit or stay)
+ * - 'seb-exit': inside SEB, ended early, time up, or contest over (plain exit)
+ */
+export type SEBStudentScreen =
+  | 'browser-start'
+  | 'browser-rejoin'
+  | 'browser-done'
+  | 'seb-start'
+  | 'seb-exam'
+  | 'seb-exit';
+
+/** Picks the single screen state for a student on a SEB-required contest. */
+export function sebStudentScreen(
+  phase: 'upcoming' | 'ready' | 'during' | 'after',
+  inSEB: boolean,
+  endedEarly: boolean,
+): SEBStudentScreen {
+  const over = phase === 'after' || endedEarly;
+  if (inSEB) {
+    if (over) return 'seb-exit';
+    return phase === 'during' ? 'seb-exam' : 'seb-start';
+  }
+  if (over) return 'browser-done';
+  return phase === 'during' ? 'browser-rejoin' : 'browser-start';
+}
+
+/** Remaining reconnects, clamped to 0..limit. */
+export function sebReconnectsLeft(used: number, limit: number): number {
+  return Math.max(0, limit - used);
+}
+
+/** Plain status line for a student's remaining reconnects (V300-94). */
+export function sebReconnectsLine(used: number, limit: number): string {
+  const left = sebReconnectsLeft(used, limit);
+  if (left === 0) return `0 of ${limit} reconnects left. Ask room staff.`;
+  return `${left} of ${limit} reconnects left.`;
+}
+
+/** State of a student's one-use Safe Exam Browser link (F4). */
+export type SEBLinkState = 'none' | 'open' | 'used' | 'expired';
+
+/** Classifies the student's current run link at `now` (Unix ms). */
+export function sebLinkState(run: SEBStudentRun['run'], now: number): SEBLinkState {
+  if (!run) return 'none';
+  if (run.file_token && (run.file_token_expires_at ?? 0) > now) return 'open';
+  if (run.file_used) return 'used';
+  if (run.file_expired || ((run.file_token_expires_at ?? 0) > 0 && (run.file_token_expires_at ?? 0) <= now)) return 'expired';
+  // A waiting run password with no active token and no flag (for example after
+  // SEB fetched the file and the page reloaded) reads as used.
+  return 'used';
 }

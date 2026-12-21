@@ -100,10 +100,12 @@ func TestSEBFileNoStaffRouteForStudents(t *testing.T) {
 	s := newSEBSite(t)
 	for _, p := range []string{"/api/admin/contests/1/seb/file", "/api/admin/contests/1/seb/master-code"} {
 		method := "GET"
+		var body any
 		if strings.HasSuffix(p, "master-code") {
-			method = "POST"
+			method = "PUT"
+			body = map[string]any{"master_code": "EXAM-2345-ABCD"}
 		}
-		if code, _ := s.asha.do(method, p, nil, s.srv.URL); code != 403 {
+		if code, _ := s.asha.do(method, p, body, s.srv.URL); code != 403 {
 			t.Fatalf("student %s %s: %d, want 403", method, p, code)
 		}
 	}
