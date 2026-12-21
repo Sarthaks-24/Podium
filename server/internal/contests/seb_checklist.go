@@ -28,21 +28,26 @@ type SEBChecklistConfirmation struct {
 // ConfirmSEBMasterCode records an organiser's confirmation that they have the
 // contest's master code and writes an AuditSEBMasterConfirmed audit row.
 func (s *Service) ConfirmSEBMasterCode(ctx context.Context, c *Contest, by Actor) (SEBChecklistConfirmation, error) {
-	nowMS := s.now().UnixMilli()
-	err := s.audited(ctx, c.ID, by, AuditSEBMasterConfirmed, func(tx *sql.Tx) (any, bool, error) {
-		var req int
-		if err := tx.QueryRowContext(ctx, `SELECT seb_required FROM contests WHERE id = ?`, c.ID).Scan(&req); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil, false, ErrNotFound
-			}
-			return nil, false, err
-		}
-		if req == 0 {
-			return nil, false, ErrNotSEB
-		}
-		return map[string]any{}, true, nil
-	})
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
+		return SEBChecklistConfirmation{}, err
+	}
+	defer tx.Rollback()
+	var req int
+	if err := tx.QueryRowContext(ctx, `SELECT seb_required FROM contests WHERE id = ?`, c.ID).Scan(&req); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return SEBChecklistConfirmation{}, ErrNotFound
+		}
+		return SEBChecklistConfirmation{}, err
+	}
+	if req == 0 {
+		return SEBChecklistConfirmation{}, ErrNotSEB
+	}
+	nowMS := s.now().UnixMilli()
+	if err := recordAt(ctx, tx, c.ID, by, AuditSEBMasterConfirmed, map[string]any{}, nowMS); err != nil {
+		return SEBChecklistConfirmation{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return SEBChecklistConfirmation{}, err
 	}
 	return SEBChecklistConfirmation{ConfirmedAt: nowMS, ConfirmedBy: by.Email}, nil

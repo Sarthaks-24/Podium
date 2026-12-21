@@ -31,7 +31,7 @@
     type StudentAttention,
     type UnifiedFlag,
   } from '../lib/seb';
-  import { ticker, useTicker } from '../lib/ticker.svelte';
+  import { refreshTicker, ticker, useTicker } from '../lib/ticker.svelte';
 
   export type StudentAction =
     | 'let-back'
@@ -54,6 +54,7 @@
     id: string;
     contestTitle: string;
     contestState?: string;
+    startsAt?: number | null;
     examMode: boolean;
     examLimit: number;
     sebRequired: boolean;
@@ -79,6 +80,7 @@
     id,
     contestTitle,
     contestState = 'live',
+    startsAt = null,
     examMode,
     examLimit,
     sebRequired,
@@ -137,6 +139,7 @@
   });
 
   const now = $derived(ticker.now);
+  const isUpcoming = $derived(contestState === 'upcoming' && (startsAt === null || now < startsAt));
 
   const enriched = $derived.by(() => {
     const sorted = [...students].sort((a, b) => compareExamStudents(a, b, now, sebRequired, sebTurnedOff, formatDayTime));
@@ -148,8 +151,11 @@
   });
 
   const attentionRows = $derived(enriched.filter((r) => r.att.needs));
+  const attentionCountText = $derived(
+    `${attentionRows.length} ${attentionRows.length === 1 ? 'student needs' : 'students need'} attention`,
+  );
   const pendingFlagCount = $derived(flags.filter((f) => f.state === 'pending').length);
-  const inExam = $derived(inExamCount(students, sebRequired, sebTurnedOff));
+  const inExam = $derived(inExamCount(students));
   const stateLine = $derived(examStateLine(inExam, attentionRows.length, pendingFlagCount));
 
   const filterChips = $derived<{ id: FilterId; label: string }[]>(
@@ -212,7 +218,8 @@
     busyUser = student.user_id;
     try {
       const out = await onreveal(student);
-      const expiresAt = Date.now() + out.visible_for_s * 1000;
+      refreshTicker();
+      const expiresAt = ticker.now + out.visible_for_s * 1000;
       const old = hideTimers[student.user_id];
       if (old) clearTimeout(old);
       revealed = { ...revealed, [student.user_id]: { password: out.password, expiresAt, visibleForS: out.visible_for_s } };
@@ -358,7 +365,7 @@
   <p class="field-error" role="alert">{actionError}</p>
 {/if}
 
-{#if sebRequired && !sebTurnedOff && contestState === 'upcoming'}
+{#if sebRequired && !sebTurnedOff && isUpcoming}
   <section class="checklist-section" aria-labelledby="exam-checklist-heading">
     <h2 id="exam-checklist-heading">Before the exam starts</h2>
     <div class="panel checklist-panel">
@@ -380,11 +387,13 @@
   </section>
 {/if}
 
+<p class="visually-hidden" role="status" aria-live="polite">{attentionCountText}</p>
+
 {#if attentionRows.length > 0}
   <section class="attention-section" aria-labelledby="exam-attention-heading">
     <div class="section-head">
       <h2 id="exam-attention-heading">Needs attention</h2>
-      <p class="muted small" role="status" aria-live="polite">
+      <p class="muted small">
         <MonoDigits text={String(attentionRows.length)} /> {attentionRows.length === 1 ? 'student needs' : 'students need'} attention
       </p>
     </div>
@@ -423,8 +432,6 @@
       {/if}
     </div>
   </section>
-{:else}
-  <p class="visually-hidden" role="status" aria-live="polite">0 students need attention</p>
 {/if}
 
 <section class="students-section" aria-labelledby="exam-students-heading">
@@ -490,10 +497,11 @@
               <td class="cell-status">
                 <span class="lbl">Status </span>
                 <Badge tone={status.tone} text={status.label} />
+                {#if att.needs && att.reason && !att.reason.endsWith('waiting.') && att.reason !== 'Safe Exam Browser settings do not match.'}
+                  <span class="muted small row-note">{att.reason}</span>
+                {/if}
                 {#if sebRequired && s.run?.key_unverified && !s.seb_browser_mode}
                   <span class="muted small row-note">Safe Exam Browser settings do not match</span>
-                {:else if att.needs && att.reason && !att.reason.endsWith('waiting.')}
-                  <span class="muted small row-note">{att.reason}</span>
                 {/if}
               </td>
               {#if sebRequired}

@@ -20,6 +20,7 @@
   import type { AdminContest, ExamFlag, FlagPolicy, PanelMode } from '../lib/contests';
   import { setTitle } from '../lib/head';
   import { loader } from '../lib/loader.svelte';
+  import { RequestSequence } from '../lib/requestSequence';
   import { administers, organises } from '../lib/roles';
   import { routeTitle } from '../lib/routing';
   import {
@@ -110,12 +111,13 @@
     },
   );
 
+  const loads = new RequestSequence();
+
   async function loadAll() {
+    const req = loads.next();
     try {
       const d = await getJSON<ExamData>(`${base}/exam`);
-      if (!page.live) return;
-      data = d;
-      loadError = '';
+      if (!page.live || !loads.isCurrent(req)) return;
       const wantFlags = d.exam_mode;
       const wantSEB = Boolean(d.seb_required ?? contest?.seb_required);
       const [flagsRes, sebRes] = await Promise.all([
@@ -132,7 +134,13 @@
             )
           : Promise.resolve(null),
       ]);
-      if (!page.live) return;
+      if (!page.live || !loads.isCurrent(req)) return;
+      if (sebRes !== null && !sebRes.ok) {
+        if (!isSignedOut(sebRes.error)) loadError = errorText(sebRes.error);
+        return;
+      }
+      data = d;
+      loadError = '';
       if (flagsRes === null) {
         examFlags = [];
         flagsError = '';
@@ -142,15 +150,9 @@
       } else if (!isSignedOut(flagsRes.error)) {
         flagsError = errorText(flagsRes.error);
       }
-      if (sebRes === null) {
-        sebData = null;
-      } else if (sebRes.ok) {
-        sebData = sebRes.value;
-      } else if (!isSignedOut(sebRes.error)) {
-        loadError = errorText(sebRes.error);
-      }
+      sebData = sebRes === null ? null : sebRes.value;
     } catch (e) {
-      if (!isSignedOut(e) && page.live) loadError = errorText(e);
+      if (!isSignedOut(e) && page.live && loads.isCurrent(req)) loadError = errorText(e);
     }
   }
 
@@ -259,7 +261,7 @@
           user_id: run.user_id,
           name: run.name,
           email: run.email,
-          state: run.used_at !== null && run.ended_at === null ? 'in' : 'not_started',
+          state: 'not_started',
           exits: 0,
           allowed: defaultLimit,
           last_exit_at: 0,
@@ -614,17 +616,21 @@
 {:else}
   <ContestAdminNav {id} slug={contest.slug} title={contest.title} state={contest.state} published={contest.published} exam={contest.exam_mode || contest.seb_required} current="exam" />
 
-  {#if loadError}
+  {#if loadError && !data}
     <PageState kind="error" message={loadError} onretry={loadAll} />
   {:else if !data}
     <PageState kind="loading" message="Loading the exam attempts" />
   {:else if !data.exam_mode && !sebRequired}
     <p class="muted">Exam mode and Safe Exam Browser are off for this contest. Turn them on in Setup before the contest starts.</p>
   {:else}
+    {#if loadError}
+      <p class="field-error" role="alert">{loadError}</p>
+    {/if}
     <SEBStaffPanel
       {id}
       contestTitle={contest.title}
       contestState={contest.state}
+      startsAt={contest.starts_at}
       examMode={data.exam_mode}
       examLimit={data.limit}
       {sebRequired}

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   compareExamStudents,
   examStateLine,
+  inExamCount,
   plainFlagDetail,
   SEB_STAFF_EVENTS,
   sebEventForContest,
@@ -168,6 +169,15 @@ describe('staff dashboard rules (H4)', () => {
     expect(examStateLine(42, 3, 2)).toBe('42 in the exam, 3 need help, 2 flags waiting');
     expect(examStateLine(1, 1, 1)).toBe('1 in the exam, 1 needs help, 1 flag waiting');
     expect(examStateLine(0, 0, 0)).toBe('0 in the exam, 0 need help, 0 flags waiting');
+  });
+
+  it('distinguishes signed-in-only SEB rows from started attempts', () => {
+    const signedInOnly = makeRow({
+      state: 'not_started',
+      run: { ...base, used_at: 5, live: true, last_seen_at: 9 },
+    });
+    expect(studentStatus(signedInOnly, 1000, true, false)).toEqual({ label: 'Signed in', tone: 'ok' });
+    expect(inExamCount([signedInOnly])).toBe(0);
   });
 });
 

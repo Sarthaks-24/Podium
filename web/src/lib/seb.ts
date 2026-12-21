@@ -243,6 +243,9 @@ export function studentStatus(
       if (!run.live && run.last_seen_at !== null) {
         return { label: 'Signal lost', tone: 'bad' };
       }
+      if (row.state === 'not_started') {
+        return { label: 'Signed in', tone: run.key_unverified ? 'part' : 'ok' };
+      }
       return { label: 'In the exam', tone: run.key_unverified ? 'part' : 'ok' };
     }
     if (row.state === 'in') return { label: 'In the exam', tone: 'ok' };
@@ -354,17 +357,10 @@ export function compareExamStudents(
 }
 
 /** Counts students currently sitting the exam. */
-export function inExamCount(rows: readonly ExamStudentRow[], sebRequired: boolean, sebTurnedOff: boolean): number {
+export function inExamCount(rows: readonly ExamStudentRow[]): number {
   let n = 0;
   for (const r of rows) {
-    if (r.state === 'finished' || r.state === 'banned' || r.ended || r.state === 'ended_early') continue;
-    if (r.state === 'in') {
-      n++;
-      continue;
-    }
-    if (sebRequired && !sebTurnedOff && r.run && r.run.used_at !== null && r.run.ended_at === null) {
-      n++;
-    }
+    if (r.state === 'in' && !r.ended) n++;
   }
   return n;
 }

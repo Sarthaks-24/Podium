@@ -6,7 +6,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 import SEBStaffPanel from './SEBStaffPanel.svelte';
+import { serverClock } from '../lib/clock';
 import { UNUSED_FOR_MS, type ExamStudentRow, type UnifiedFlag } from '../lib/seb';
+import { refreshTicker } from '../lib/ticker.svelte';
 
 let app: Record<string, unknown> | null = null;
 
@@ -14,6 +16,9 @@ afterEach(() => {
   if (app) unmount(app);
   app = null;
   document.body.innerHTML = '';
+  serverClock.offset = 0;
+  serverClock.rtt = Number.POSITIVE_INFINITY;
+  refreshTicker();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -236,8 +241,9 @@ describe('SEBStaffPanel (H4 exam dashboard)', () => {
     await settle();
     const strip = target.querySelector('[aria-labelledby="exam-attention-heading"]');
     expect(strip).toBeTruthy();
-    const live = strip?.querySelector('[aria-live="polite"]');
+    const live = [...target.querySelectorAll('[aria-live="polite"]')].find((el) => /need(s)? attention/i.test(el.textContent ?? ''));
     expect(live?.textContent).toContain('2 students need attention');
+    expect(strip?.textContent).toContain('2 students need attention');
     expect(strip?.textContent).toContain('Asha Rao');
     expect(strip?.textContent).toContain('Bilal Khan');
     expect(strip?.textContent).not.toContain('Chen Wu');
@@ -357,7 +363,8 @@ describe('SEBStaffPanel (H4 exam dashboard)', () => {
     const { target, props, actions } = mountPanel({ students, flags: [] });
     await settle();
     const strip = target.querySelector('[aria-labelledby="exam-attention-heading"]')!;
-    expect(strip.querySelector('[aria-live="polite"]')?.textContent).toContain('4 students need attention');
+    const live = [...target.querySelectorAll('[aria-live="polite"]')].find((el) => /need(s)? attention/i.test(el.textContent ?? ''));
+    expect(live?.textContent).toContain('4 students need attention');
     expect(strip.textContent).toContain('Esha Das');
     expect(strip.textContent).toContain('0 of 2 reconnects left.');
     expect(strip.textContent).toContain('Farhan Ali');
@@ -376,7 +383,7 @@ describe('SEBStaffPanel (H4 exam dashboard)', () => {
     // Removing an attention item updates the polite live count
     props.students = students.filter((s) => s.user_id !== 5);
     await settle();
-    expect(strip.querySelector('[aria-live="polite"]')?.textContent).toContain('3 students need attention');
+    expect(live?.textContent).toContain('3 students need attention');
   });
 
   it('shows the pre-start master code checklist before a SEB contest starts and confirms in one click (H7)', async () => {
@@ -413,6 +420,175 @@ describe('SEBStaffPanel (H4 exam dashboard)', () => {
 
     props.contestState = 'upcoming';
     props.sebTurnedOff = true;
+    await settle();
+    expect(target.querySelector('[aria-labelledby="exam-checklist-heading"]')).toBeNull();
+  });
+
+  it('reveals and counts down a run password using server clock even when browser clock is skewed', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-21T10:00:00Z'));
+    // Browser clock 2 minutes behind the server: Date.now() + 60s would already be in the past vs ticker.now.
+    serverClock.offset = 120_000;
+    refreshTicker();
+
+    const { target } = mountPanel();
+    await settle();
+    const studentsTable = target.querySelector('table[data-table="students"]')!;
+    const showBtn = [...studentsTable.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Show'))!;
+    showBtn.click();
+    await settle();
+
+    expect(target.querySelector('.secret')?.textContent).toBe('hunter-two-words');
+    expect(target.textContent).toContain('60 s');
+    vi.advanceTimersByTime(5_000);
+    await settle();
+    expect(target.textContent).toContain('55 s');
+
+    // Browser clock 2 minutes ahead of the server: countdown must still decrement instead of sticking at 60 s.
+    const hideBtn = [...studentsTable.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Hide'))!;
+    hideBtn.click();
+    await settle();
+    serverClock.offset = -120_000;
+    refreshTicker();
+    const showAgain = [...studentsTable.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Show'))!;
+    showAgain.click();
+    await settle();
+    expect(target.textContent).toContain('60 s');
+    vi.advanceTimersByTime(5_000);
+    await settle();
+    expect(target.textContent).toContain('55 s');
+  });
+
+  it('keeps one persistent aria-live node for the needs-attention count across 0 and non-zero transitions', async () => {
+    const now = Date.now();
+    const healthy: ExamStudentRow = {
+      user_id: 9,
+      name: 'Chen Wu',
+      email: 'chen@college.edu',
+      state: 'in',
+      exits: 0,
+      allowed: 3,
+      last_exit_at: 0,
+      signs: 0,
+      ended: false,
+      ended_at: 0,
+      exempt: false,
+      seb_browser_mode: false,
+      pending_flags: 0,
+      run: {
+        user_id: 9,
+        name: 'Chen Wu',
+        email: 'chen@college.edu',
+        made_at: now - 30 * 60_000,
+        used_at: now - 28 * 60_000,
+        ended_at: null,
+        has_password: false,
+        key_unverified: false,
+        seb_version: '3.8',
+        live: true,
+        last_seen_at: now - 5_000,
+        login_wait_s: 0,
+        reconnects_used: 0,
+        reconnect_limit: 2,
+      },
+    };
+    const stuck: ExamStudentRow = {
+      ...healthy,
+      user_id: 8,
+      name: 'Bilal Khan',
+      email: 'bilal@college.edu',
+      run: { ...healthy.run!, user_id: 8, name: 'Bilal Khan', email: 'bilal@college.edu', live: false, last_seen_at: now - 120_000 },
+    };
+
+    const { target, props } = mountPanel({ students: [healthy], flags: [] });
+    await settle();
+
+    const findAttentionLive = () =>
+      [...target.querySelectorAll('[aria-live="polite"]')].filter((el) => /need(s)? attention/i.test(el.textContent ?? ''));
+
+    const initial = findAttentionLive();
+    expect(initial).toHaveLength(1);
+    const liveNode = initial[0];
+    expect(liveNode.textContent?.trim()).toBe('0 students need attention');
+
+    props.students = [healthy, stuck];
+    await settle();
+    const nonZero = findAttentionLive();
+    expect(nonZero).toHaveLength(1);
+    expect(nonZero[0]).toBe(liveNode);
+    expect(liveNode.textContent?.trim()).toBe('1 student needs attention');
+
+    props.students = [healthy];
+    await settle();
+    const backToZero = findAttentionLive();
+    expect(backToZero).toHaveLength(1);
+    expect(backToZero[0]).toBe(liveNode);
+    expect(liveNode.textContent?.trim()).toBe('0 students need attention');
+  });
+
+  it('shows urgent attention reasons alongside the settings-mismatch note in the status cell', async () => {
+    const now = Date.now();
+    const mismatchOnly: ExamStudentRow = {
+      user_id: 11,
+      name: 'Farah Ali',
+      email: 'farah@college.edu',
+      state: 'in',
+      exits: 0,
+      allowed: 3,
+      last_exit_at: 0,
+      signs: 0,
+      ended: false,
+      ended_at: 0,
+      exempt: false,
+      seb_browser_mode: false,
+      pending_flags: 0,
+      run: {
+        user_id: 11,
+        name: 'Farah Ali',
+        email: 'farah@college.edu',
+        made_at: now - 30 * 60_000,
+        used_at: now - 28 * 60_000,
+        ended_at: null,
+        has_password: false,
+        key_unverified: true,
+        seb_version: '3.8',
+        live: true,
+        last_seen_at: now - 5_000,
+        login_wait_s: 0,
+        reconnects_used: 0,
+        reconnect_limit: 2,
+      },
+    };
+    const { target } = mountPanel({ students: [...makeStudents(now), mismatchOnly] });
+    await settle();
+    const studentsTable = target.querySelector('table[data-table="students"]')!;
+    const bilalRow = [...studentsTable.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes('Bilal Khan'))!;
+    const statusCell = bilalRow.querySelector('.cell-status')!;
+    const text = statusCell.textContent ?? '';
+    expect(text).toContain('No signal since');
+    expect(text).toContain('Safe Exam Browser settings do not match');
+    expect(text.indexOf('No signal since')).toBeLessThan(text.indexOf('Safe Exam Browser settings do not match'));
+
+    const farahRow = [...studentsTable.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes('Farah Ali'))!;
+    const farahText = farahRow.querySelector('.cell-status')?.textContent ?? '';
+    expect(farahText.match(/Safe Exam Browser settings do not match/g)).toHaveLength(1);
+  });
+
+  it('hides the pre-start checklist automatically when the ticking clock passes startsAt', async () => {
+    vi.useFakeTimers();
+    const t0 = new Date('2026-12-21T10:00:00Z').getTime();
+    vi.setSystemTime(t0);
+    refreshTicker();
+
+    const { target } = mountPanel({
+      contestState: 'upcoming',
+      startsAt: t0 + 3_000,
+      masterConfirmedAt: null,
+    });
+    await settle();
+    expect(target.querySelector('[aria-labelledby="exam-checklist-heading"]')).not.toBeNull();
+
+    vi.advanceTimersByTime(3_500);
     await settle();
     expect(target.querySelector('[aria-labelledby="exam-checklist-heading"]')).toBeNull();
   });
