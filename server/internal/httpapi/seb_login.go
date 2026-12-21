@@ -209,7 +209,7 @@ func (d Deps) sebContest(w http.ResponseWriter, r *http.Request, page bool) (*co
 		c, err = d.Contests.GetBySlug(r.Context(), r.PathValue("slug"))
 	}
 	switch {
-	case d.Contests == nil, errors.Is(err, contests.ErrNotFound), err == nil && !c.SEBRequired:
+	case d.Contests == nil, errors.Is(err, contests.ErrNotFound), err == nil && (!c.SEBRequired || !c.Published || c.Archived):
 	case err != nil:
 		d.internalError(w, r, err)
 		return nil, false

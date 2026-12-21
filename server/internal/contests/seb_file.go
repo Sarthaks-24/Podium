@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Sarthaks-24/podium/internal/auth"
 	"github.com/Sarthaks-24/podium/internal/seb"
 )
 
@@ -71,6 +72,16 @@ func (s *Service) ServeSEBFile(ctx context.Context, c *Contest, token, method st
 	}
 	if err != nil {
 		return nil, err
+	}
+	if userID.Valid {
+		ban, err := auth.ActiveBan(ctx, s.DB, userID.Int64, auth.BanContest, c.ID, s.now())
+		if err != nil {
+			return nil, err
+		}
+		if ban != nil {
+			s.recordSEBFetch(ctx, c.ID, userID, method, "refused", ua)
+			return nil, ErrBanned
+		}
 	}
 	now := s.now()
 	nowMS := now.UnixMilli()
@@ -167,12 +178,15 @@ func (d *Handlers) ServeSEBFile(w http.ResponseWriter, r *http.Request) {
 		d.internalError(w, r, err)
 		return
 	}
-	if err != nil || !c.SEBRequired {
+	if err != nil || !c.SEBRequired || !c.Published || c.Archived {
 		http.NotFound(w, r)
 		return
 	}
 	data, err := d.Contests.ServeSEBFile(r.Context(), c, r.PathValue("token"), r.Method, r.Method == http.MethodGet, strings.TrimRight(d.BaseURL, "/"), r.UserAgent())
 	switch {
+	case errors.Is(err, ErrBanned):
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, ErrBanned.Error(), http.StatusForbidden)
 	case errors.Is(err, ErrSEBFileGone), errors.Is(err, ErrSEBSecretCleared):
 		w.Header().Set("Cache-Control", "no-store")
 		http.Error(w, "This link was already used or has expired. Make a new run password to get a new link.", http.StatusGone)

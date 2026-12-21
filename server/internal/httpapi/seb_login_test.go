@@ -896,3 +896,61 @@ func TestSEBRunStateReportsUsedExpiredAndReconnects(t *testing.T) {
 		t.Fatalf("after relaunch state: %d %v", code, out)
 	}
 }
+
+func TestSEBRefusesUnpublishedArchivedAndBanned(t *testing.T) {
+	s := newSEBSite(t)
+	tok := s.newToken(s.asha, "before-changes")
+
+	// Unpublished contest: login page, login POST and file fetch all answer 404.
+	if _, err := s.db.Exec(`UPDATE contests SET published = 0 WHERE id = ?`, s.id); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.call(s.browser(), "GET", "/seb/seb-exam/login", nil, sebMacUA, ""); r.code != 404 {
+		t.Errorf("unpublished login page: %d, want 404", r.code)
+	}
+	if r := s.call(s.browser(), "POST", sebLoginPath, map[string]any{"email": "asha@college.edu", "password": "before-changes"}, sebMacUA, ""); r.code != 404 {
+		t.Errorf("unpublished login POST: %d, want 404", r.code)
+	}
+	if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 404 {
+		t.Errorf("unpublished file GET: %d, want 404", code)
+	}
+
+	// Re-publish, then ban Asha from this contest.
+	if _, err := s.db.Exec(`UPDATE contests SET published = 1 WHERE id = ?`, s.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO bans (user_id, scope, contest_id, reason, at) VALUES (?, 'contest', ?, 'Rule breach in exam', 0)`, s.asha.userID(), s.id); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.login(s.browser(), "asha@college.edu", "before-changes", sebMacUA); r.code != 401 {
+		t.Errorf("banned student login POST: %d %s, want 401", r.code, r.body)
+	}
+	if code, _ := s.fileFetch("HEAD", tok, sebMacUA); code != 403 {
+		t.Errorf("banned student file HEAD: %d, want 403", code)
+	}
+	if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 403 {
+		t.Errorf("banned student file GET: %d, want 403", code)
+	}
+
+	// Lifting the ban lets the untouched file token work.
+	if _, err := s.db.Exec(`UPDATE bans SET lifted_at = 1 WHERE user_id = ?`, s.asha.userID()); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 200 {
+		t.Errorf("file GET after ban lifted: %d, want 200", code)
+	}
+
+	// Archived contest (keeping slug) refuses login page, login POST and file fetch with 404.
+	if _, err := s.db.Exec(`UPDATE contests SET archived = 1 WHERE id = ?`, s.id); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.call(s.browser(), "GET", "/seb/seb-exam/login", nil, sebMacUA, ""); r.code != 404 {
+		t.Errorf("archived login page: %d, want 404", r.code)
+	}
+	if r := s.call(s.browser(), "POST", sebLoginPath, map[string]any{"email": "asha@college.edu", "password": "before-changes"}, sebMacUA, ""); r.code != 404 {
+		t.Errorf("archived login POST: %d, want 404", r.code)
+	}
+	if code, _ := s.fileFetch("GET", tok, sebMacUA); code != 404 {
+		t.Errorf("archived file GET: %d, want 404", code)
+	}
+}

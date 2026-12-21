@@ -261,6 +261,13 @@ func (s *Service) CheckSEBRunPassword(ctx context.Context, c *Contest, email, pa
 	if !known || !match {
 		return 0, 0, false, nil
 	}
+	ban, err := auth.ActiveBan(ctx, s.DB, userID, auth.BanContest, c.ID, s.now())
+	if err != nil {
+		return 0, 0, false, err
+	}
+	if ban != nil {
+		return 0, 0, false, nil
+	}
 	return runID, userID, true, nil
 }
 
