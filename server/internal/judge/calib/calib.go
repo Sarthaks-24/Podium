@@ -43,7 +43,9 @@ var Hostile = []Case{
 	// it is freed, so the box's own memory limit can end it first: MLE is
 	// contained too (v2.0.2, seen on a 2 vCPU Ubuntu 24.04 VM).
 	{Name: "fork bomb (C++)", Lang: "cpp17", File: "fork_bomb.cpp", Want: []judge.Verdict{judge.RuntimeError, judge.TimeLimit, judge.MemoryLimit}},
-	{Name: "malloc 2 GB and touch pages (C++)", Lang: "cpp17", File: "malloc_2g.cpp", Want: []judge.Verdict{judge.MemoryLimit}},
+	// First touch of memory the cloud host took back is about 5 times slower and
+	// counts as CPU time, so 1 s can end before the memory limit is reached.
+	{Name: "malloc 2 GB and touch pages (C++)", Lang: "cpp17", File: "malloc_2g.cpp", Want: []judge.Verdict{judge.MemoryLimit}, Time: 5 * time.Second},
 	{Name: "infinite loop (C++)", Lang: "cpp17", File: "infinite_loop.cpp", Want: []judge.Verdict{judge.TimeLimit}},
 	{Name: "sleep forever (C++)", Lang: "cpp17", File: "sleep_forever.cpp", Want: []judge.Verdict{judge.TimeLimit}},
 	{Name: "infinite output (C++)", Lang: "cpp17", File: "infinite_print.cpp", Want: []judge.Verdict{judge.OutputLimit}},
